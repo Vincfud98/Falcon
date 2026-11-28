@@ -9820,6 +9820,15 @@ html[data-theme="light"]{ --border:rgba(156,125,46,.18); --bg-elevated:#ffffff; 
 .sl-salvar{ display:flex; justify-content:flex-end; gap:.6rem; padding-top:.4rem; }
 /* Dúvidas: a lista e a conversa do Contato, na largura do desenho */
 .ct-dm-grid.sl-duv-grade{ grid-template-columns:360px minmax(0,1fr); gap:1.2rem; }
+/* Conversa numa rolagem só (28/11/2026): de onde a dúvida veio (questão, gabarito, comentário) é o primeiro
+   cartão da conversa e rola junto com as mensagens; a conversa usa a altura inteira. */
+.ct-chat-msgs > .sd-ctx{ max-height:none; overflow:visible; border:1px solid var(--border-soft); border-radius:var(--radius-lg); padding:1rem 1.2rem; margin-bottom:.6rem; }
+/* "Última mensagem": a âncora tem altura zero e gruda no pé da área que rola; mostrar ou esconder o botão
+   não muda o tamanho da conversa */
+.sd-ir-fim{ position:sticky; bottom:0; align-self:stretch; height:0; flex-shrink:0; }
+.sd-ir-fim .btn{ position:absolute; right:0; bottom:.5rem; background:var(--bg-card); box-shadow:0 6px 18px rgba(0,0,0,.35); }
+.sd-ir-fim .btn[hidden]{ display:none; }
+.sd-ir-fim svg{ width:13px; height:13px; }
 /* Dúvidas expandida (28/11/2026): a lista e a conversa numa janela do tamanho da tela; dá para trocar de
    aluno sem fechar. A janela recebe os mesmos filtros e a mesma grade da página (são movidos, não copiados). */
 .sd-modal .modal.sd-modal-caixa{ max-width:min(1560px,100%); height:calc(100vh - 4rem); max-height:none; }
@@ -9831,7 +9840,6 @@ html[data-theme="light"]{ --border:rgba(156,125,46,.18); --bg-elevated:#ffffff; 
 .sd-modal-corpo #salaDuvLista{ max-height:none; min-height:0; }
 .sd-modal-corpo #salaDuvChat{ min-height:0; display:flex; flex-direction:column; }
 .sd-modal-corpo .ct-chat{ flex:1; height:auto; min-height:0; }
-.sd-modal-corpo .sd-ctx{ max-height:34%; }
 /* Alerta (ubique-saas-components, seção 13) e a faixa da visita do superadmin à Sala (SQL 180) */
 .alert{ display:flex; gap:.9rem; align-items:flex-start; padding:1rem 1.2rem; border-radius:var(--radius); border:1px solid var(--accent-border); background:var(--accent-xlo);
   font-family:var(--sans); font-weight:300; font-size:.88rem; line-height:1.6; color:var(--text); margin-bottom:1rem; }
@@ -52713,7 +52721,7 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
         ctxDados = { t: t, q: q, it: it, com: com, comTxt: comTxt, pub: pR.data || null, prov: prov };
         const cabeca = '<span class="sd-ctx-lab">Veio da questão ' + esc(q.origin || c.origem || 'Ubique') + (it && it.numero != null ? ' · item ' + esc(it.numero) : '') + (gab ? ' · Gabarito: ' + esc(gab) : '') + '</span>'
           + (it ? '<p class="sd-ctx-txt">' + san(it.assertiva || '') + '</p>' : '<p class="sd-ctx-txt">' + san(q.enunciado || '') + '</p>');
-        if(prov) return cabeca + provHtml(abrirApp) + '<div class="sd-pub" id="sdPub">' + pubHtml() + '</div>';
+        if(prov) return cabeca + provHtml(abrirApp) + pubCaixa();
         const soVer = _salaVisitando();   // visita do superadmin: lê o comentário, não edita por aqui
         return cabeca
           + '<span class="sd-ctx-lab">O comentário que os alunos veem</span>'
@@ -52721,7 +52729,7 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
           + (soVer ? (abrirApp ? '<div class="sd-acoes">' + abrirApp + '</div>' : '')
                    : '<div class="sd-acoes" id="sdComAcoes"><button type="button" class="btn btn-ghost btn-sm" data-sd="editar-com">Editar o comentário</button>' + abrirApp + '</div>'
                      + '<p class="sd-nota">O que você grava aqui vai direto para os alunos.</p>')
-          + '<div class="sd-pub" id="sdPub">' + pubHtml() + '</div>';
+          + pubCaixa();
       }
       ctxDados = { t: t };
       const de = deOnde(c);
@@ -52781,6 +52789,9 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
       window.ueToast('Gravado. Os alunos já veem a sua versão, como confirmada por você.', 'success');
       abrir(ativa, true);
     }
+    // A caixa "Resposta na questão". Na visita, pubHtml só tem o que mostrar se já houver resposta publicada:
+    // sem ela, a caixa nem entra (antes ficava uma caixa tracejada vazia).
+    function pubCaixa(){ const h = pubHtml(); return h ? '<div class="sd-pub" id="sdPub">' + h + '</div>' : ''; }
     function pubHtml(){
       const d = ctxDados || {};
       if(_salaVisitando()){
@@ -52798,13 +52809,29 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
         + '<div class="sd-acoes"><button type="button" class="btn btn-sm" data-sd="pub-gravar">Mostrar na questão</button><button type="button" class="btn btn-ghost btn-sm" data-sd="pub-cancelar">Cancelar</button></div>';
     }
 
-    async function abrir(id, recarga){
+    // Rolagem da conversa: anotada a cada rolada, porque a janela do Expandir, ao fechar, some da tela antes de
+    // a conversa voltar para a página, e aí a posição já não dá para ler.
+    let rolagemMsgs = { top: 0, fim: true };
+    function anotarRolagem(){
+      const m = document.getElementById('sdMsgs'); if(!m || !m.clientHeight) return;
+      rolagemMsgs = { top: m.scrollTop, fim: m.scrollHeight - m.scrollTop - m.clientHeight < 60 };
+      const b = document.getElementById('sdIrFim'); if(b) b.hidden = rolagemMsgs.fim;
+    }
+    function rolarPara(onde){   // 'comeco' | 'fim' | 'onde-estava'
+      const m = document.getElementById('sdMsgs'); if(!m) return;
+      m.scrollTop = (onde === 'fim' || (onde === 'onde-estava' && rolagemMsgs.fim)) ? m.scrollHeight : (onde === 'comeco' ? 0 : rolagemMsgs.top);
+      anotarRolagem();
+    }
+    const _sdIconeDesce = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M19 12l-7 7-7-7"/></svg>';
+
+    // recarga: a mesma conversa de novo (mensagem nova, comentário gravado...), no lugar onde estava;
+    // descer: depois de enviar, vai para a última mensagem
+    async function abrir(id, recarga, descer){
       ativa = id; pintarLista();
       const t = lista.find(function(x){ return x.id === id; });
       const pane = document.getElementById('salaDuvChat');
       if(!t || !pane) return;
       ultimaAtiva = t.ultima_em;
-      const rascunho = recarga ? ((document.getElementById('sdTexto') || {}).value || '') : '';
       if(!recarga){ anexo = null; pane.innerHTML = '<div class="ct-chat"><div class="ct-empty">Carregando conversa…</div></div>'; }
       const [r, ctx] = await Promise.all([
         aluno().from('support_messages').select('*').eq('thread_id', id).order('created_at', { ascending: true }),
@@ -52812,6 +52839,8 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
       ]);
       if(ativa !== id) return;
       if(r.error){ pane.innerHTML = '<div class="ct-chat"><div class="ct-empty">Não deu para abrir a conversa: ' + esc(r.error.message) + '</div></div>'; return; }
+      // o rascunho é lido depois da espera: o que a professora digitou enquanto carregava também fica
+      const rascunho = recarga ? ((document.getElementById('sdTexto') || {}).value || '') : '';
       const msgs = r.data || [];
       ctxDados.msgs = msgs;
       const a = t.aluno || {};
@@ -52826,8 +52855,11 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
           + '<span class="ct-thread-meta sd-prazo' + (atrasada ? ' is-late' : '') + '" style="margin-left:auto">' + (minha ? (t.responder_ate ? 'Responder até ' + esc(dia(t.responder_ate)) : '') : 'Passada à equipe') + '</span>'
           + (minha && !soVer ? '<button type="button" class="btn btn-ghost btn-sm" data-sd="encaminhar">Encaminhar para a equipe</button>' : '')
         + '</div>'
-        + '<div class="sd-ctx" id="sdCtx">' + ctx + '</div>'
-        + '<div class="ct-chat-msgs" id="sdMsgs">' + (msgs.map(function(m){ return msgHtml(m, t); }).join('') || '<div class="ct-empty">Sem mensagens.</div>') + '</div>'
+        // Uma rolagem só (28/11/2026): o cartão de onde a dúvida veio é o primeiro item da conversa
+        + '<div class="ct-chat-msgs" id="sdMsgs"><div class="sd-ctx" id="sdCtx">' + ctx + '</div>'
+          + (msgs.map(function(m){ return msgHtml(m, t); }).join('') || '<div class="ct-empty">Sem mensagens.</div>')
+          + '<div class="sd-ir-fim"><button type="button" class="btn btn-ghost btn-sm" id="sdIrFim" data-sd-fim hidden>' + _sdIconeDesce + 'Última mensagem</button></div>'
+        + '</div>'
         + (!minha
           ? '<div class="ct-composer"><p class="sd-nota">Esta conversa foi passada para a equipe da Falcon e continua com ela.</p></div>'
           : soVer
@@ -52844,7 +52876,11 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
       pane.querySelectorAll('[data-sd-msg-av]').forEach(function(av){ _renderAdminAvatarInto(av, a.foto || '', a.foto_ajuste, a.nome || 'Aluno'); });
       const msgsEl = document.getElementById('sdMsgs');
       if(msgsEl && window._signSupportMedia) window._signSupportMedia(msgsEl);
-      if(msgsEl) msgsEl.scrollTop = msgsEl.scrollHeight;
+      if(msgsEl){
+        msgsEl.addEventListener('scroll', anotarRolagem, { passive: true });
+        // abre no começo, com a questão primeiro (decisão do dono, 28/11/2026); quem enviou desce até a última
+        rolarPara(descer ? 'fim' : recarga ? 'onde-estava' : 'comeco');
+      }
       // na visita, o que o professor não leu continua "não lido" para ele
       if(t.nao_lidas && !soVer){
         aluno().rpc('duvida_marcar_lidas', { p_thread: id }).then(function(rr){
@@ -52879,7 +52915,7 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
         if(ta) ta.value = '';
         anexo = null;
         await carregar();
-        abrir(t.id);
+        abrir(t.id, true, true);
       } finally {
         if(btn.isConnected){ btn.disabled = false; btn.textContent = 'Enviar'; }
       }
@@ -52960,6 +52996,11 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
           document.querySelectorAll('[data-sd-filtro]').forEach(function(b){ b.classList.toggle('is-active', b === f); });
           pintarLista(); return;
         }
+        if(e.target.closest('[data-sd-fim]')){
+          const m = document.getElementById('sdMsgs');
+          if(m) m.scrollTo({ top: m.scrollHeight, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+          return;
+        }
         const b = e.target.closest('[data-sd]'); if(!b) return;
         const acao = b.getAttribute('data-sd');
         if(_salaVisitando()) return;   // visita: nada grava (os botões nem aparecem; o banco também recusa)
@@ -52989,6 +53030,7 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
         if(acao === 'encaminhar'){
           const ctx = document.getElementById('sdCtx');
           if(ctx && !document.getElementById('sdEnc')) ctx.insertAdjacentHTML('afterbegin', encaminharHtml());
+          rolarPara('comeco');   // o pedido entra no cartão do alto da conversa
           return;
         }
         if(acao === 'enc-cancelar'){ const x = document.getElementById('sdEnc'); if(x) x.remove(); return; }
@@ -53045,10 +53087,11 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
         new MutationObserver(function(){ if(!janela.classList.contains('active')) devolver(); }).observe(janela, { attributes: true, attributeFilter: ['class'] });
       }
       if(janela.classList.contains('active')) return;
+      anotarRolagem();
       document.getElementById('salaDuvJanelaFiltros').appendChild(filtros);
       document.getElementById('salaDuvJanelaCorpo').appendChild(grade);
       janela.classList.add('active'); document.body.style.overflow = 'hidden';
-      const msgs = document.getElementById('sdMsgs'); if(msgs) msgs.scrollTop = msgs.scrollHeight;
+      rolarPara('onde-estava');
     }
     function devolver(){
       const filtros = document.getElementById('salaDuvFiltros');
@@ -53057,12 +53100,12 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
       const painel = document.getElementById('panel-sala-duvidas');
       if(filtros && acoes && filtros.parentElement !== acoes) acoes.insertBefore(filtros, acoes.firstChild);
       if(grade && painel) painel.appendChild(grade);
-      const msgs = document.getElementById('sdMsgs'); if(msgs) msgs.scrollTop = msgs.scrollHeight;
+      rolarPara('onde-estava');
     }
     // Trocou de sala (o superadmin entrou noutra ou saiu): nada da sala anterior fica na tela.
     function limpar(){
       if(janela && janela.classList.contains('active')){ janela.classList.remove('active'); document.body.style.overflow = ''; }
-      lista = []; ativa = null; ultimaAtiva = null; materia = 'all'; anexo = null; ctxDados = null;
+      lista = []; ativa = null; ultimaAtiva = null; materia = 'all'; anexo = null; ctxDados = null; rolagemMsgs = { top: 0, fim: true };
       const chat = document.getElementById('salaDuvChat'); if(chat) chat.innerHTML = '<div class="ct-chat"><div class="ct-empty">Selecione uma dúvida ao lado.</div></div>';
       const el = document.getElementById('salaDuvLista'); if(el) el.innerHTML = '<div class="loading">Carregando</div>';
       const c = document.getElementById('count-sala-duvidas'); if(c) c.textContent = '';
