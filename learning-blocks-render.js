@@ -1410,8 +1410,10 @@
       case 'image': {
         const sanitize = _lbSanitizeRichHTML;
         const altText = (c.caption || '').toString().replace(/<[^>]*>/g, '').slice(0, 200);
+        // Tamanho escolhido no painel (content.tamanho): o mesmo limite de altura da unidade do aluno.
+        const altMax = c.tamanho === 'p' ? 260 : (c.tamanho === 'g' ? 560 : 380);
         return '<figure style="margin:0;text-align:center;max-width:680px">' +
-          '<img src="' + attrHtml(_lbDriveImageUrl(c.url||'')) + '" alt="' + attrHtml(altText) + '" style="max-width:100%;border-radius:var(--radius-lg)">' +
+          '<img src="' + attrHtml(_lbDriveImageUrl(c.url||'')) + '" alt="' + attrHtml(altText) + '" style="max-width:100%;max-height:' + altMax + 'px;border-radius:var(--radius-lg)">' +
           (c.caption ? '<figcaption style="margin-top:.6rem;font-family:var(--serif);font-style:italic;font-size:.85rem;color:var(--text-mute);line-height:1.65">' + sanitize(c.caption) + '</figcaption>' : '') +
         '</figure>';
       }

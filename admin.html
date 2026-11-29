@@ -16064,7 +16064,7 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
 <script src="ubique-shared.js?v=139"></script>
 <!-- Renderers de blocos de aprendizagem (compartilhados com index.html) -->
 <link rel="stylesheet" href="ubique-reading.css?v=6">
-<script src="learning-blocks-render.js?v=85"></script>
+<script src="learning-blocks-render.js?v=86"></script>
 
 <!-- ═══════════════════════════════════════════════════════════
      MODAL: CORTESIA (matrícula manual sem pedido)
@@ -74923,6 +74923,17 @@ No primeiro acesso, a plataforma vai pedir para você criar a sua senha nova.`;
               '<option value="destaque"' + (content.layout === 'destaque' ? ' selected' : '') + '>Em destaque: vídeo grande, com título, professor e descrição embaixo</option>' +
             '</select></div>',
 
+          // Comentários embaixo do vídeo (content.comentarios; maquete aprovada em 29/11/2026). Começa aberto, como
+          // sempre foi. Fechar esconde os comentários do aluno; os que já existem ficam guardados e voltam se
+          // reabrir. O banco recusa comentário novo em vídeo fechado (SQL 181).
+          '<div class="field" style="margin:0"><label for="ue-bf-comentarios-' + bid + '">Comentários do vídeo</label>' +
+            '<select class="field-input" id="ue-bf-comentarios-' + bid + '" onchange="uePreviewRefresh(' + bid + ')">' +
+              '<option value="abertos"' + (content.comentarios === 'fechados' ? '' : ' selected') + '>Comentários abertos: os alunos comentam embaixo do vídeo</option>' +
+              '<option value="fechados"' + (content.comentarios === 'fechados' ? ' selected' : '') + '>Comentários fechados: o vídeo fica sem comentários</option>' +
+            '</select>' +
+            '<span class="s-body" style="font-size:.65rem;color:var(--text-mute);display:block;margin-top:.2rem">Fechar esconde os comentários; os que já existem ficam guardados e voltam se reabrir.</span>' +
+          '</div>',
+
           // URL ou iframe
           '<div class="field" style="margin:0"><label for="ue-bf-url-' + bid + '" style="display:flex;align-items:center;gap:.5rem">URL do vídeo ou código &lt;iframe&gt; ' + detectedLabel + '</label>' +
             '<textarea class="field-input" id="ue-bf-url-' + bid + '" rows="2" placeholder="https://www.youtube.com/watch?v=... ou https://vimeo.com/... ou <iframe …></iframe>"' + oninput + ' style="font-family:var(--mono);font-size:.78rem">' + esc(url) + '</textarea>' +
@@ -76271,9 +76282,21 @@ No primeiro acesso, a plataforma vai pedir para você criar a sua senha nova.`;
           '<button type="button" class="btn btn-ghost btn-sm" style="padding:.25rem .6rem" onclick="ueImageBlockCreateBank(' + bid + ')" title="Subir uma imagem nova pro banco">+ Criar no banco</button>' +
           '<button type="button" class="btn btn-ghost btn-sm" style="padding:.25rem .6rem" onclick="ueImageBlockPickBank(' + bid + ')" title="Escolher uma imagem do banco">+ Pegar do banco</button>' +
         '</div>';
+        // Tamanho (content.tamanho; maquete aprovada em 29/11/2026): limite de ALTURA na unidade. Média é o
+        // padrão de todas as imagens que já existiam.
+        const tamAtual = (content.tamanho === 'p' || content.tamanho === 'g') ? content.tamanho : 'm';
+        const tamHTML = '<div class="field" style="margin:0"><label for="ue-bf-tamanho-' + bid + '">Tamanho na unidade</label>' +
+          '<select class="field-input" id="ue-bf-tamanho-' + bid + '" onchange="uePreviewRefresh(' + bid + ')">' +
+            '<option value="p"' + (tamAtual === 'p' ? ' selected' : '') + '>Pequena: até 260 px de altura</option>' +
+            '<option value="m"' + (tamAtual === 'm' ? ' selected' : '') + '>Média (padrão): até 380 px de altura</option>' +
+            '<option value="g"' + (tamAtual === 'g' ? ' selected' : '') + '>Grande: até 560 px de altura</option>' +
+          '</select>' +
+          '<span class="s-body" style="font-size:.65rem;color:var(--text-mute);display:block;margin-top:.2rem">Imagem que já é menor que isso fica no tamanho dela, sem esticar. A legenda fica do lado quando cabe; senão, embaixo, com a imagem no centro.</span>' +
+        '</div>';
         return '' +
           row('URL da imagem', v('url','https://...'), 'ue-bf-url-'+bid) +
           imgBankBtns +
+          tamHTML +
           row('Descrição (aceita HTML: &lt;b&gt;, &lt;i&gt;, &lt;br&gt;, &lt;em&gt;, &lt;a&gt;…)',
               t('caption','Legenda ou descrição da imagem. Pode usar HTML para formatar.'),
               'ue-bf-caption-'+bid);
@@ -76535,6 +76558,41 @@ No primeiro acesso, a plataforma vai pedir para você criar a sua senha nova.`;
     document.addEventListener('change', _onEdit);
   }
 
+  // ── Medida das imagens (largura × altura em pixels) ─────────────────────
+  // Gravada junto da foto como medida: { url, w, h }. A url diz de qual imagem é: trocou a URL, mede de novo.
+  // Mede pelo navegador (Image()), pela mesma URL que a unidade do aluno usa (Drive vira link direto).
+  const _ueMedidas = new Map();   // url → Promise<{ w, h } | null>
+  function _ueMedirUrl(url){
+    if(_ueMedidas.has(url)) return _ueMedidas.get(url);
+    const src = (window.LearningBlocks && window.LearningBlocks.driveImageUrl) ? window.LearningBlocks.driveImageUrl(url) : url;
+    const pr = new Promise(function(resolve){
+      const img = new Image();
+      const tempo = setTimeout(function(){ resolve(null); }, 15000);
+      img.onload = function(){ clearTimeout(tempo); resolve(img.naturalWidth && img.naturalHeight ? { w: img.naturalWidth, h: img.naturalHeight } : null); };
+      img.onerror = function(){ clearTimeout(tempo); resolve(null); };
+      img.src = src;
+    });
+    _ueMedidas.set(url, pr);
+    pr.then(function(r){ if(!r) _ueMedidas.delete(url); });   // não carregou: tenta de novo no próximo salvar
+    return pr;
+  }
+  function _ueMedidaVale(md, url){ return !!(md && md.url === url && md.w > 0 && md.h > 0); }
+  async function _ueMedirImagensDoBloco(tipo, content){
+    const alvos = [];
+    if(tipo === 'gallery'){
+      (Array.isArray(content.images) ? content.images : []).forEach(function(im){
+        if(im && typeof im.url === 'string' && im.url && !_ueMedidaVale(im.medida, im.url)) alvos.push(im);
+      });
+    } else if(typeof content.url === 'string' && content.url && !_ueMedidaVale(content.medida, content.url)){
+      alvos.push(content);
+    }
+    if(!alvos.length) return;
+    await Promise.all(alvos.map(function(alvo){
+      const url = alvo.url;
+      return _ueMedirUrl(url).then(function(r){ if(r && alvo.url === url) alvo.medida = { url: url, w: r.w, h: r.h }; });
+    }));
+  }
+
   async function ueSaveBlock(bid, opts){
     opts = opts || {};
     const b = ueBlocksCache.find(function(x){ return String(x.id) === String(bid); });
@@ -76566,6 +76624,9 @@ No primeiro acesso, a plataforma vai pedir para você criar a sua senha nova.`;
     // em tempo real pelos handlers ueListUpdate / ueUpdateParagraph / etc.
     // Varre os inputs simples (ue-bf-{key}-{bid}) do card e mescla em content.
     const content = _ueColherCamposSimples(bid, Object.assign({}, b.content || {}));
+    // Medida das imagens (galeria e imagem; 29/11/2026): a unidade do aluno arruma o mosaico e reserva o
+    // espaço da imagem pelo formato, antes de ela carregar. Mede só o que falta ou mudou de URL.
+    if(b.type === 'gallery' || b.type === 'image' || b.type === 'images') await _ueMedirImagensDoBloco(b.type, content);
 
     const updates = { title: title, status: status, content: content };
     // Y3: tags vivem em b.tags (root do bloco) — preserva ao salvar
