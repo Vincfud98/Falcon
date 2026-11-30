@@ -166,7 +166,8 @@
       f: { efeitos: { materiaEscolha: true }, duracao_tipo: 'dias', duracao_valor: 7, publico: 'existentes' } },
     { id: 'afiliado', ic: 'afiliado', t: 'Afiliado', d: 'Código com desconto e presente, ligado a um afiliado. O desconto usa um cupom de Cupons.',
       f: { efeitos: { desconto: true, unidades: true }, duracao_tipo: 'dias', duracao_valor: 30, dono_tipo: 'afiliado' } },
-    { id: 'convite', ic: 'convite', t: 'Convite de aluno', d: 'Cada aluno com o próprio código; quem entra e quem convidou ganham Falcoins. Chega no próximo pacote.', off: true }
+    { id: 'convite', ic: 'convite', t: 'Convite de aluno', d: 'Cada aluno ganha o próprio código. Quem entra ganha o presente; quem convidou ganha Falcoins.',
+      f: { efeitos: { falcoins: 5 }, duracao_tipo: 'sempre', publico: 'novas', premios: { conta: 10, compra: 30, limite: 10 } } }
   ];
   var MODELO_NOME = { livre: 'Do zero' };
   MODELOS.forEach(function(m){ MODELO_NOME[m.id] = m.t; });
@@ -324,6 +325,8 @@
           ? vs.map(function(v, i){ return '<span class="cx-chip ' + (i ? 'is-b' : 'is-a') + '">' + (i ? 'B' : 'A') + ': ' + esc(frases(v.efeitos).join(' + ') || '—') + '</span>'; }).join('')
           : frases((vs[0] || {}).efeitos).map(function(t){ return '<span class="cx-chip is-forte">' + esc(t) + '</span>'; }).join('');
         chips += '<span class="cx-chip">' + esc(duracaoTxt(c)) + '</span>';
+        if(c.modelo === 'convite') chips += '<span class="cx-chip">quem convida: ' + num(c.premio_conta || 0) + ' + ' + num(c.premio_compra || 0) + ' Falcoins</span>'
+          + (nn.convites != null ? '<span class="cx-chip">' + num(nn.convites) + (nn.convites === 1 ? ' aluno com código' : ' alunos com código') + '</span>' : '');
         var quando = st === 'agendado' ? 'começa ' + dataBR(c.comeca_em) : (c.termina_em ? (st === 'encerrado' ? 'encerrou ' : 'até ') + dataBR(c.termina_em) : 'sem validade');
         return '<tr data-cx-linha="' + c.id + '"' + (st === 'encerrado' || st === 'esgotado' ? ' class="is-off"' : '') + '>'
           + '<td><span class="cp-code">' + esc(c.codigo) + '</span>' + (c.descricao ? '<span class="cp-desc">' + esc(c.descricao) + '</span>' : '') + '</td>'
@@ -350,8 +353,10 @@
   function fichaNova(modelo){
     var f = { id: null, codigo: '', descricao: '', modelo: modelo ? modelo.id : 'livre', teste: false, modo: 'sorteio', vi: 0,
               variantes: [{ nome: '', ef: efVazio() }], comeca_em: '', termina_em: '', duracao_tipo: 'dias', duracao_valor: 30, duracao_ate: '',
-              limite_total: '', publico: 'todas', dono_tipo: 'campanha', dono_nome: '', status: 'rascunho' };
+              limite_total: '', publico: 'todas', dono_tipo: 'campanha', dono_nome: '', status: 'rascunho',
+              premio_conta: '', premio_compra: '', premio_limite_mes: '', dono_user_id: null, dono_conta: null, dono_email: '' };
     var m = modelo && modelo.f;
+    if(m && m.premios){ f.premio_conta = m.premios.conta; f.premio_compra = m.premios.compra; f.premio_limite_mes = m.premios.limite; }
     if(m){
       ['duracao_tipo', 'duracao_valor', 'publico', 'dono_tipo'].forEach(function(k){ if(m[k] !== undefined) f[k] = m[k]; });
       if(m.teste){ f.teste = true; f.modo = m.modo || 'sorteio'; f.variantes = [{ nome: 'A', ef: efVazio() }, { nome: 'B', ef: efVazio() }]; }
@@ -382,6 +387,8 @@
     f.comeca_em = paraLocal(c.comeca_em); f.termina_em = paraLocal(c.termina_em);
     f.duracao_tipo = c.duracao_tipo; f.duracao_valor = c.duracao_valor || 30; f.duracao_ate = paraLocal(c.duracao_ate);
     f.limite_total = c.limite_total || ''; f.publico = c.publico; f.dono_tipo = c.dono_tipo; f.dono_nome = c.dono_nome || ''; f.status = c.status;
+    f.premio_conta = c.premio_conta != null ? c.premio_conta : ''; f.premio_compra = c.premio_compra != null ? c.premio_compra : '';
+    f.premio_limite_mes = c.premio_limite_mes != null ? c.premio_limite_mes : ''; f.dono_user_id = c.dono_user_id || null;
     return f;
   }
   function efeitosDe(ef){
@@ -413,6 +420,13 @@
     if(f.duracao_tipo === 'data'){ var da = deLocal(f.duracao_ate); if(!da) return 'Escolha a data em que o acesso termina.'; if(new Date(da).getTime() <= Date.now()) return 'A data em que o acesso termina já passou.'; }
     if(f.comeca_em && f.termina_em && new Date(deLocal(f.termina_em)) <= new Date(deLocal(f.comeca_em))) return 'O fim da validade do código precisa vir depois do começo.';
     if(f.limite_total !== '' && !(Number(f.limite_total) >= 1)) return 'O limite de usos precisa ser um número a partir de 1 (ou vazio, sem limite).';
+    if(f.modelo === 'convite'){
+      var pc = Number(f.premio_conta || 0), pp = Number(f.premio_compra || 0), pl = Number(f.premio_limite_mes || 0);
+      if(!(pc >= 0 && pc <= 1000) || !(pp >= 0 && pp <= 1000)) return 'Os prêmios de quem convida vão de 0 a 1000 Falcoins.';
+      if(!(pl >= 1 && pl <= 1000)) return 'O limite de prêmios por mês vai de 1 a 1000.';
+      if(f.teste) return 'O convite de aluno não tem teste de oferta: desligue "Dois presentes".';
+    }
+    if(f.dono_tipo !== 'campanha' && f.dono_email.trim() && !f.dono_user_id) return 'Clique em "Ligar" para achar a conta do dono pelo e-mail (ou apague o e-mail).';
     return '';
   }
   function linhaDe(f, status){
@@ -427,7 +441,11 @@
       duracao_valor: (f.duracao_tipo === 'dias' || f.duracao_tipo === 'horas') ? Math.floor(Number(f.duracao_valor)) : null,
       duracao_ate: f.duracao_tipo === 'data' ? deLocal(f.duracao_ate) : null,
       limite_total: f.limite_total === '' ? null : Math.floor(Number(f.limite_total)),
-      publico: f.publico, dono_tipo: f.dono_tipo, dono_nome: f.dono_nome.trim() || null,
+      publico: f.modelo === 'convite' ? 'novas' : f.publico, dono_tipo: f.dono_tipo, dono_nome: f.dono_nome.trim() || null,
+      dono_user_id: f.dono_tipo === 'campanha' ? null : (f.dono_user_id || null),
+      premio_conta: f.modelo === 'convite' ? Math.floor(Number(f.premio_conta) || 0) : null,
+      premio_compra: f.modelo === 'convite' ? Math.floor(Number(f.premio_compra) || 0) : null,
+      premio_limite_mes: f.modelo === 'convite' ? Math.max(1, Math.floor(Number(f.premio_limite_mes) || 10)) : null,
       status: status
     };
   }
@@ -443,7 +461,9 @@
       S.salvando = false;
       if(r.error){
         var m = r.error.message || '';
-        S.erro = r.error.code === '23505' || /codigos_codigo_unico|duplicate/i.test(m) ? 'Já existe um código com esse nome. Escolha outro.'
+        S.erro = /codigos_um_convite_ativo/.test(m) ? 'Já existe um convite de aluno ativo. Pause o outro antes de ativar este.'
+          : /convite de um aluno/.test(m) ? 'Este código já é o convite de um aluno. Escolha outro.'
+          : r.error.code === '23505' || /codigos_codigo_unico|duplicate/i.test(m) ? 'Já existe um código com esse nome. Escolha outro.'
           : /row-level|permission|42501/i.test(m) ? 'Sua conta não tem a área Comercial para criar códigos.'
           : 'Não salvei: ' + m;
         pintarErro(); pintarRodape(); return;
@@ -553,14 +573,28 @@
       + (f.duracao_tipo === 'data' ? '<div style="max-width:260px;margin-top:.55rem"><input type="datetime-local" value="' + esc(f.duracao_ate) + '" data-cx-campo="dura"></div>' : '')
       + '<span class="field-help">Expiração do benefício. Quem resgata no dia 20 com "30 dias" fica com o acesso até o dia 19 do mês seguinte, mesmo que o código já tenha expirado. Falcoins não vencem.</span></div>'
       + '<div class="cx-linha"><div class="field"><label>Limite total de usos</label><input type="number" min="1" value="' + esc(f.limite_total) + '" data-cx-campo="lim" placeholder="sem limite"></div>'
-      + '<div class="field"><label>Quem pode usar</label>' + seg('pub', pub, f.publico) + '<span class="field-help">Conta nova = criada há até 7 dias.</span></div></div>'
-      + '<p class="field-help" style="margin:-.3rem 0 .9rem">Uma vez por pessoa: o servidor confere a conta e o CPF da ficha.</p>'
-      + '<div class="field"><label>Teste de oferta</label><label class="toggle"><input type="checkbox" data-cx-teste' + (f.teste ? ' checked' : '') + '><span class="toggle-track"><span class="toggle-thumb"></span></span><span>Dois presentes no mesmo código</span></label>'
+      + (f.modelo === 'convite'
+        ? '<div class="field"><label>Quem pode usar</label><p class="field-help" style="margin:0">Só contas novas (criadas há até 7 dias): o convite é para quem está chegando.</p></div></div>'
+        : '<div class="field"><label>Quem pode usar</label>' + seg('pub', pub, f.publico) + '<span class="field-help">Conta nova = criada há até 7 dias.</span></div></div>')
+      + '<p class="field-help" style="margin:-.3rem 0 .9rem">Uma vez por pessoa: o servidor confere a conta e o CPF da ficha.' + (f.modelo === 'convite' ? ' Quem já entrou por um convite não entra por outro.' : '') + '</p>'
+      + (f.modelo === 'convite' ? htmlPremios() : '<div class="field"><label>Teste de oferta</label><label class="toggle"><input type="checkbox" data-cx-teste' + (f.teste ? ' checked' : '') + '><span class="toggle-track"><span class="toggle-thumb"></span></span><span>Dois presentes no mesmo código</span></label>'
       + (f.teste ? '<div style="margin-top:.6rem">' + seg('modo', [['sorteio', 'Sorteio (às cegas)'], ['escolha', 'O aluno escolhe']], f.modo) + '</div><span class="field-help">' + (f.modo === 'sorteio' ? 'Cada pessoa cai num presente, metade para cada lado, e só descobre qual ao resgatar.' : 'O aluno vê os dois e escolhe um. A estatística mostra quem escolheu qual.') + '</span>' : '')
-      + '</div>'
+      + '</div>')
       + '<div class="field"><label>De quem é o código</label>' + seg('dono', don, f.dono_tipo)
-      + (f.dono_tipo !== 'campanha' ? '<input type="text" maxlength="80" value="' + esc(f.dono_nome) + '" data-cx-campo="donon" placeholder="' + (f.dono_tipo === 'professor' ? 'Nome do professor' : 'Nome do afiliado') + '" style="margin-top:.55rem">' : '')
+      + (f.dono_tipo !== 'campanha'
+        ? '<input type="text" maxlength="80" value="' + esc(f.dono_nome) + '" data-cx-campo="donon" placeholder="' + (f.dono_tipo === 'professor' ? 'Nome do professor' : 'Nome do afiliado') + '" style="margin-top:.55rem">'
+          + '<div style="display:flex;gap:.5rem;margin-top:.55rem"><input type="email" value="' + esc(f.dono_email) + '" data-cx-campo="donoemail" placeholder="E-mail da conta dele na Falcon (opcional)"><button class="btn btn-ghost btn-sm" type="button" data-cx-dono-ligar>Ligar</button></div>'
+          + '<span class="field-help" data-cx-dono-info>' + (f.dono_user_id ? (f.dono_conta ? 'Ligado à conta de ' + esc(f.dono_conta.nome || f.dono_conta.email) + ' (' + esc(f.dono_conta.email) + '). ' : 'Ligado a uma conta. ') + 'Ele vê só os números deste código em Minha conta › Códigos. <a href="#" data-cx-dono-tira>desligar</a>' : 'Ligado à conta, ele vê os números deste código (cliques, cadastros, compras, receita) em Minha conta › Códigos, sem nenhum dado de aluno.') + '</span>'
+        : '')
       + '<span class="field-help">Comissão de afiliado: a definir.</span></div>';
+  }
+  function htmlPremios(){
+    var f = S.f;
+    return '<div class="field"><label>Prêmio de quem convida (Falcoins)</label><div class="cx-linha">'
+      + '<div><input type="number" min="0" max="1000" value="' + esc(f.premio_conta) + '" data-cx-campo="pconta"><span class="field-help">quando o convidado cria a conta e confirma o e-mail</span></div>'
+      + '<div><input type="number" min="0" max="1000" value="' + esc(f.premio_compra) + '" data-cx-campo="pcompra"><span class="field-help">quando o convidado compra uma matéria em até 30 dias</span></div></div>'
+      + '<div style="max-width:220px;margin-top:.55rem"><input type="number" min="1" max="1000" value="' + esc(f.premio_limite_mes) + '" data-cx-campo="plim"><span class="field-help">prêmios de conta nova por aluno, por mês (contra contas falsas)</span></div>'
+      + '<span class="field-help">Cada aluno ganha o próprio código (ex.: MARINA-7K2) na primeira vez que abre Minha conta › Códigos, e vê só os números. Um convite ativo por vez. Este código geral também funciona, sem prêmio para ninguém.</span></div>';
   }
   function htmlLado(){
     var f = S.f, cod = String(f.codigo || '').trim().toUpperCase() || 'SEU-CODIGO';
@@ -741,6 +775,16 @@
           + '<div class="cx-ab-mini"><div>resgates<b>' + num(v.resgates) + '</b></div><div>estudaram 7 d<b>' + num(v.ativos7) + '</b></div><div>receita<b>' + brl(v.receita) + '</b></div></div></div>';
       }).join('') + '</div>' + (Math.min(vs[0].resgates, vs[1].resgates) < 30 ? '<p class="field-help" style="margin-top:.6rem">Com menos de 30 pessoas em cada lado, a diferença ainda pode ser sorte.</p>' : '') + '</div>';
     }
+    // convite de aluno: quem mais trouxe gente
+    if(e.convidantes){
+      var CV = e.convidantes;
+      h += '<div class="cx-caixa"><div class="cx-caixa-t">Quem mais convidou · ' + num(e.convites_criados || 0) + ' alunos já têm o próprio código</div>'
+        + (!CV.length ? '<p class="field-help">Ninguém entrou por convite ainda.</p>'
+          : '<div class="cx-tab-rolo"><table class="cx-tab"><thead><tr><th>Aluno</th><th>Código</th><th>Entraram</th><th>Compraram</th><th>Falcoins ganhos</th></tr></thead><tbody>'
+            + CV.slice(0, 100).map(function(x){ return '<tr style="cursor:default"><td>' + esc(x.nome || '—') + '<span class="cp-desc">' + esc(x.email || '') + '</span></td><td><span class="cp-code" style="font-size:.8rem">' + esc(x.codigo || '') + '</span></td><td>' + num(x.entraram) + '</td><td>' + num(x.compraram) + '</td><td>' + num(x.falcoins) + '</td></tr>'; }).join('')
+            + '</tbody></table></div>')
+        + '</div>';
+    }
     // quem usou
     var P = e.pessoas || [];
     h += '<div class="cx-caixa"><div class="cx-caixa-t" style="display:flex;align-items:center;gap:.6rem">Quem usou <span style="color:var(--text-mute);letter-spacing:.1em">' + num(P.length) + (P.length >= 1000 ? ' (as últimas 1000)' : '') + '</span>'
@@ -801,13 +845,31 @@
     S.el.innerHTML = '<div class="cx">' + h + '</div>';
     if(S.vista === 'form'){ pintarErro(); pintarRodape(); pintarQR(); }
   }
+  // conta do dono (professor ou afiliado): achada pelo e-mail; ele vê só os números do código
+  function ligarDono(){
+    var f = S.f, em = String(f.dono_email || '').trim().toLowerCase();
+    var info = S.el.querySelector('[data-cx-dono-info]');
+    if(!/^[^\s@]+@[^\s@]+$/.test(em)){ if(info) info.textContent = 'Escreva o e-mail da conta dele.'; return; }
+    sb().schema('crm').from('app_users').select('id, full_name, email').eq('email', em).maybeSingle().then(function(r){
+      if(r.error || !r.data){ if(info) info.textContent = 'Não achei conta com este e-mail. A pessoa precisa ter conta na Falcon.'; return; }
+      f.dono_user_id = r.data.id; f.dono_conta = { id: r.data.id, nome: r.data.full_name, email: r.data.email };
+      if(!f.dono_nome.trim() && r.data.full_name) f.dono_nome = r.data.full_name;
+      pintarRegras();
+    });
+  }
+  function carregarDono(f){
+    if(!f || !f.dono_user_id || f.dono_conta) return;
+    sb().schema('crm').from('app_users').select('id, full_name, email').eq('id', f.dono_user_id).maybeSingle().then(function(r){
+      if(r.data && S.f === f){ f.dono_conta = { id: r.data.id, nome: r.data.full_name, email: r.data.email }; f.dono_email = r.data.email || ''; pintarRegras(); }
+    });
+  }
   // a lista de unidades abre na matéria das unidades já marcadas
   function ajustarMat(f){
     if(!f || !S.cat) return;
     f.variantes.forEach(function(v){ var u = v.ef.unidades; if(u.mat == null && u.ids.length && S.cat.unById[u.ids[0]]) u.mat = S.cat.unById[u.ids[0]]._mat; });
   }
   function abrirForm(f){
-    S.f = f; S.erro = ''; S.vista = 'form'; ajustarMat(f); pintar();
+    S.f = f; S.erro = ''; S.vista = 'form'; ajustarMat(f); pintar(); carregarDono(f);
     if(!S.cat) carregarCatalogo().then(function(){ if(S.vista === 'form' && S.f === f){ ajustarMat(f); pintarEfeitos(); } });
   }
   function ef(){ return S.f.variantes[S.f.vi].ef; }
@@ -835,6 +897,8 @@
         if(nome === 'dur') S.f.duracao_tipo = v; else if(nome === 'pub') S.f.publico = v; else if(nome === 'dono') S.f.dono_tipo = v; else if(nome === 'modo') S.f.modo = v;
         pintarRegras(); return;
       }
+      if(t.closest('[data-cx-dono-ligar]')){ ligarDono(); return; }
+      if(t.closest('[data-cx-dono-tira]')){ e.preventDefault(); S.f.dono_user_id = null; S.f.dono_conta = null; S.f.dono_email = ''; pintarRegras(); return; }
       if((b = t.closest('[data-cx-banco]'))){ ef().banco.todas = b.getAttribute('data-cx-banco') === 'todas'; pintarEfeitos(); return; }
       if(t.closest('[data-cx-primeiras]')){
         var u = ef().unidades, lista = (S.cat && S.cat.porMat[u.mat]) || [];
@@ -883,6 +947,10 @@
       if(campo === 'dura'){ f.duracao_ate = t.value; pintarLado(); return; }
       if(campo === 'lim'){ f.limite_total = t.value; return; }
       if(campo === 'donon'){ f.dono_nome = t.value; return; }
+      if(campo === 'donoemail'){ f.dono_email = t.value; if(f.dono_conta && t.value.trim().toLowerCase() !== String(f.dono_conta.email || '').toLowerCase()){ f.dono_user_id = null; f.dono_conta = null; } return; }
+      if(campo === 'pconta'){ f.premio_conta = t.value; return; }
+      if(campo === 'pcompra'){ f.premio_compra = t.value; return; }
+      if(campo === 'plim'){ f.premio_limite_mes = t.value; return; }
     });
   }
 
