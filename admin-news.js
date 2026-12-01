@@ -94,7 +94,8 @@
     '.nx-vb-vazio{padding:.6rem .7rem;border:1px dashed var(--accent-border-soft);border-radius:var(--radius);font-size:.8rem;color:var(--text-mute)}',
     // fontes e receita da IA (SQL 195)
     '.nx-paginas{margin-bottom:1.1rem}',
-    '.nx-item.desl{opacity:.5}',
+    // fonte desligada: o nome e o endereço ficam apagados; os botões continuam com cara de clicáveis
+    '.nx-item.desl .nx-item-t,.nx-item.desl .nx-item-end{opacity:.45}',
     '.nx-item-end{flex:0 1 40%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:.64rem;color:var(--text-mute)}',
     '.nx-papeis{display:flex;flex-wrap:wrap;gap:.1rem .9rem}',
     '.nx-papeis .nx-ajuda{display:inline;margin:0}',
