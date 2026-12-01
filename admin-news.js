@@ -102,6 +102,28 @@
     '.nx-lado-cx + .nx-lado-cx{margin-top:1rem}',
     '.nx-lado-cx .nx-info:first-of-type{margin-top:0}',
     '#nxModal .modal{max-width:620px;width:100%}',
+    // geração automática (pacote 8, SQL 196)
+    '.nx-ger{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:.5rem}',
+    '.nx-ger li{padding:.6rem .7rem;border:1px solid var(--accent-border-soft);border-radius:var(--radius);font-size:.78rem;line-height:1.55;color:var(--text-dim)}',
+    '.nx-ger li b{font-weight:500;color:var(--text)}',
+    '.nx-ger-acoes{display:flex;gap:.35rem;flex-wrap:wrap;margin-top:.45rem}',
+    '.nx-ger-ativ{display:block;font-family:var(--mono);font-size:.64rem;line-height:1.5;color:var(--text-mute);margin-top:.2rem}',
+    '.nx-ger-ativ.erro{color:#c77272}',
+    '#nxModal .modal.nx-modal-largo{max-width:960px}',
+    '.nx-res-h{margin:1.3rem 0 .5rem;font-size:.62rem;letter-spacing:.22em;text-transform:uppercase;color:var(--accent)}',
+    '.nx-res-h:first-child{margin-top:0}',
+    '.nx-res-not{padding:.9rem 0;border-top:1px solid var(--accent-border-soft);overflow:hidden}',
+    '.nx-res-not h4{margin:.25rem 0 .35rem;font-weight:400;font-size:1.02rem;line-height:1.35;color:var(--text)}',
+    '.nx-res-lugar{font-family:var(--mono);font-size:.64rem;letter-spacing:.08em;color:var(--accent)}',
+    '.nx-res-not p{font-size:.84rem;line-height:1.6;color:var(--text-dim);margin:.25rem 0 !important}',
+    '.nx-res-not p b{font-weight:400;color:var(--text)}',
+    '.nx-res-foto{float:right;width:150px;height:100px;object-fit:cover;margin:0 0 .4rem .9rem;border-radius:var(--radius);border:1px solid var(--accent-border-soft)}',
+    '.nx-res-meta{font-size:.72rem;line-height:1.55;color:var(--text-mute)}',
+    '.nx-res-tab{width:100%;border-collapse:collapse;font-size:.76rem}',
+    '.nx-res-tab td,.nx-res-tab th{padding:.35rem .45rem;border-bottom:1px solid var(--accent-border-soft);text-align:left;vertical-align:top;color:var(--text-dim)}',
+    '.nx-res-tab th{font-weight:400;color:var(--text-mute);font-size:.62rem;letter-spacing:.1em;text-transform:uppercase}',
+    '.nx-res-av{margin:0;padding-left:1.1rem;font-size:.8rem;line-height:1.6;color:var(--text-dim)}',
+    '@media (max-width:640px){.nx-res-foto{float:none;width:100%;height:160px;margin:0 0 .5rem}}',
     '#nxModal .modal-body{padding:1.3rem 1.6rem}',
     '#nxModal .nx-modal-txt{font-size:.88rem;line-height:1.65;color:var(--text-dim);margin:0 0 .6rem}',
     '#nxModal .field textarea{min-height:200px}',
@@ -120,6 +142,7 @@
             vista: 'noticias', treine: null, trSel: null, trTimers: {}, trApagar: null,
             acesso: null, vbs: null, cards: null, fcSel: null, fcTimers: {}, fcApagar: null,
             audio: null, audioNum: null, audioMsg: '', gerando: false,
+            ger: undefined, gerTimer: null, gerCancelar: null, gerPedindo: false,
             pagina: 'edicoes', fontes: undefined, ftErro: '', ftSel: null, ftTimers: {}, ftApagar: null, ftNova: null, ftCriando: false, receita: null };
 
   function sb(){ return window._sb; }
@@ -259,6 +282,7 @@
       await carregarEdicoes();
       var alvo = numero != null ? numero : (S.numero != null ? S.numero : (S.edicoes[0] ? S.edicoes[0].numero : null));
       await carregarEdicao(alvo);
+      await carregarGeracoes();
     }catch(e){ S.erro = (e && e.message) || String(e); }
     S.carregando = false;
     pintar();
@@ -269,8 +293,11 @@
     var h = '';
     var px = proximaQuinzena();
     if(px){
-      h += '<li><b>Nº ' + px.numero + '</b> · ' + esc(quinzena(px.ini)) + '<br>O rascunho automático (dias 15 e último do mês, às 6h) entra com a geração automática, no pacote 8. Por enquanto, a equipe começa a edição à mão.'
-        + '<br><span class="nx-st">Agendada</span><br><button type="button" class="btn btn-ghost btn-sm" data-nx-nova-edicao>Começar à mão</button></li>';
+      var terminou = px.fim < hojeISO(), diaPub = diaSeguinteISO(px.fim);
+      h += '<li><b>Nº ' + px.numero + '</b> · ' + esc(quinzena(px.ini)) + '<br>A IA monta o rascunho sozinha à 0h05 de ' + dataCurta(diaPub) + ' (o dia de publicar), com os fatos da quinzena. A equipe revisa e o superadmin publica.'
+        + '<br><span class="nx-st">Agendada</span><br><span class="nx-ger-acoes">'
+        + (S.super && terminou ? '<button type="button" class="btn btn-sm" data-ger-agora>Gerar agora</button>' : '')
+        + '<button type="button" class="btn btn-ghost btn-sm" data-nx-nova-edicao>Começar à mão</button></span></li>';
     }
     S.edicoes.forEach(function(e){
       var st = e.status === 'publicada' ? ['pub', 'Publicada'] : e.status === 'revisao' ? ['pronta', 'Pronta para publicar'] : ['rev', 'Em revisão'];
@@ -285,7 +312,8 @@
     return '<aside>'
       + '<div class="nx-papel"><b>Nível de admin: Falcon News.</b> Quem tem esse nível vê só esta área: as edições, o texto em cada idioma, as imagens, as recomendações e as colunas. Não vê alunos, vendas nem o resto do painel. O superadmin também entra aqui, revisa e publica.</div>'
       + '<div class="nx-cx"><h3>Fila de edições</h3>' + filaHtml()
-      + '<div class="nx-info"><b>Como o rascunho vai nascer (geração automática, pacote 8):</b> a IA lê as fontes oficiais e as agências públicas da quinzena, só usa fato conferido em duas fontes, escreve nos quatro idiomas sabendo o que já saiu nas edições anteriores e monta o "Já caiu na prova" com o banco (tópicos do edital, itens de prova e texto das unidades), propõe os verbetes dos termos que travam a leitura e escreve o Treine guardando, em cada item, o trecho da edição que o responde.<br><b>Custo por edição:</b> será medido na primeira edição de verdade (rascunho, tradução, áudio e questões).</div></div>'
+      + '<div class="nx-info"><b>Como o rascunho nasce:</b> a IA segue a receita (aba Fontes e receita da IA), busca os fatos da quinzena só nas fontes ligadas, só usa fato conferido numa segunda fonte, escreve nos quatro idiomas sabendo o que já saiu nas edições anteriores, monta o "Já caiu na prova" com o banco (tópicos do edital, itens de prova e frases das unidades), propõe os verbetes e escreve o Treine guardando, em cada item, o trecho da edição que o responde.</div></div>'
+      + gerHtml()
       + '</aside>';
   }
 
@@ -777,6 +805,148 @@
     toast('Fonte apagada.'); pintar();
   }
 
+  // ── Geração automática (pacote 8, SQL 196): a IA monta o rascunho (função news-gerar) ──
+  // Só o superadmin pede (custa IA). A geração de teste fica à parte: não vira edição e não aparece para ninguém.
+  var NOME_PASSO = { coleta: 'Coleta nas fontes', escolha: 'Escolha das notícias', conferencia: 'Conferência na segunda fonte', redacao: 'Redação e Para a prova',
+    extras: 'Treine, flashcards e verbetes', traducao: 'Tradução', fotos: 'Fotos', montar: 'Montagem' };
+  var LINGUA_PASSO = { en: 'inglês', es: 'espanhol', fr: 'francês' };
+  var ST_GER = { na_fila: ['', 'Na fila'], rodando: ['rev', 'Gerando'], pronta: ['pub', 'Pronta'], falhou: ['', 'Falhou'], cancelada: ['', 'Cancelada'] };
+  function nomePasso(p){
+    var x = String(p || '').split(':'), n = NOME_PASSO[x[0]] || x[0];
+    if(x[0] === 'traducao') return n + (LINGUA_PASSO[x[1]] ? ' (' + LINGUA_PASSO[x[1]] + ')' : '');
+    return n + (x[1] && x[1] !== '0' ? ' (' + (Number(x[1]) + 1) + ')' : '');
+  }
+  function usdTxt(v){ return 'US$ ' + Number(v || 0).toFixed(2).replace('.', ','); }
+  function dataCurta(iso){ var p = String(iso || '').slice(0, 10).split('-'); return p.length === 3 ? p[2] + '/' + p[1] : ''; }
+  function diaSeguinteISO(iso){ var d = new Date(String(iso).slice(0, 10) + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); }
+  function gerAtiva(x){ return x.status === 'na_fila' || x.status === 'rodando'; }
+  async function carregarGeracoes(){
+    try{
+      var r = await cont().from('news_geracoes').select('id,tipo,origem,numero,periodo_ini,periodo_fim,status,passo,atividade,custo_usd,criado_em,terminado_em,erro,edicao_id')
+        .order('criado_em', { ascending: false }).limit(8);
+      S.ger = r.error ? null : (r.data || []);   // null = falta o SQL 196
+    }catch(_){ S.ger = null; }
+    vigiarGeracoes();
+  }
+  // enquanto alguma geração anda, o quadro se atualiza sozinho (só o quadro: o editor não perde o que se escreve)
+  function vigiarGeracoes(){
+    clearTimeout(S.gerTimer);
+    if(!(S.ger || []).some(gerAtiva)) return;
+    S.gerTimer = setTimeout(async function(){
+      if(!S.el || !document.body.contains(S.el)) return;
+      var antes = (S.ger || []).filter(function(x){ return x.status === 'pronta' && x.edicao_id; }).length;
+      await carregarGeracoes();
+      var depois = (S.ger || []).filter(function(x){ return x.status === 'pronta' && x.edicao_id; }).length;
+      if(depois > antes){ await carregarEdicoes(); pintar(); } else pintarGer();
+    }, 15000);
+  }
+  function pintarGer(){ var b = document.getElementById('nxGerCx'); if(b) b.outerHTML = gerHtml(); }
+  function gerHtml(){
+    var h = '<div class="nx-cx" id="nxGerCx" style="margin-top:1rem"><h3>Geração automática</h3>';
+    if(S.ger === undefined) return h + '<div class="loading">Carregando</div></div>';
+    if(S.ger === null) return h + '<p class="nx-ajuda">A geração automática abre depois do SQL 196.</p></div>';
+    if(S.super) h += '<div class="nx-ger-acoes" style="margin:0 0 .8rem"><button type="button" class="btn btn-ghost btn-sm" data-ger-teste>Gerar um teste</button></div>';
+    if(!S.ger.length) h += '<p class="nx-ajuda">Nenhuma geração ainda.</p>';
+    else h += '<ul class="nx-ger">' + S.ger.map(function(x){
+      var st = ST_GER[x.status] || ['', x.status], ativa = gerAtiva(x);
+      return '<li><b>' + (x.tipo === 'teste' ? 'Teste' : 'Edição nº ' + x.numero) + '</b> · ' + dataCurta(x.periodo_ini) + ' a ' + dataCurta(x.periodo_fim) + (x.origem === 'agenda' ? ' · automática' : '')
+        + '<br><span class="nx-st ' + st[0] + '" style="margin-top:0">' + st[1] + '</span> · ' + usdTxt(x.custo_usd)
+        + (ativa ? '<span class="nx-ger-ativ">' + esc(nomePasso(x.passo)) + (x.atividade ? ' · ' + esc(x.atividade) : '') + '</span>' : '')
+        + (x.status === 'falhou' && x.erro ? '<span class="nx-ger-ativ erro">' + esc(x.erro) + '</span>' : '')
+        + '<span class="nx-ger-acoes"><button type="button" class="nx-item-acao" data-ger-ver="' + esc(x.id) + '">Ver</button>'
+        + (S.super && ativa ? '<button type="button" class="nx-item-acao" data-ger-cancelar="' + esc(x.id) + '">' + (S.gerCancelar === x.id ? 'Clique de novo' : 'Cancelar') + '</button>' : '')
+        + (x.edicao_id && x.numero ? '<button type="button" class="nx-item-acao" data-nx-ed="' + Number(x.numero) + '">Abrir o rascunho</button>' : '') + '</span></li>';
+    }).join('') + '</ul>';
+    return h + '<p class="nx-nota">Cerca de US$ 5 a 12 por edição (o gasto real aparece em cada geração) e de 30 a 60 minutos.</p></div>';
+  }
+  async function chamarGerador(corpo){
+    var r = await sb().functions.invoke('news-gerar', { body: corpo });
+    if(r.error){
+      var m = r.error.message;
+      try{ var j = await r.error.context.json(); if(j && j.error) m = j.error; }catch(_){ }
+      throw new Error(m);
+    }
+    return r.data || {};
+  }
+  function abrirTeste(){
+    var ult = S.edicoes[0];
+    var ini = ult ? String(ult.periodo_ini).slice(0, 10) : '', fim = ult ? String(ult.periodo_fim).slice(0, 10) : '';
+    modal('Gerar um teste', 'Geração automática',
+      '<p class="nx-modal-txt">A IA monta uma edição inteira do período escolhido, seguindo a receita e as fontes ligadas, e guarda à parte: não vira edição e não aparece para ninguém. Serve para comparar com uma edição pronta (a do mesmo período, se houver, fica de fora do que a IA vê).</p>'
+      + '<div class="nx-linha" style="grid-template-columns:1fr 1fr"><div class="field"><label>De</label><input type="date" id="nxGerIni" value="' + esc(ini) + '"></div>'
+      + '<div class="field"><label>Até</label><input type="date" id="nxGerFim" value="' + esc(fim) + '"></div></div>'
+      + '<p class="nx-modal-txt">Custo: cerca de US$ 5 a 12, com Opus 5.5 na escolha, na redação e no Treine, e Sonnet 5.5 na busca, na conferência, na tradução e nas fotos. Leva de 30 a 60 minutos; pode fechar o painel.</p>'
+      + '<p class="nx-erro" id="nxGerErro" hidden></p>',
+      '<button type="button" class="btn btn-ghost" data-nx-fechar>Voltar</button><button type="button" class="btn" data-ger-teste-ir>Gerar o teste</button>');
+  }
+  function abrirAgora(){
+    var px = proximaQuinzena(); if(!px) return;
+    modal('Gerar o rascunho da nº ' + px.numero + ' agora', 'Geração automática',
+      '<p class="nx-modal-txt">A IA monta o rascunho da ' + esc(quinzena(px.ini)) + ' agora, em vez de esperar a 0h05 do dia de publicar. O rascunho aparece na fila como "Em revisão" e a equipe recebe o aviso no sino. Nada vai para os alunos antes do Publicar.</p>'
+      + '<p class="nx-modal-txt">Custo: cerca de US$ 5 a 12. Leva de 30 a 60 minutos.</p><p class="nx-erro" id="nxGerErro" hidden></p>',
+      '<button type="button" class="btn btn-ghost" data-nx-fechar>Voltar</button><button type="button" class="btn" data-ger-agora-ir>Gerar agora</button>');
+  }
+  async function pedirGeracao(corpo, bt){
+    if(S.gerPedindo) return;
+    S.gerPedindo = true; bt.disabled = true; var rot = bt.textContent; bt.textContent = 'Pedindo…';
+    var er = document.getElementById('nxGerErro');
+    try{
+      var d = await chamarGerador(corpo);
+      fecharModal();
+      toast(corpo.tipo === 'teste' ? 'Teste pedido: ' + dataCurta(d.periodo_ini) + ' a ' + dataCurta(d.periodo_fim) + '. O andamento aparece no quadro Geração automática.' : 'Geração da edição nº ' + d.numero + ' pedida.');
+      await carregarGeracoes(); pintarGer();
+    }catch(e){
+      if(er){ er.hidden = false; er.textContent = (e && e.message) || String(e); }
+      bt.disabled = false; bt.textContent = rot;
+    }
+    S.gerPedindo = false;
+  }
+  async function cancelarGeracao(id){
+    if(S.gerCancelar !== id){
+      S.gerCancelar = id; pintarGer();
+      setTimeout(function(){ if(S.gerCancelar === id){ S.gerCancelar = null; pintarGer(); } }, 4000);
+      return;
+    }
+    S.gerCancelar = null;
+    try{ await chamarGerador({ acao: 'cancelar', id: id }); toast('Geração cancelada.'); }
+    catch(e){ toast('Não cancelou: ' + ((e && e.message) || e), 'error'); }
+    await carregarGeracoes(); pintarGer();
+  }
+  // O resultado de uma geração: as etapas com o gasto, os avisos e a edição montada (para comparar com a nº 1).
+  async function verGeracao(id){
+    var r = await cont().from('news_geracoes').select('*').eq('id', id).maybeSingle();
+    var g = r.data;
+    if(!g){ toast('Não abriu a geração.', 'error'); return; }
+    var res = g.resultado || null, h = '';
+    h += '<p class="nx-res-h">Etapas · ' + usdTxt(g.custo_usd) + ' no total</p><table class="nx-res-tab"><tr><th>Etapa</th><th>Modelo</th><th>Gasto</th><th>O que fez</th></tr>'
+      + (g.etapas || []).map(function(e){ return '<tr><td>' + esc(nomePasso(e.passo)) + '</td><td>' + esc(String(e.modelo || '—').replace('claude-', '')) + '</td><td>' + usdTxt(e.usd) + (e.buscas ? '<br><span class="nx-res-meta">' + e.buscas + ' buscas</span>' : '') + '</td><td>' + esc(e.nota || '') + '</td></tr>'; }).join('')
+      + (gerAtiva(g) ? '<tr><td colspan="4">' + esc(nomePasso(g.passo)) + ' em andamento' + (g.atividade ? ': ' + esc(g.atividade) : '') + '</td></tr>' : '')
+      + '</table>';
+    if(g.erro) h += '<p class="nx-erro">' + esc(g.erro) + '</p>';
+    if((g.avisos || []).length) h += '<p class="nx-res-h">Para a revisão</p><ul class="nx-res-av">' + g.avisos.map(function(a){ return '<li>' + esc(a.texto) + '</li>'; }).join('') + '</ul>';
+    if(res && (res.noticias || []).length){
+      h += '<p class="nx-res-h">' + res.noticias.length + ' notícias</p>' + res.noticias.map(function(n, i){
+        var t = (n.textos && n.textos.pt) || {}, im = n.imagem || {};
+        return '<div class="nx-res-not">' + (im.url ? '<img class="nx-res-foto" src="' + esc(im.url) + '" alt="">' : '')
+          + '<span class="nx-res-lugar">' + (i === 0 ? 'MANCHETE · ' : (i + 1) + ' · ') + esc(t.lugar || '') + ' · ' + esc(dataCurta(n.data)) + '</span>'
+          + '<h4>' + esc(t.titulo || '') + '</h4><p>' + esc(t.texto || '') + '</p><p><b>Por que importa.</b> ' + esc(t.porque || '') + '</p>'
+          + '<p><b>Para a prova.</b> ' + esc(n.para_prova || '') + '</p>'
+          + '<p class="nx-res-meta">' + (n.itens_caiu || []).length + ' itens no Já caiu · ' + (n.unidades || []).length + ' unidade(s) · ' + (n.trechos || []).length + ' trecho(s) da aula · idiomas: ' + Object.keys(n.textos || {}).join(', ')
+          + '<br>Fontes: ' + (n.fontes || []).map(function(f){ return '<a href="' + esc(f.url) + '" target="_blank" rel="noopener">' + esc(f.nome) + '</a>'; }).join(' · ')
+          + (im.legenda ? '<br>Foto: ' + esc(im.legenda) + (im.licenca ? ' (' + esc(im.licenca) + ')' : '') : '') + '</p></div>';
+      }).join('');
+      if((res.treine || []).length) h += '<p class="nx-res-h">Treine · ' + res.treine.length + ' itens</p><table class="nx-res-tab"><tr><th>#</th><th>Item</th><th>Gab.</th><th>Onde (no texto da notícia)</th></tr>'
+        + res.treine.map(function(t, j){ return '<tr><td>' + (j + 1) + '</td><td>' + esc(t.assertiva) + '<br><span class="nx-res-meta">' + esc(t.justificativa || '') + '</span></td><td>' + (t.gabarito ? 'C' : 'E') + '</td><td>' + esc(t.onde || '') + '</td></tr>'; }).join('') + '</table>';
+      if((res.flashcards || []).length) h += '<p class="nx-res-h">Flashcards</p><table class="nx-res-tab">' + res.flashcards.map(function(c){ return '<tr><td>' + esc(c.frente) + '</td><td>' + esc(c.verso) + '</td></tr>'; }).join('') + '</table>';
+      if((res.verbetes || []).length) h += '<p class="nx-res-h">Verbetes (rascunhos)</p><table class="nx-res-tab">' + res.verbetes.map(function(v){ return '<tr><td><b>' + esc(v.termo) + '</b><br><span class="nx-res-meta">' + esc(v.tipo || '') + '</span></td><td>' + esc((v.rascunho && v.rascunho.definicao) || '') + '</td></tr>'; }).join('') + '</table>';
+      var tu = (res.tutor_exemplo && res.tutor_exemplo.pt) || {};
+      if(tu.pergunta) h += '<p class="nx-res-h">Pergunte ao tutor · o exemplo</p><p class="nx-modal-txt"><b>Aluno:</b> ' + esc(tu.pergunta) + '</p><p class="nx-modal-txt"><b>Tutor:</b> ' + esc(tu.resposta || '') + '</p>';
+    } else if(!gerAtiva(g)) h += '<p class="nx-ajuda">Esta geração não chegou ao resultado.</p>';
+    modal((g.tipo === 'teste' ? 'Teste' : 'Edição nº ' + g.numero) + ' · ' + dataCurta(g.periodo_ini) + ' a ' + dataCurta(g.periodo_fim), 'Geração automática', h,
+      '<button type="button" class="btn btn-ghost" data-nx-fechar>Fechar</button>');
+    var md = document.querySelector('#nxModal .modal'); if(md) md.classList.add('nx-modal-largo');
+  }
+
   function pintar(){
     if(!S.el) return;
     if(S.carregando && !S.ed){ S.el.innerHTML = '<div class="nx"><div class="loading">Carregando</div></div>'; return; }
@@ -1044,6 +1214,12 @@
     if(await gravarEdicao({ coluna: {} })){ COL.aberta = false; COL.lang = 'pt'; toast('A edição ficou sem coluna.'); pintar(); }
   }
   async function aoClicarModal(ev){
+    var bg;
+    if((bg = ev.target.closest('[data-ger-teste-ir]'))){
+      var ini = (document.getElementById('nxGerIni') || {}).value, fim = (document.getElementById('nxGerFim') || {}).value;
+      pedirGeracao({ acao: 'gerar', tipo: 'teste', periodo_ini: ini, periodo_fim: fim }, bg); return;
+    }
+    if((bg = ev.target.closest('[data-ger-agora-ir]'))){ pedirGeracao({ acao: 'gerar', tipo: 'edicao' }, bg); return; }
     if(ev.target.closest('[data-nx-confirma-pub]')){
       var bt = ev.target.closest('[data-nx-confirma-pub]'); bt.disabled = true; bt.textContent = 'Publicando…';
       if(!(await gravarPendentes())){ bt.disabled = false; bt.textContent = 'Publicar agora'; return; }
@@ -1078,6 +1254,10 @@
       if((b = ev.target.closest('[data-ft-ligar]'))){ ftLigar(Number(b.getAttribute('data-ft-ligar'))); return; }
       if((b = ev.target.closest('[data-ft-apagar]'))){ ftApagar(Number(b.getAttribute('data-ft-apagar'))); return; }
       if(ev.target.closest('[data-ft-nova]')){ ftNovaFonte(); return; }
+      if(ev.target.closest('[data-ger-teste]')){ abrirTeste(); return; }
+      if(ev.target.closest('[data-ger-agora]')){ abrirAgora(); return; }
+      if((b = ev.target.closest('[data-ger-ver]'))){ verGeracao(b.getAttribute('data-ger-ver')); return; }
+      if((b = ev.target.closest('[data-ger-cancelar]'))){ cancelarGeracao(b.getAttribute('data-ger-cancelar')); return; }
       if(ev.target.closest('[data-nx-receita]')){ if(typeof window._admAbrirPrompt === 'function') window._admAbrirPrompt('news-edicao'); return; }
       if((b = ev.target.closest('[data-nx-vista]'))){ S.vista = b.getAttribute('data-nx-vista'); pintar(); return; }
       if((b = ev.target.closest('[data-tr-sel]'))){ S.trSel = Number(b.getAttribute('data-tr-sel')); pintar(); return; }
