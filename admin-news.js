@@ -1,0 +1,531 @@
+/* Falcon · Admin · The Fortnightly Herald (Falcon News), pacote 2, 01/12/2026. Igual à aba Admin da maquete aprovada.
+   Super-aba "Falcon News": quem tem só o nível "Falcon News" (área news, SQL 188) vê só esta área.
+   À esquerda, o papel do nível e a fila de edições; à direita, o editor da edição: as notícias (subir, tirar), o texto
+   em cada idioma, "por que importa", os itens do "Já caiu na prova" (do banco), as matérias, a foto (legenda e licença,
+   que só a equipe vê), as fontes, a coluna do convidado e o Publicar.
+   Grava direto em conteudo.news_noticias e conteudo.news_edicoes (regra: área news). Só o superadmin publica
+   (conteudo.news_publicar, que também manda o aviso no sino). As fotos sobem para general-images/news/.
+   Script comum (sem módulo), carregado no fim do admin.html. Expõe window.NewsAdmin.abrir(el). */
+(function(){
+  'use strict';
+
+  var CSS = [
+    '.nx{color:var(--text);font-family:var(--sans);font-weight:300;min-width:0}',
+    '.nx *,.nx *::before,.nx *::after{box-sizing:border-box}',
+    '.nx p{margin:0}',
+    '.nx-grade{display:grid;grid-template-columns:300px minmax(0,1fr);gap:1.4rem;align-items:start}',
+    '.nx-cx{border:1px solid var(--accent-border-soft);border-radius:var(--radius-lg);background:var(--bg-card);padding:1.1rem;min-width:0}',
+    '.nx h3{margin:0 0 .8rem;font-family:var(--sans);font-weight:400;font-size:.62rem;letter-spacing:.22em;text-transform:uppercase;color:var(--accent)}',
+    '.nx-papel{margin-bottom:1rem;padding:.75rem .9rem;border:1px dashed var(--accent-border);border-radius:var(--radius);font-size:.8rem;line-height:1.6;color:var(--text-dim)}',
+    '.nx-papel b{font-weight:400;color:var(--text)}',
+    '.nx-fila{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:.5rem}',
+    '.nx-fila li{padding:.65rem .75rem;border:1px solid var(--accent-border-soft);border-radius:var(--radius);font-size:.8rem;line-height:1.55;color:var(--text-dim)}',
+    '.nx-fila li[data-nx-ed]{cursor:pointer}',
+    '.nx-fila li[data-nx-ed]:hover{border-color:var(--accent-border)}',
+    '.nx-fila li.is-on{border-color:var(--accent);background:var(--accent-lo);color:var(--text)}',
+    '.nx-fila b{font-weight:500;color:var(--text)}',
+    '.nx-fila .btn{margin-top:.5rem}',
+    '.nx-st{display:inline-block;margin-top:.35rem;font-size:.56rem;letter-spacing:.14em;text-transform:uppercase;padding:.15rem .45rem;border-radius:2px;border:1px solid var(--accent-border-soft);color:var(--text-mute)}',
+    '.nx-st.rev{border-color:var(--accent);color:var(--accent)}',
+    '.nx-st.pronta{border-color:var(--amber);color:var(--amber)}',
+    '.nx-st.pub{border-color:var(--green);color:var(--green)}',
+    '.nx-info{margin-top:1rem;font-size:.76rem;line-height:1.65;color:var(--text-mute)}',
+    '.nx-info b{font-weight:400;color:var(--text-dim)}',
+    '.nx-topo{display:flex;align-items:baseline;gap:.8rem;flex-wrap:wrap;margin-bottom:.9rem}',
+    '.nx-topo h3{margin:0}',
+    '.nx-topo .nx-st{margin-top:0}',
+    '.nx-topo a{margin-left:auto;font-size:.74rem;color:var(--accent);text-decoration:none;border-bottom:1px solid var(--accent-border-soft)}',
+    '.nx-topo a:hover{border-color:var(--accent)}',
+    '.nx-gravado{font-family:var(--mono);font-size:.64rem;letter-spacing:.04em;color:var(--text-mute)}',
+    '.nx-gravado.erro{color:#c77272}',
+    '.nx-no-ar{margin-bottom:1rem;padding:.6rem .8rem;border:1px solid var(--green);border-radius:var(--radius);font-size:.78rem;line-height:1.55;color:var(--text-dim)}',
+    '.nx-lista{display:flex;flex-direction:column;gap:.35rem;margin-bottom:1rem}',
+    '.nx-item{display:flex;align-items:center;gap:.6rem;padding:.45rem .6rem;border:1px solid var(--accent-border-soft);border-radius:var(--radius);font-size:.8rem;color:var(--text-dim)}',
+    '.nx-item.is-on{border-color:var(--accent);color:var(--text)}',
+    '.nx-item.fora{opacity:.45}',
+    '.nx-item.fora .nx-item-t{text-decoration:line-through}',
+    '.nx-item-t{flex:1;min-width:0;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:none;border:0;padding:0;text-align:left;color:inherit;font:inherit}',
+    '.nx-item-t:hover{color:var(--accent)}',
+    '.nx-item-acao{flex:none;padding:.22rem .5rem;border:1px solid var(--accent-border-soft);border-radius:2px;background:transparent;color:var(--text-mute);font-family:var(--sans);font-weight:300;font-size:.66rem;cursor:pointer}',
+    '.nx-item-acao:hover{border-color:var(--accent);color:var(--accent)}',
+    '.nx .seg{margin-bottom:.9rem;flex-wrap:wrap}',
+    '.nx .field{margin-bottom:.9rem}',
+    '.nx .field textarea{min-height:110px;resize:vertical;line-height:1.6}',
+    '.nx-linha{display:grid;grid-template-columns:minmax(0,1fr) 180px;gap:.8rem}',
+    '.nx-ajuda{display:block;font-size:.72rem;line-height:1.5;color:var(--text-mute);margin-top:.35rem}',
+    '.nx-provas{display:flex;flex-wrap:wrap;gap:.3rem}',
+    '.nx-prova{display:inline-block;padding:.2rem .5rem;border:1px solid var(--accent-border-soft);border-radius:2px;background:var(--accent-xlo);font-family:var(--mono);font-size:.66rem;color:var(--text-dim)}',
+    '.nx-mats{display:flex;flex-wrap:wrap;gap:.1rem .6rem}',
+    '.nx-img{display:flex;gap:.9rem;align-items:center;flex-wrap:wrap;margin-bottom:.7rem}',
+    '.nx-img-foto{width:150px;height:98px;flex:none;border-radius:var(--radius);border:1px solid var(--accent-border-soft);background:var(--bg-elev);overflow:hidden;display:grid;place-items:center;font-size:.7rem;color:var(--text-mute)}',
+    '.nx-img-foto img{width:100%;height:100%;object-fit:cover;display:block}',
+    '.nx-img-acoes{display:flex;flex-direction:column;gap:.45rem;min-width:0;flex:1 1 220px}',
+    '.nx-img-acoes select{width:100%}',
+    '.nx-barra{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;justify-content:space-between;margin-top:1.1rem;padding-top:1rem;border-top:1px solid var(--accent-border-soft)}',
+    '.nx-barra-l{display:flex;gap:.45rem;flex-wrap:wrap}',
+    '.nx-nota{margin-top:.8rem;font-size:.74rem;line-height:1.55;color:var(--text-mute)}',
+    '.nx-vazio{text-align:center;padding:2.4rem 1.5rem;border:1px dashed var(--accent-border-soft);border-radius:var(--radius-lg);color:var(--text-dim);font-size:.88rem;line-height:1.7}',
+    '.nx-erro{color:#c77272;font-size:.8rem;line-height:1.5;margin-top:.5rem}',
+    '#nxModal .modal{max-width:620px;width:100%}',
+    '#nxModal .modal-body{padding:1.3rem 1.6rem}',
+    '#nxModal .nx-modal-txt{font-size:.88rem;line-height:1.65;color:var(--text-dim);margin:0 0 .6rem}',
+    '#nxModal .field textarea{min-height:200px}',
+    '@media (max-width:900px){.nx-grade{grid-template-columns:minmax(0,1fr)}}',
+    '@media (max-width:560px){.nx-linha{grid-template-columns:minmax(0,1fr)}}'
+  ].join('\n');
+
+  var LANGS = ['pt', 'en', 'es', 'fr'];
+  var NOME_L = { pt: 'Português', en: 'English', es: 'Español', fr: 'Français' };
+  var MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  var CHECK_SVG = '<span class="check-box"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></span>';
+  var FOTO_LIMITE = 5 * 1024 * 1024, FOTO_LADO = 1800, BUCKET = 'general-images';
+
+  var S = { el: null, super: false, edicoes: [], numero: null, ed: null, noticias: [], sel: null, lang: 'pt',
+            caiu: {}, gab: {}, mats: [], carregando: false, erro: '', timers: {}, gravado: '', gravadoErro: false, subindo: false };
+
+  function sb(){ return window._sb; }
+  function cont(){ return sb().schema('conteudo'); }
+  function esc(s){ return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function toast(m, t){ try{ if(window.ueToast) window.ueToast(m, t || 'success'); }catch(_){ } }
+  function diaHora(iso){ var d = new Date(iso); return isNaN(d.getTime()) ? '' : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' às'); }
+  function quinzena(ini){ var p = String(ini).slice(0, 10).split('-'); return (Number(p[2]) <= 15 ? '1ª' : '2ª') + ' quinzena de ' + MESES[Number(p[1]) - 1] + ' de ' + p[0]; }
+  function hojeISO(){ var d = new Date(), z = function(n){ return String(n).padStart(2, '0'); }; return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); }
+  function noticiaSel(){ return S.noticias.filter(function(n){ return n.id === S.sel; })[0] || null; }
+  function txt(n, l){ return (n.textos && n.textos[l]) || {}; }
+  function tituloPt(n){ return String(txt(n, 'pt').titulo || '').trim() || '(sem título)'; }
+  function nomeArquivo(u){ return decodeURIComponent(String(u || '').split('?')[0].split('/').pop() || ''); }
+  function estiloUma(){ if(document.getElementById('nxCss')) return; var st = document.createElement('style'); st.id = 'nxCss'; st.textContent = CSS; document.head.appendChild(st); }
+
+  // A próxima quinzena depois da última edição: 1 a 15, depois 16 ao fim do mês.
+  function proximaQuinzena(){
+    var ult = S.edicoes[0];
+    if(!ult) return null;
+    var p = String(ult.periodo_fim).slice(0, 10).split('-').map(Number), ano = p[0], mes = p[1], d = p[2];
+    var z = function(n){ return String(n).padStart(2, '0'); };
+    var ini, fim;
+    if(d <= 15){ ini = ano + '-' + z(mes) + '-16'; fim = ano + '-' + z(mes) + '-' + z(new Date(ano, mes, 0).getDate()); }
+    else { if(mes === 12){ ano++; mes = 1; } else mes++; ini = ano + '-' + z(mes) + '-01'; fim = ano + '-' + z(mes) + '-15'; }
+    return { numero: ult.numero + 1, ini: ini, fim: fim };
+  }
+
+  // ── leitura ──
+  async function carregarEdicoes(){
+    var r = await cont().from('news_edicoes').select('id,numero,periodo_ini,periodo_fim,data_edicao,status,publicada_em,coluna,criado_em').order('numero', { ascending: false });
+    if(r.error) throw r.error;
+    S.edicoes = r.data || [];
+  }
+  async function carregarEdicao(numero){
+    S.ed = S.edicoes.filter(function(e){ return e.numero === numero; })[0] || null;
+    S.numero = S.ed ? S.ed.numero : null;
+    S.noticias = []; S.caiu = {}; S.gab = {};
+    if(!S.ed) return;
+    var rs = await Promise.all([
+      cont().from('news_noticias').select('*').eq('edicao_id', S.ed.id).order('ordem').order('id'),
+      sb().schema('aluno').rpc('news_edicao', { p_numero: numero }),
+      cont().from('news_noticias').select('subject_ids')
+    ]);
+    if(rs[0].error) throw rs[0].error;
+    S.noticias = rs[0].data || [];
+    if(!S.noticias.some(function(n){ return n.id === S.sel; })) S.sel = S.noticias.length ? S.noticias[0].id : null;
+    // o "Já caiu na prova" como o aluno vê (as notícias tiradas não vêm)
+    var ed = (rs[1] && rs[1].data) || {};
+    (ed.noticias || []).forEach(function(n){ if(n && n.caiu) S.caiu[n.id] = n.caiu; });
+    // as matérias que a News usa (as etiquetas do filtro da edição)
+    var ids = {};
+    ((rs[2] && rs[2].data) || []).forEach(function(n){ (n.subject_ids || []).forEach(function(i){ ids[i] = true; }); });
+    var lista = Object.keys(ids).map(Number);
+    if(lista.length){
+      var m = await cont().from('subjects').select('id,subject,sigla').in('id', lista);
+      S.mats = ((m && m.data) || []).map(function(s){ return { id: s.id, sigla: s.sigla, nome: String(s.subject || '').replace(/\s+\d+(\.\d+)*$/, '') }; })
+        .sort(function(a, b){ return a.nome.localeCompare(b.nome, 'pt'); });
+    } else S.mats = [];
+    // o gabarito dos itens mostrados (só a equipe; se a leitura não for permitida, os itens aparecem sem ele)
+    var itens = [];
+    S.noticias.forEach(function(n){ (n.itens_caiu || []).forEach(function(i){ itens.push(i); }); });
+    if(itens.length){
+      try{
+        var g = await sb().schema('questoes').from('tf_items').select('id,key').in('id', itens);
+        ((g && g.data) || []).forEach(function(x){ S.gab[x.id] = x.key; });
+      }catch(_){ }
+    }
+  }
+  async function carregar(numero){
+    S.carregando = true; S.erro = '';
+    pintar();
+    try{
+      var ac = await sb().rpc('meu_acesso_admin');
+      S.super = !!(ac && ac.data && ac.data.superadmin);
+      await carregarEdicoes();
+      var alvo = numero != null ? numero : (S.numero != null ? S.numero : (S.edicoes[0] ? S.edicoes[0].numero : null));
+      await carregarEdicao(alvo);
+    }catch(e){ S.erro = (e && e.message) || String(e); }
+    S.carregando = false;
+    pintar();
+  }
+
+  // ── desenho ──
+  function filaHtml(){
+    var h = '';
+    var px = proximaQuinzena();
+    if(px){
+      h += '<li><b>Nº ' + px.numero + '</b> · ' + esc(quinzena(px.ini)) + '<br>O rascunho automático (dias 15 e último do mês, às 6h) entra com a geração automática, no pacote 8. Por enquanto, a equipe começa a edição à mão.'
+        + '<br><span class="nx-st">Agendada</span><br><button type="button" class="btn btn-ghost btn-sm" data-nx-nova-edicao>Começar à mão</button></li>';
+    }
+    S.edicoes.forEach(function(e){
+      var st = e.status === 'publicada' ? ['pub', 'Publicada'] : e.status === 'revisao' ? ['pronta', 'Pronta para publicar'] : ['rev', 'Em revisão'];
+      var linha = e.status === 'publicada' ? 'Publicada em ' + diaHora(e.publicada_em) : 'Rascunho criado em ' + diaHora(e.criado_em);
+      h += '<li data-nx-ed="' + e.numero + '" class="' + (e.numero === S.numero ? 'is-on' : '') + '"><b>Nº ' + e.numero + '</b> · ' + esc(quinzena(e.periodo_ini)) + '<br>' + esc(linha)
+        + '<br><span class="nx-st ' + st[0] + '">' + st[1] + '</span></li>';
+    });
+    return '<ul class="nx-fila">' + h + '</ul>';
+  }
+
+  function ladoHtml(){
+    return '<aside>'
+      + '<div class="nx-papel"><b>Nível de admin: Falcon News.</b> Quem tem esse nível vê só esta área: as edições, o texto em cada idioma, as imagens, as recomendações e as colunas. Não vê alunos, vendas nem o resto do painel. O superadmin também entra aqui, revisa e publica.</div>'
+      + '<div class="nx-cx"><h3>Fila de edições</h3>' + filaHtml()
+      + '<div class="nx-info"><b>Como o rascunho vai nascer (geração automática, pacote 8):</b> a IA lê as fontes oficiais e as agências públicas da quinzena, só usa fato conferido em duas fontes, escreve nos quatro idiomas sabendo o que já saiu nas edições anteriores e monta o "Já caiu na prova" com o banco (tópicos do edital, itens de prova e texto das unidades), propõe os verbetes dos termos que travam a leitura e escreve o Treine guardando, em cada item, o trecho da edição que o responde.<br><b>Custo por edição:</b> será medido na primeira edição de verdade (rascunho, tradução, áudio e questões).</div></div>'
+      + '</aside>';
+  }
+
+  function caiuHtml(n){
+    var k = S.caiu[n.id];
+    if(n.fora) return '<p class="nx-ajuda">A notícia está fora da edição.</p>';
+    if(!k || !(k.itens || []).length) return '<p class="nx-ajuda">Nenhum item de prova escolhido para esta notícia.</p>';
+    var chips = k.itens.map(function(i){
+      var g = S.gab[i.id];
+      return '<span class="nx-prova" title="' + esc(i.texto || '') + '">CACD ' + esc(i.ano) + ' · q. ' + esc(i.questao) + ', item ' + esc(i.item) + (g === true ? ' · Certo' : g === false ? ' · Errado' : '') + '</span>';
+    }).join('');
+    return '<div class="nx-provas">' + chips + '</div><span class="nx-ajuda">' + Number(k.tot || 0).toLocaleString('pt-BR') + ' itens de prova nos tópicos do edital desta notícia, em ' + Number(k.anos || 0) + ' provas; a edição mostra estes ' + k.itens.length + '.</span>';
+  }
+
+  function fotoHtml(n){
+    var im = n.imagem || {};
+    var urls = [];
+    S.noticias.forEach(function(x){ var u = x.imagem && x.imagem.url; if(u && urls.indexOf(u) < 0) urls.push(u); });
+    return '<div class="field"><label>Imagem</label><div class="nx-img"><div class="nx-img-foto">' + (im.url ? '<img src="' + esc(im.url) + '" alt="">' : 'Sem foto') + '</div>'
+      + '<div class="nx-img-acoes"><select data-nx-foto>' + (im.url ? '' : '<option value="">Sem foto</option>')
+      + urls.map(function(u){ return '<option value="' + esc(u) + '"' + (u === im.url ? ' selected' : '') + '>' + esc(nomeArquivo(u)) + '</option>'; }).join('') + '</select>'
+      + '<label class="btn btn-ghost btn-sm" style="cursor:pointer;align-self:flex-start">' + (S.subindo ? 'Enviando…' : 'Subir imagem') + '<input type="file" accept="image/*" data-nx-subir hidden' + (S.subindo ? ' disabled' : '') + '></label></div></div>'
+      + '<label>Legenda (descrição e autor)</label><input type="text" data-nx-img="legenda" value="' + esc(im.legenda || '') + '">'
+      + '<label style="margin-top:.7rem">Licença (só a equipe vê; não vai para a legenda)</label><input type="text" data-nx-img="licenca" value="' + esc(im.licenca || '') + '"></div>';
+  }
+
+  function editorHtml(){
+    var e = S.ed;
+    if(!e) return '<section class="nx-cx"><div class="nx-vazio">Nenhuma edição ainda.</div></section>';
+    var n = noticiaSel();
+    var st = e.status === 'publicada' ? ['pub', 'Publicada'] : e.status === 'revisao' ? ['pronta', 'Pronta para publicar'] : ['rev', 'Em revisão'];
+    var h = '<section class="nx-cx"><div class="nx-topo"><h3>Editor da edição nº ' + e.numero + '</h3><span class="nx-st ' + st[0] + '">' + st[1] + '</span>'
+      + '<span class="nx-gravado' + (S.gravadoErro ? ' erro' : '') + '" id="nxGravado">' + esc(S.gravado) + '</span>'
+      + '<a href="index.html#/news/' + e.numero + '" target="_blank" rel="noopener">Ver no app, como o aluno</a></div>';
+    if(e.status === 'publicada') h += '<div class="nx-no-ar">Esta edição já está no ar: o que você muda aqui aparece na hora para os alunos.</div>';
+    h += '<div class="nx-lista">' + S.noticias.map(function(x, i){
+      return '<div class="nx-item' + (x.id === S.sel ? ' is-on' : '') + (x.fora ? ' fora' : '') + '"><button type="button" class="nx-item-t" data-nx-sel="' + x.id + '">'
+        + (i === 0 ? 'Manchete · ' : (i + 1) + '. ') + esc(tituloPt(x)) + '</button>'
+        + (i > 0 ? '<button type="button" class="nx-item-acao" data-nx-subir-n="' + x.id + '">Subir</button>' : '')
+        + '<button type="button" class="nx-item-acao" data-nx-tirar="' + x.id + '">' + (x.fora ? 'Incluir' : 'Tirar') + '</button></div>';
+    }).join('') + '</div>';
+    if(n){
+      var L = txt(n, S.lang), f = (n.fontes || [])[0] || {}, f2 = (n.fontes || [])[1] || {};
+      h += '<div class="seg" role="group" aria-label="Idioma">' + LANGS.map(function(l){ return '<button type="button" class="seg-btn' + (S.lang === l ? ' is-active' : '') + '" data-nx-lang="' + l + '">' + NOME_L[l] + '</button>'; }).join('') + '</div>'
+        + '<div class="nx-linha"><div class="field"><label>Lugar (abre o texto)</label><input type="text" data-nx-txt="lugar" value="' + esc(L.lugar || '') + '" placeholder="BRASÍLIA"></div>'
+        + '<div class="field"><label>Dia do fato</label><input type="date" data-nx-dia value="' + esc(n.data || '') + '"></div></div>'
+        + '<div class="field"><label>Título</label><input type="text" data-nx-txt="titulo" value="' + esc(L.titulo || '') + '"></div>'
+        + '<div class="field"><label>O que aconteceu</label><textarea data-nx-txt="texto">' + esc(L.texto || '') + '</textarea>'
+        + (S.lang === 'pt' ? '<span class="nx-ajuda">Mudou o português? Confira também os outros idiomas. Idioma sem texto mostra o português.</span>' : '') + '</div>'
+        + '<div class="field"><label>Já caiu na prova · por que importa (gerado com o banco, editável; fica em português)</label><textarea data-nx-prova>' + esc(n.para_prova || '') + '</textarea></div>'
+        + '<div class="field"><label>Já caiu na prova · itens reais mostrados (do banco)</label>' + caiuHtml(n) + '</div>'
+        + '<div class="field"><label>Matérias (as etiquetas do filtro da edição)</label><div class="nx-mats">' + S.mats.map(function(m){
+            return '<label class="check"><input type="checkbox" data-nx-mat="' + m.id + '"' + ((n.subject_ids || []).indexOf(m.id) >= 0 ? ' checked' : '') + '>' + CHECK_SVG + '<span>' + esc(m.nome) + '</span></label>';
+          }).join('') + '</div></div>'
+        + fotoHtml(n)
+        + '<div class="field"><label>Fonte oficial</label><input type="text" data-nx-fonte="0|nome" value="' + esc(f.nome || '') + '" placeholder="Nome (ex.: Itamaraty)">'
+        + '<input type="url" data-nx-fonte="0|url" value="' + esc(f.url || '') + '" placeholder="https://" style="margin-top:.4rem"></div>'
+        + '<div class="field"><label>Segunda fonte (checagem por pares)</label><input type="text" data-nx-fonte="1|nome" value="' + esc(f2.nome || '') + '" placeholder="Agência Brasil, Agência Gov, ONU News… a matéria só entra conferida em duas fontes">'
+        + '<input type="url" data-nx-fonte="1|url" value="' + esc(f2.url || '') + '" placeholder="https://" style="margin-top:.4rem"></div>';
+    } else {
+      h += '<div class="nx-vazio">Esta edição ainda não tem notícias. Use "Escrever notícia própria".</div>';
+    }
+    var pub;
+    if(e.status === 'publicada') pub = '<button type="button" class="btn" disabled>Publicada</button>';
+    else if(S.super) pub = '<button type="button" class="btn" data-nx-publicar>Publicar edição</button>';
+    else pub = '<button type="button" class="btn' + (e.status === 'revisao' ? ' btn-ghost' : '') + '" data-nx-pronta>' + (e.status === 'revisao' ? 'Voltar para revisão' : 'Marcar como pronta para publicar') + '</button>';
+    h += '<div class="nx-barra"><div class="nx-barra-l"><button type="button" class="btn btn-ghost btn-sm" data-nx-nova>Escrever notícia própria</button>'
+      + '<button type="button" class="btn btn-ghost btn-sm" data-nx-coluna>Coluna do convidado</button></div>' + pub + '</div>'
+      + '<p class="nx-nota">O que você muda aqui é gravado na hora e aparece no app ("Ver no app"; a equipe vê o rascunho). A edição só vai para os alunos depois de "Publicar"' + (S.super ? '' : ', que é do superadmin') + '.</p></section>';
+    return h;
+  }
+
+  function pintar(){
+    if(!S.el) return;
+    if(S.carregando && !S.ed){ S.el.innerHTML = '<div class="nx"><div class="loading">Carregando</div></div>'; return; }
+    if(S.erro){ S.el.innerHTML = '<div class="nx"><div class="nx-vazio">Não deu para abrir a News.<div class="nx-erro">' + esc(S.erro) + '</div></div></div>'; return; }
+    var rolagem = window.scrollY;
+    S.el.innerHTML = '<div class="nx"><div class="nx-grade">' + ladoHtml() + editorHtml() + '</div></div>';
+    window.scrollTo(0, rolagem);
+  }
+  function marcarGravado(t, erro){
+    S.gravado = t; S.gravadoErro = !!erro;
+    var g = document.getElementById('nxGravado');
+    if(g){ g.textContent = t; g.classList.toggle('erro', !!erro); }
+  }
+
+  // ── gravação ──
+  // Cada notícia grava sozinha, um instante depois da última tecla. O banco confirma a linha gravada:
+  // se a regra de acesso recusar, a tela avisa (e não finge que gravou).
+  function agendar(n){
+    clearTimeout(S.timers[n.id]);
+    marcarGravado('Gravando…');
+    S.timers[n.id] = setTimeout(function(){ delete S.timers[n.id]; gravarNoticia(n); }, 700);
+  }
+  async function gravarNoticia(n, campos){
+    var dados = campos || { textos: n.textos, para_prova: n.para_prova, data: n.data || null, imagem: n.imagem, fontes: n.fontes, subject_ids: n.subject_ids };
+    var r = await cont().from('news_noticias').update(dados).eq('id', n.id).select('id');
+    if(r.error || !(r.data || []).length){
+      marcarGravado('Não gravou: ' + ((r.error && r.error.message) || 'sem permissão'), true);
+      toast('A notícia não foi gravada: ' + ((r.error && r.error.message) || 'sem permissão para editar a News.'), 'error');
+      return false;
+    }
+    marcarGravado('Gravado às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }));
+    return true;
+  }
+  async function gravarEdicao(campos){
+    var r = await cont().from('news_edicoes').update(campos).eq('id', S.ed.id).select('id');
+    if(r.error || !(r.data || []).length){
+      toast('A edição não foi gravada: ' + ((r.error && r.error.message) || 'sem permissão para editar a News.'), 'error');
+      return false;
+    }
+    Object.assign(S.ed, campos);
+    return true;
+  }
+
+  // Foto grande é reduzida aqui no navegador (até 1.800 px de lado e 5 MB): a página da News carrega leve.
+  async function prepararFoto(file){
+    var bmp;
+    try{ bmp = await createImageBitmap(file); }catch(_){ throw new Error('formato'); }
+    var k = Math.min(1, FOTO_LADO / Math.max(bmp.width, bmp.height));
+    var ok = ['image/jpeg', 'image/png', 'image/webp'].indexOf(file.type) >= 0;
+    if(ok && k === 1 && file.size <= FOTO_LIMITE){ if(bmp.close) bmp.close(); return file; }
+    var w = Math.max(1, Math.round(bmp.width * k)), h = Math.max(1, Math.round(bmp.height * k));
+    var cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    cv.getContext('2d').drawImage(bmp, 0, 0, w, h);
+    if(bmp.close) bmp.close();
+    var para = function(tipo, q){ return new Promise(function(res){ cv.toBlob(function(b){ res(b); }, tipo, q); }); };
+    var out = await para('image/webp', 0.86);
+    if(!out || out.type !== 'image/webp') out = await para('image/jpeg', 0.86);
+    if(out && out.size > FOTO_LIMITE) out = await para('image/jpeg', 0.72);
+    if(!out) throw new Error('formato');
+    if(out.size > FOTO_LIMITE) throw new Error('grande');
+    return out;
+  }
+  async function subirFoto(n, file){
+    if(!/^image\//.test(file.type)){ toast('Esse arquivo não é uma imagem. Use uma foto em JPEG, PNG ou WebP.', 'error'); return; }
+    S.subindo = true; pintar();
+    try{
+      var blob = await prepararFoto(file);
+      var ext = ({ 'image/webp': 'webp', 'image/png': 'png', 'image/jpeg': 'jpg' })[blob.type] || 'jpg';
+      var path = 'news/' + S.ed.numero + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.' + ext;
+      var up = await sb().storage.from(BUCKET).upload(path, blob, { contentType: blob.type, cacheControl: '3600', upsert: false });
+      if(up.error) throw up.error;
+      var url = sb().storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+      n.imagem = Object.assign({}, n.imagem || {}, { url: url });
+      if(await gravarNoticia(n, { imagem: n.imagem })) toast('Foto enviada.');
+    }catch(e){
+      var m = e && e.message;
+      toast(m === 'grande' ? 'Mesmo reduzida, a foto passou de 5 MB. Use uma foto menor.'
+          : m === 'formato' ? 'O navegador não conseguiu abrir essa imagem. Use uma foto em JPEG, PNG ou WebP.'
+          : 'A foto não foi enviada: ' + (m || e), 'error');
+    }
+    S.subindo = false; pintar();
+  }
+
+  // ── ações ──
+  async function reordenar(lista){
+    var mudou = [];
+    lista.forEach(function(x, i){ if(x.ordem !== i){ x.ordem = i; mudou.push(x); } });
+    for(var i = 0; i < mudou.length; i++){ if(!(await gravarNoticia(mudou[i], { ordem: mudou[i].ordem }))) break; }
+  }
+  async function subir(id){
+    var k = S.noticias.findIndex(function(x){ return x.id === id; });
+    if(k <= 0) return;
+    var t = S.noticias[k - 1]; S.noticias[k - 1] = S.noticias[k]; S.noticias[k] = t;
+    pintar();
+    await reordenar(S.noticias);
+    carregarCaiu();
+  }
+  async function tirar(id){
+    var n = S.noticias.filter(function(x){ return x.id === id; })[0]; if(!n) return;
+    n.fora = !n.fora; pintar();
+    if(!(await gravarNoticia(n, { fora: n.fora }))){ n.fora = !n.fora; pintar(); return; }
+    carregarCaiu();
+  }
+  // o "Já caiu" volta do servidor quando a lista muda (tirada sai, incluída volta)
+  async function carregarCaiu(){
+    try{
+      var r = await sb().schema('aluno').rpc('news_edicao', { p_numero: S.numero });
+      S.caiu = {};
+      (((r && r.data) || {}).noticias || []).forEach(function(n){ if(n && n.caiu) S.caiu[n.id] = n.caiu; });
+      pintar();
+    }catch(_){ }
+  }
+  async function novaNoticia(){
+    var ordem = S.noticias.reduce(function(m, x){ return Math.max(m, x.ordem); }, -1) + 1;
+    var r = await cont().from('news_noticias').insert({ edicao_id: S.ed.id, ordem: ordem, data: hojeISO(), textos: { pt: { lugar: 'BRASÍLIA', titulo: '', texto: '' } } }).select('*');
+    if(r.error || !(r.data || []).length){ toast('A notícia não foi criada: ' + ((r.error && r.error.message) || 'sem permissão.'), 'error'); return; }
+    S.noticias.push(r.data[0]); S.sel = r.data[0].id; S.lang = 'pt';
+    pintar();
+    var t = S.el.querySelector('[data-nx-txt="titulo"]'); if(t) t.focus();
+  }
+  async function novaEdicao(){
+    var px = proximaQuinzena(); if(!px) return;
+    var r = await cont().from('news_edicoes').insert({ numero: px.numero, periodo_ini: px.ini, periodo_fim: px.fim, data_edicao: px.fim }).select('numero');
+    if(r.error){ toast('A edição não foi criada: ' + r.error.message, 'error'); return; }
+    toast('Edição nº ' + px.numero + ' criada em rascunho.');
+    await carregar(px.numero);
+  }
+  async function marcarPronta(){
+    var novo = S.ed.status === 'revisao' ? 'rascunho' : 'revisao';
+    if(await gravarEdicao({ status: novo })){
+      S.edicoes.forEach(function(e){ if(e.id === S.ed.id) e.status = novo; });
+      toast(novo === 'revisao' ? 'Marcada como pronta. O superadmin publica.' : 'A edição voltou para revisão.');
+      pintar();
+    }
+  }
+
+  // ── janelas: coluna e publicar ──
+  function modal(titulo, rotulo, corpo, rodape){
+    var m = document.getElementById('nxModal');
+    if(!m){ m = document.createElement('div'); m.className = 'modal-backdrop'; m.id = 'nxModal'; document.body.appendChild(m);
+      m.addEventListener('click', function(ev){ if(ev.target === m || ev.target.closest('[data-nx-fechar]')) fecharModal(); else aoClicarModal(ev); }); }
+    m.innerHTML = '<div class="modal"><div class="modal-header"><div><span class="s-label">' + esc(rotulo) + '</span><h2>' + esc(titulo) + '</h2></div>'
+      + '<button type="button" class="modal-close" data-nx-fechar aria-label="Fechar">×</button></div>'
+      + '<div class="modal-body">' + corpo + '</div><div class="modal-footer"><div class="modal-actions">' + rodape + '</div></div></div>';
+    m.classList.add('active');
+  }
+  function fecharModal(){ var m = document.getElementById('nxModal'); if(m) m.classList.remove('active'); }
+
+  var COL = { lang: 'pt', c: null };
+  function colunaCorpo(){
+    var c = COL.c, L = c[COL.lang] || {};
+    return '<p class="nx-modal-txt">A coluna aparece logo depois da manchete, em destaque, só para quem tem conta paga. O professor convidado pode receber o nível "Falcon News" só para escrever a coluna.</p>'
+      + '<div class="nx-linha"><div class="field"><label>Autor (professor convidado)</label><input type="text" data-col="autor" value="' + esc(c.autor || '') + '"></div>'
+      + '<div class="field"><label>Linha abaixo do nome</label><input type="text" data-col="sobre" value="' + esc(c.sobre || '') + '" placeholder="Política Internacional"></div></div>'
+      + '<div class="seg" role="group" aria-label="Idioma">' + LANGS.map(function(l){ return '<button type="button" class="seg-btn' + (COL.lang === l ? ' is-active' : '') + '" data-col-lang="' + l + '">' + NOME_L[l] + '</button>'; }).join('') + '</div>'
+      + '<div class="field"><label>Título</label><input type="text" data-col="titulo" value="' + esc(L.titulo || '') + '"></div>'
+      + '<div class="field"><label>Texto (parágrafos separados por uma linha em branco)</label><textarea data-col="texto">' + esc((L.paragrafos || []).join('\n\n')) + '</textarea>'
+      + '<span class="nx-ajuda">Idioma sem texto mostra a coluna em português.' + (COL.lang !== 'pt' ? '' : ' Trocou o português? Troque ou apague também os outros idiomas.') + '</span></div>';
+  }
+  function abrirColuna(){
+    COL.lang = 'pt';
+    COL.c = JSON.parse(JSON.stringify(S.ed.coluna || {}));
+    modal('Coluna do convidado', 'Edição nº ' + S.ed.numero, colunaCorpo(),
+      (Object.keys(S.ed.coluna || {}).length ? '<button type="button" class="btn btn-ghost" data-col-tirar>Tirar a coluna desta edição</button>' : '')
+      + '<button type="button" class="btn btn-ghost" data-nx-fechar>Cancelar</button><button type="button" class="btn" data-col-salvar>Salvar</button>');
+    var m = document.getElementById('nxModal');
+    if(!m.dataset.colLigado){
+      m.dataset.colLigado = '1';
+      m.addEventListener('input', function(ev){
+        var k = ev.target.getAttribute('data-col'); if(!k || !COL.c) return;
+        if(k === 'autor' || k === 'sobre'){ COL.c[k] = ev.target.value; return; }
+        var L = COL.c[COL.lang] = COL.c[COL.lang] || {};
+        if(k === 'titulo') L.titulo = ev.target.value;
+        else L.paragrafos = ev.target.value.split(/\n\s*\n/).map(function(p){ return p.trim(); }).filter(Boolean);
+      });
+    }
+  }
+  async function aoClicarModal(ev){
+    var b = ev.target.closest('[data-col-lang]');
+    if(b){ COL.lang = b.getAttribute('data-col-lang'); var corpo = document.querySelector('#nxModal .modal-body'); if(corpo) corpo.innerHTML = colunaCorpo(); return; }
+    if(ev.target.closest('[data-col-salvar]')){
+      var c = COL.c;
+      LANGS.forEach(function(l){ var L = c[l]; if(L && !String(L.titulo || '').trim() && !(L.paragrafos || []).length) delete c[l]; });
+      if(!c.pt){ toast('Escreva a coluna em português (título e texto), ou use "Tirar a coluna desta edição".', 'error'); return; }
+      if(await gravarEdicao({ coluna: c })){ fecharModal(); toast('Coluna gravada.'); }
+      return;
+    }
+    if(ev.target.closest('[data-col-tirar]')){
+      if(await gravarEdicao({ coluna: {} })){ fecharModal(); toast('A edição ficou sem coluna.'); pintar(); }
+      return;
+    }
+    if(ev.target.closest('[data-nx-confirma-pub]')){
+      var bt = ev.target.closest('[data-nx-confirma-pub]'); bt.disabled = true; bt.textContent = 'Publicando…';
+      var r = await sb().schema('conteudo').rpc('news_publicar', { p_numero: S.ed.numero });
+      if(r.error){ bt.disabled = false; bt.textContent = 'Publicar agora'; toast('Não publicou: ' + r.error.message, 'error'); return; }
+      fecharModal();
+      var d = r.data || {};
+      toast(d.ja_publicada ? 'A edição já estava publicada.' : 'Edição nº ' + S.ed.numero + ' publicada. ' + Number(d.avisos || 0).toLocaleString('pt-BR') + ' avisos no sino.');
+      await carregar(S.ed.numero);
+    }
+  }
+  function abrirPublicar(){
+    var abertas = S.noticias.filter(function(n){ return !n.fora; }).length;
+    var col = Object.keys(S.ed.coluna || {}).length ? 'a coluna do convidado' : 'sem coluna';
+    modal('Publicar a edição nº ' + S.ed.numero, 'The Fortnightly Herald',
+      '<p class="nx-modal-txt">A edição vai para os alunos em português, inglês, espanhol e francês, com ' + abertas + ' notícias e ' + col + '. Cada conta ativa recebe o aviso no sino, uma vez só. O link "News" passa a aparecer no alto do app para todos.</p>'
+      + '<p class="nx-modal-txt">Sem conta, a pessoa lê só a manchete; na conta gratuita, a manchete e mais duas notícias, sem a coluna; na conta paga, tudo.</p>',
+      '<button type="button" class="btn btn-ghost" data-nx-fechar>Voltar</button><button type="button" class="btn" data-nx-confirma-pub>Publicar agora</button>');
+  }
+
+  // ── eventos (um ouvinte por tela) ──
+  function ligar(el){
+    if(el.dataset.nxLigado) return;
+    el.dataset.nxLigado = '1';
+    el.addEventListener('click', function(ev){
+      var b;
+      if((b = ev.target.closest('[data-nx-ed]'))){ var num = Number(b.getAttribute('data-nx-ed')); if(num !== S.numero){ S.sel = null; carregar(num); } return; }
+      if((b = ev.target.closest('[data-nx-sel]'))){ S.sel = Number(b.getAttribute('data-nx-sel')); pintar(); return; }
+      if((b = ev.target.closest('[data-nx-lang]'))){ S.lang = b.getAttribute('data-nx-lang'); pintar(); return; }
+      if((b = ev.target.closest('[data-nx-subir-n]'))){ subir(Number(b.getAttribute('data-nx-subir-n'))); return; }
+      if((b = ev.target.closest('[data-nx-tirar]'))){ tirar(Number(b.getAttribute('data-nx-tirar'))); return; }
+      if(ev.target.closest('[data-nx-nova]')){ novaNoticia(); return; }
+      if(ev.target.closest('[data-nx-nova-edicao]')){ novaEdicao(); return; }
+      if(ev.target.closest('[data-nx-coluna]')){ abrirColuna(); return; }
+      if(ev.target.closest('[data-nx-publicar]')){ abrirPublicar(); return; }
+      if(ev.target.closest('[data-nx-pronta]')){ marcarPronta(); return; }
+    });
+    el.addEventListener('input', function(ev){
+      var t = ev.target, n = noticiaSel(); if(!n) return;
+      var k = t.getAttribute('data-nx-txt');
+      if(k){
+        n.textos = n.textos || {};
+        n.textos[S.lang] = Object.assign({}, n.textos[S.lang] || {});
+        n.textos[S.lang][k] = t.value;
+        if(k === 'titulo' && S.lang === 'pt'){ var s = el.querySelector('.nx-item.is-on .nx-item-t'); if(s){ var i = S.noticias.indexOf(n); s.textContent = (i === 0 ? 'Manchete · ' : (i + 1) + '. ') + tituloPt(n); } }
+        agendar(n); return;
+      }
+      if(t.hasAttribute('data-nx-prova')){ n.para_prova = t.value; agendar(n); return; }
+      if((k = t.getAttribute('data-nx-img'))){ n.imagem = Object.assign({}, n.imagem || {}); n.imagem[k] = t.value; agendar(n); return; }
+      if((k = t.getAttribute('data-nx-fonte'))){
+        var p = k.split('|'), idx = Number(p[0]);
+        var fs = (n.fontes || []).slice(0, 2);
+        while(fs.length <= idx) fs.push({ nome: '', url: '' });
+        fs[idx] = Object.assign({}, fs[idx]); fs[idx][p[1]] = t.value.trim();
+        // a segunda fonte vazia não fica gravada
+        n.fontes = fs.filter(function(f, j){ return j === 0 || f.nome || f.url; });
+        agendar(n); return;
+      }
+    });
+    el.addEventListener('change', function(ev){
+      var t = ev.target, n = noticiaSel(); if(!n) return;
+      if(t.hasAttribute('data-nx-dia')){ n.data = t.value || null; agendar(n); return; }
+      if(t.hasAttribute('data-nx-mat')){
+        var id = Number(t.getAttribute('data-nx-mat')), ids = (n.subject_ids || []).filter(function(x){ return x !== id; });
+        if(t.checked) ids.push(id);
+        n.subject_ids = ids; agendar(n); return;
+      }
+      if(t.hasAttribute('data-nx-foto')){ n.imagem = Object.assign({}, n.imagem || {}, { url: t.value }); if(!t.value) delete n.imagem.url; pintar(); gravarNoticia(n, { imagem: n.imagem }); return; }
+      if(t.hasAttribute('data-nx-subir') && t.files && t.files[0]){ var f = t.files[0]; t.value = ''; subirFoto(n, f); }
+    });
+  }
+
+  function abrir(el){
+    if(!el || !sb()) return;
+    estiloUma();
+    S.el = el;
+    ligar(el);
+    carregar(S.numero);
+  }
+
+  window.NewsAdmin = { abrir: abrir };
+})();
