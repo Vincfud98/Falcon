@@ -107,7 +107,8 @@
   var S = { el: null, super: false, edicoes: [], numero: null, ed: null, noticias: [], sel: null, lang: 'pt',
             caiu: {}, gab: {}, mats: [], carregando: false, erro: '', timers: {}, gravado: '', gravadoErro: false, subindo: false,
             vista: 'noticias', treine: null, trSel: null, trTimers: {}, trApagar: null,
-            acesso: null, vbs: null, cards: null, fcSel: null, fcTimers: {}, fcApagar: null };
+            acesso: null, vbs: null, cards: null, fcSel: null, fcTimers: {}, fcApagar: null,
+            audio: null, audioNum: null, audioMsg: '', gerando: false };
 
   function sb(){ return window._sb; }
   function cont(){ return sb().schema('conteudo'); }
@@ -310,9 +311,11 @@
     if(e.status === 'publicada') h += '<div class="nx-no-ar">Esta edição já está no ar: o que você muda aqui aparece na hora para os alunos.</div>';
     h += '<div class="seg nx-vistas" role="group" aria-label="Parte da edição"><button type="button" class="seg-btn' + (S.vista === 'noticias' ? ' is-active' : '') + '" data-nx-vista="noticias">Notícias (' + S.noticias.length + ')</button>'
       + '<button type="button" class="seg-btn' + (S.vista === 'treine' ? ' is-active' : '') + '" data-nx-vista="treine">Treine atualidades' + (S.treine ? ' (' + S.treine.length + ')' : '') + '</button>'
-      + (S.cards ? '<button type="button" class="seg-btn' + (S.vista === 'cards' ? ' is-active' : '') + '" data-nx-vista="cards">Flashcards (' + S.cards.length + ')</button>' : '') + '</div>';
+      + (S.cards ? '<button type="button" class="seg-btn' + (S.vista === 'cards' ? ' is-active' : '') + '" data-nx-vista="cards">Flashcards (' + S.cards.length + ')</button>' : '')
+      + '<button type="button" class="seg-btn' + (S.vista === 'audio' ? ' is-active' : '') + '" data-nx-vista="audio">Áudio</button></div>';
     if(S.vista === 'treine') return h + treineHtml() + barraHtml(e) + '</section>';
     if(S.vista === 'cards' && S.cards) return h + cardsHtml() + barraHtml(e) + '</section>';
+    if(S.vista === 'audio') return h + audioHtml() + barraHtml(e) + '</section>';
     h += '<div class="nx-lista">' + S.noticias.map(function(x, i){
       return '<div class="nx-item' + (x.id === S.sel ? ' is-on' : '') + (x.fora ? ' fora' : '') + '"><button type="button" class="nx-item-t" data-nx-sel="' + x.id + '">'
         + (i === 0 ? 'Manchete · ' : (i + 1) + '. ') + esc(tituloPt(x)) + '</button>'
@@ -506,6 +509,76 @@
     S.cards = S.cards.filter(function(x){ return x.id !== id; });
     if(S.fcSel === id) S.fcSel = S.cards.length ? S.cards[0].id : null;
     toast('Card apagado.'); pintar();
+  }
+
+  // ── Áudio da edição (pacote 7): a função gerar-leitura (modo news) lê cada notícia com a voz da plataforma ──
+  // Só a equipe gera, e o custo aparece antes (ElevenLabs, US$ 0,17 por mil caracteres). O aluno do Falcon Pro só
+  // toca o que já existe. Sem voz do idioma cadastrada, a leitura em inglês, espanhol e francês sai em português.
+  var USD_MIL = 0.17;
+  function usd(chars){ return 'US$ ' + (chars * USD_MIL / 1000).toFixed(2).replace('.', ','); }
+  function milChars(n){ return n.toLocaleString('pt-BR'); }
+  async function audioInvoca(nid, gerar){
+    var r = await sb().functions.invoke('gerar-leitura', { body: { escopo: 'news', noticia_id: nid, lang: 'pt', gerar: !!gerar } });
+    var d = r && r.data;
+    if(!d || !d.ok){
+      var msg = (d && d.mensagem) || '';
+      if(!msg && r && r.error && r.error.context && r.error.context.json){ try{ var j = await r.error.context.json(); msg = j && j.mensagem; }catch(_){ } }
+      throw new Error(msg || 'a função não respondeu');
+    }
+    return d;
+  }
+  async function audioVerificar(){
+    S.audio = null; S.audioNum = S.ed ? S.ed.numero : null; S.audioMsg = ''; pintar();
+    var lista = S.noticias.filter(function(n){ return !n.fora; }), st = {};
+    try{
+      var rs = await Promise.all(lista.map(function(n){ return audioInvoca(n.id, false).then(function(d){ return [n.id, d]; }); }));
+      rs.forEach(function(x){ st[x[0]] = { pronto: !!x[1].pronto, chars: Number(x[1].chars) || 0 }; });
+      S.audio = st;
+    }catch(e){ S.audio = {}; S.audioMsg = 'Não consegui conferir o áudio: ' + ((e && e.message) || e); }
+    if(S.vista === 'audio') pintar();
+  }
+  function audioHtml(){
+    if(S.audioNum !== (S.ed && S.ed.numero) || !S.audio){ if(!S.gerando && S.audio === null && S.audioNum !== (S.ed && S.ed.numero)) setTimeout(audioVerificar, 0); return '<div class="loading">Conferindo o áudio</div>'; }
+    var lista = S.noticias.filter(function(n){ return !n.fora; });
+    var faltam = lista.filter(function(n){ return S.audio[n.id] && !S.audio[n.id].pronto; });
+    var chars = faltam.reduce(function(t, n){ return t + (S.audio[n.id].chars || 0); }, 0);
+    var h = '<p class="nx-ajuda" style="margin:0 0 .8rem">O aluno do Falcon Pro ouve a edição pelo botão "Ouvir a edição", notícia por notícia, com a voz da plataforma. O áudio é gerado aqui, uma vez, e vale para todos. Notícia editada depois de gerar precisa de áudio novo.</p>'
+      + '<div class="nx-lista">' + lista.map(function(n, i){
+          var a = S.audio[n.id] || {};
+          return '<div class="nx-item"><span class="nx-item-t" style="cursor:default">' + (i === 0 ? 'Manchete · ' : (i + 1) + '. ') + esc(tituloPt(n)) + '</span>'
+            + '<span class="nx-vb-st ' + (a.pronto ? 'aprovada' : 'sugerida') + '">' + (a.pronto ? 'Áudio pronto' : (a.chars ? 'Sem áudio · ' + milChars(a.chars) + ' caracteres' : 'Sem áudio')) + '</span></div>';
+        }).join('') + '</div>';
+    if(S.audioMsg) h += '<p class="nx-ajuda' + (/^Não|falhou|erro/i.test(S.audioMsg) ? ' nx-erro' : '') + '">' + esc(S.audioMsg) + '</p>';
+    h += '<div class="nx-barra" style="border-top:0;margin-top:.2rem;padding-top:0">'
+      + (faltam.length ? '<button type="button" class="btn btn-sm" data-nx-audio-gerar' + (S.gerando ? ' disabled' : '') + '>' + (S.gerando ? 'Gerando…' : 'Gerar o áudio que falta em português') + '</button>'
+          + '<span class="nx-ajuda">' + faltam.length + (faltam.length === 1 ? ' notícia' : ' notícias') + ' · ' + milChars(chars) + ' caracteres · cerca de ' + usd(chars) + ' (ElevenLabs, US$ 0,17 por mil caracteres).</span>'
+        : '<span class="nx-ajuda">Todas as notícias têm áudio em português.</span>')
+      + '<button type="button" class="btn btn-ghost btn-sm" data-nx-audio-conferir' + (S.gerando ? ' disabled' : '') + '>Conferir de novo</button></div>'
+      + '<p class="nx-nota">Inglês, espanhol e francês: ainda não há voz cadastrada nesses idiomas, então quem lê a edição neles ouve o português. Com uma voz do idioma cadastrada nas vozes da plataforma, a leitura passa a sair no idioma.</p>';
+    return h;
+  }
+  async function audioGerar(){
+    if(S.gerando || !S.audio) return;
+    var faltam = S.noticias.filter(function(n){ return !n.fora && S.audio[n.id] && !S.audio[n.id].pronto; });
+    if(!faltam.length) return;
+    S.gerando = true;
+    var feitos = 0, gastos = 0;
+    for(var i = 0; i < faltam.length; i++){
+      S.audioMsg = 'Gerando ' + (i + 1) + ' de ' + faltam.length + '…'; pintar();
+      try{
+        var d = await audioInvoca(faltam[i].id, true);
+        S.audio[faltam[i].id] = { pronto: !!d.pronto, chars: Number(d.chars) || 0 };
+        if(d.gerado) gastos += Number(d.chars) || 0;
+        feitos++;
+      }catch(e){
+        S.audioMsg = 'Parei na notícia ' + (S.noticias.indexOf(faltam[i]) + 1) + ': ' + ((e && e.message) || e) + ' As já geradas ficam.';
+        S.gerando = false; pintar(); return;
+      }
+    }
+    S.gerando = false;
+    S.audioMsg = feitos + (feitos === 1 ? ' áudio gerado' : ' áudios gerados') + ' (' + milChars(gastos) + ' caracteres, cerca de ' + usd(gastos) + '). O botão "Ouvir a edição" já aparece no app.';
+    toast('Áudio da edição pronto.');
+    pintar();
   }
 
   function pintar(){
@@ -771,6 +844,8 @@
       if((b = ev.target.closest('[data-tr-subir]'))){ trSubir(Number(b.getAttribute('data-tr-subir'))); return; }
       if((b = ev.target.closest('[data-tr-apagar]'))){ trApagar(Number(b.getAttribute('data-tr-apagar'))); return; }
       if(ev.target.closest('[data-tr-novo]')){ trNovo(); return; }
+      if(ev.target.closest('[data-nx-audio-gerar]')){ audioGerar(); return; }
+      if(ev.target.closest('[data-nx-audio-conferir]')){ S.audio = null; S.audioNum = null; audioVerificar(); return; }
       if((b = ev.target.closest('[data-fc-sel]'))){ S.fcSel = Number(b.getAttribute('data-fc-sel')); pintar(); return; }
       if((b = ev.target.closest('[data-fc-subir]'))){ fcSubir(Number(b.getAttribute('data-fc-subir'))); return; }
       if((b = ev.target.closest('[data-fc-apagar]'))){ fcApagar(Number(b.getAttribute('data-fc-apagar'))); return; }
