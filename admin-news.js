@@ -64,6 +64,9 @@
     '.nx-img-foto img{width:100%;height:100%;object-fit:cover;display:block}',
     '.nx-img-acoes{display:flex;flex-direction:column;gap:.45rem;min-width:0;flex:1 1 220px}',
     '.nx-img-acoes select{width:100%}',
+    '.nx-col{margin-top:1.2rem;padding:1rem 1rem .2rem;border:1px solid var(--accent-border);border-radius:var(--radius-lg);background:var(--accent-xlo)}',
+    '.nx-col-topo{display:flex;align-items:center;justify-content:space-between;gap:.8rem;flex-wrap:wrap;margin-bottom:.4rem}',
+    '.nx-col-topo h3{margin:0}',
     '.nx-barra{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;justify-content:space-between;margin-top:1.1rem;padding-top:1rem;border-top:1px solid var(--accent-border-soft)}',
     '.nx-barra-l{display:flex;gap:.45rem;flex-wrap:wrap}',
     '.nx-nota{margin-top:.8rem;font-size:.74rem;line-height:1.55;color:var(--text-mute)}',
@@ -250,12 +253,13 @@
     } else {
       h += '<div class="nx-vazio">Esta edição ainda não tem notícias. Use "Escrever notícia própria".</div>';
     }
+    h += colunaHtml();
     var pub;
     if(e.status === 'publicada') pub = '<button type="button" class="btn" disabled>Publicada</button>';
     else if(S.super) pub = '<button type="button" class="btn" data-nx-publicar>Publicar edição</button>';
     else pub = '<button type="button" class="btn' + (e.status === 'revisao' ? ' btn-ghost' : '') + '" data-nx-pronta>' + (e.status === 'revisao' ? 'Voltar para revisão' : 'Marcar como pronta para publicar') + '</button>';
     h += '<div class="nx-barra"><div class="nx-barra-l"><button type="button" class="btn btn-ghost btn-sm" data-nx-nova>Escrever notícia própria</button>'
-      + '<button type="button" class="btn btn-ghost btn-sm" data-nx-coluna>Coluna do convidado</button></div>' + pub + '</div>'
+      + (temColuna() ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-nx-coluna>Adicionar coluna do convidado</button>') + '</div>' + pub + '</div>'
       + '<p class="nx-nota">O que você muda aqui é gravado na hora e aparece no app ("Ver no app"; a equipe vê o rascunho). A edição só vai para os alunos depois de "Publicar"' + (S.super ? '' : ', que é do superadmin') + '.</p></section>';
     return h;
   }
@@ -408,51 +412,79 @@
   }
   function fecharModal(){ var m = document.getElementById('nxModal'); if(m) m.classList.remove('active'); }
 
-  var COL = { lang: 'pt', c: null };
-  function colunaCorpo(){
-    var c = COL.c, L = c[COL.lang] || {};
-    return '<p class="nx-modal-txt">A coluna aparece logo depois da manchete, em destaque, só para quem tem conta paga. O professor convidado pode receber o nível "Falcon News" só para escrever a coluna.</p>'
+  // ── coluna do convidado ──
+  // Só aparece no editor quando a edição tem coluna; sem coluna, fica o botão "Adicionar coluna do convidado".
+  // A equipe decide na revisão. Grava sozinha como as notícias; tudo vazio = edição sem coluna.
+  var COL = { lang: 'pt', aberta: false, tirar: false, timer: null };
+  function colunaVazia(c){
+    c = c || {};
+    return !String(c.autor || '').trim() && !String(c.sobre || '').trim()
+      && !LANGS.some(function(l){ var L = c[l]; return L && (String(L.titulo || '').trim() || (L.paragrafos || []).length); });
+  }
+  function temColuna(){ return COL.aberta || !colunaVazia(S.ed && S.ed.coluna); }
+  function colunaHtml(){
+    if(!temColuna()) return '';
+    var c = S.ed.coluna || {}, L = c[COL.lang] || {};
+    return '<div class="nx-col"><div class="nx-col-topo"><h3>Coluna do convidado · vale para a edição inteira</h3>'
+      + '<button type="button" class="btn btn-ghost btn-sm" data-col-tirar>' + (COL.tirar ? 'Clique de novo para tirar' : 'Tirar a coluna desta edição') + '</button></div>'
+      + '<p class="nx-ajuda" style="margin:0 0 .9rem">Aparece logo depois da manchete, em destaque, só para quem tem conta paga. O professor convidado pode receber o nível "Falcon News" só para escrever a coluna.</p>'
       + '<div class="nx-linha"><div class="field"><label>Autor (professor convidado)</label><input type="text" data-col="autor" value="' + esc(c.autor || '') + '"></div>'
       + '<div class="field"><label>Linha abaixo do nome</label><input type="text" data-col="sobre" value="' + esc(c.sobre || '') + '" placeholder="Política Internacional"></div></div>'
-      + '<div class="seg" role="group" aria-label="Idioma">' + LANGS.map(function(l){ return '<button type="button" class="seg-btn' + (COL.lang === l ? ' is-active' : '') + '" data-col-lang="' + l + '">' + NOME_L[l] + '</button>'; }).join('') + '</div>'
+      + '<div class="seg" role="group" aria-label="Idioma da coluna">' + LANGS.map(function(l){ return '<button type="button" class="seg-btn' + (COL.lang === l ? ' is-active' : '') + '" data-col-lang="' + l + '">' + NOME_L[l] + '</button>'; }).join('') + '</div>'
       + '<div class="field"><label>Título</label><input type="text" data-col="titulo" value="' + esc(L.titulo || '') + '"></div>'
       + '<div class="field"><label>Texto (parágrafos separados por uma linha em branco)</label><textarea data-col="texto">' + esc((L.paragrafos || []).join('\n\n')) + '</textarea>'
-      + '<span class="nx-ajuda">Idioma sem texto mostra a coluna em português.' + (COL.lang !== 'pt' ? '' : ' Trocou o português? Troque ou apague também os outros idiomas.') + '</span></div>';
+      + '<span class="nx-ajuda">Idioma sem texto mostra a coluna em português.' + (COL.lang === 'pt' ? ' Trocou o português? Troque ou apague também os outros idiomas.' : '') + '</span></div></div>';
   }
-  function abrirColuna(){
-    COL.lang = 'pt';
-    COL.c = JSON.parse(JSON.stringify(S.ed.coluna || {}));
-    modal('Coluna do convidado', 'Edição nº ' + S.ed.numero, colunaCorpo(),
-      (Object.keys(S.ed.coluna || {}).length ? '<button type="button" class="btn btn-ghost" data-col-tirar>Tirar a coluna desta edição</button>' : '')
-      + '<button type="button" class="btn btn-ghost" data-nx-fechar>Cancelar</button><button type="button" class="btn" data-col-salvar>Salvar</button>');
-    var m = document.getElementById('nxModal');
-    if(!m.dataset.colLigado){
-      m.dataset.colLigado = '1';
-      m.addEventListener('input', function(ev){
-        var k = ev.target.getAttribute('data-col'); if(!k || !COL.c) return;
-        if(k === 'autor' || k === 'sobre'){ COL.c[k] = ev.target.value; return; }
-        var L = COL.c[COL.lang] = COL.c[COL.lang] || {};
-        if(k === 'titulo') L.titulo = ev.target.value;
-        else L.paragrafos = ev.target.value.split(/\n\s*\n/).map(function(p){ return p.trim(); }).filter(Boolean);
-      });
+  // o que vai para o banco: sem idiomas vazios; tudo vazio = {}
+  function colunaLimpa(c){
+    var out = {};
+    if(String(c.autor || '').trim()) out.autor = c.autor;
+    if(String(c.sobre || '').trim()) out.sobre = c.sobre;
+    LANGS.forEach(function(l){ var L = c[l]; if(L && (String(L.titulo || '').trim() || (L.paragrafos || []).length)) out[l] = { titulo: L.titulo || '', paragrafos: L.paragrafos || [] }; });
+    return colunaVazia(out) ? {} : out;
+  }
+  function agendarColuna(){
+    clearTimeout(COL.timer);
+    marcarGravado('Gravando…');
+    COL.timer = setTimeout(function(){ COL.timer = null; gravarColuna(); }, 700);
+  }
+  async function gravarColuna(){
+    var c = colunaLimpa(S.ed.coluna || {});
+    var r = await cont().from('news_edicoes').update({ coluna: c }).eq('id', S.ed.id).select('id');
+    if(r.error || !(r.data || []).length){
+      marcarGravado('Não gravou: ' + ((r.error && r.error.message) || 'sem permissão'), true);
+      toast('A coluna não foi gravada: ' + ((r.error && r.error.message) || 'sem permissão para editar a News.'), 'error');
+      return false;
     }
+    marcarGravado('Gravado às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }));
+    return true;
+  }
+  // antes de publicar: grava o que ainda está esperando o instante depois da última tecla
+  async function gravarPendentes(){
+    var ok = true;
+    if(COL.timer){ clearTimeout(COL.timer); COL.timer = null; ok = (await gravarColuna()) && ok; }
+    var ids = Object.keys(S.timers);
+    for(var i = 0; i < ids.length; i++){
+      clearTimeout(S.timers[ids[i]]); delete S.timers[ids[i]];
+      var n = S.noticias.filter(function(x){ return String(x.id) === ids[i]; })[0];
+      if(n) ok = (await gravarNoticia(n)) && ok;
+    }
+    return ok;
+  }
+  async function tirarColuna(b){
+    if(!COL.tirar){
+      COL.tirar = true; b.textContent = 'Clique de novo para tirar';
+      setTimeout(function(){ if(COL.tirar){ COL.tirar = false; var x = S.el && S.el.querySelector('[data-col-tirar]'); if(x) x.textContent = 'Tirar a coluna desta edição'; } }, 4000);
+      return;
+    }
+    COL.tirar = false;
+    clearTimeout(COL.timer); COL.timer = null;
+    if(await gravarEdicao({ coluna: {} })){ COL.aberta = false; COL.lang = 'pt'; toast('A edição ficou sem coluna.'); pintar(); }
   }
   async function aoClicarModal(ev){
-    var b = ev.target.closest('[data-col-lang]');
-    if(b){ COL.lang = b.getAttribute('data-col-lang'); var corpo = document.querySelector('#nxModal .modal-body'); if(corpo) corpo.innerHTML = colunaCorpo(); return; }
-    if(ev.target.closest('[data-col-salvar]')){
-      var c = COL.c;
-      LANGS.forEach(function(l){ var L = c[l]; if(L && !String(L.titulo || '').trim() && !(L.paragrafos || []).length) delete c[l]; });
-      if(!c.pt){ toast('Escreva a coluna em português (título e texto), ou use "Tirar a coluna desta edição".', 'error'); return; }
-      if(await gravarEdicao({ coluna: c })){ fecharModal(); toast('Coluna gravada.'); }
-      return;
-    }
-    if(ev.target.closest('[data-col-tirar]')){
-      if(await gravarEdicao({ coluna: {} })){ fecharModal(); toast('A edição ficou sem coluna.'); pintar(); }
-      return;
-    }
     if(ev.target.closest('[data-nx-confirma-pub]')){
       var bt = ev.target.closest('[data-nx-confirma-pub]'); bt.disabled = true; bt.textContent = 'Publicando…';
+      if(!(await gravarPendentes())){ bt.disabled = false; bt.textContent = 'Publicar agora'; return; }
       var r = await sb().schema('conteudo').rpc('news_publicar', { p_numero: S.ed.numero });
       if(r.error){ bt.disabled = false; bt.textContent = 'Publicar agora'; toast('Não publicou: ' + r.error.message, 'error'); return; }
       fecharModal();
@@ -463,7 +495,7 @@
   }
   function abrirPublicar(){
     var abertas = S.noticias.filter(function(n){ return !n.fora; }).length;
-    var col = Object.keys(S.ed.coluna || {}).length ? 'a coluna do convidado' : 'sem coluna';
+    var col = colunaVazia(S.ed.coluna) ? 'sem coluna' : 'a coluna do convidado';
     modal('Publicar a edição nº ' + S.ed.numero, 'The Fortnightly Herald',
       '<p class="nx-modal-txt">A edição vai para os alunos em português, inglês, espanhol e francês, com ' + abertas + ' notícias e ' + col + '. Cada conta ativa recebe o aviso no sino, uma vez só. O link "News" passa a aparecer no alto do app para todos.</p>'
       + '<p class="nx-modal-txt">Sem conta, a pessoa lê só a manchete; na conta gratuita, a manchete e mais duas notícias, sem a coluna; na conta paga, tudo.</p>',
@@ -476,19 +508,33 @@
     el.dataset.nxLigado = '1';
     el.addEventListener('click', function(ev){
       var b;
-      if((b = ev.target.closest('[data-nx-ed]'))){ var num = Number(b.getAttribute('data-nx-ed')); if(num !== S.numero){ S.sel = null; carregar(num); } return; }
+      if((b = ev.target.closest('[data-nx-ed]'))){ var num = Number(b.getAttribute('data-nx-ed')); if(num !== S.numero){ S.sel = null; COL.aberta = false; COL.lang = 'pt'; carregar(num); } return; }
       if((b = ev.target.closest('[data-nx-sel]'))){ S.sel = Number(b.getAttribute('data-nx-sel')); pintar(); return; }
       if((b = ev.target.closest('[data-nx-lang]'))){ S.lang = b.getAttribute('data-nx-lang'); pintar(); return; }
       if((b = ev.target.closest('[data-nx-subir-n]'))){ subir(Number(b.getAttribute('data-nx-subir-n'))); return; }
       if((b = ev.target.closest('[data-nx-tirar]'))){ tirar(Number(b.getAttribute('data-nx-tirar'))); return; }
       if(ev.target.closest('[data-nx-nova]')){ novaNoticia(); return; }
       if(ev.target.closest('[data-nx-nova-edicao]')){ novaEdicao(); return; }
-      if(ev.target.closest('[data-nx-coluna]')){ abrirColuna(); return; }
+      if(ev.target.closest('[data-nx-coluna]')){ COL.aberta = true; COL.lang = 'pt'; pintar(); var au = el.querySelector('[data-col="autor"]'); if(au){ au.focus(); au.scrollIntoView({ block: 'center' }); } return; }
+      if((b = ev.target.closest('[data-col-lang]'))){ COL.lang = b.getAttribute('data-col-lang'); pintar(); return; }
+      if((b = ev.target.closest('[data-col-tirar]'))){ tirarColuna(b); return; }
       if(ev.target.closest('[data-nx-publicar]')){ abrirPublicar(); return; }
       if(ev.target.closest('[data-nx-pronta]')){ marcarPronta(); return; }
     });
     el.addEventListener('input', function(ev){
-      var t = ev.target, n = noticiaSel(); if(!n) return;
+      var t = ev.target, n = noticiaSel();
+      var kc = t.getAttribute('data-col');
+      if(kc && S.ed){
+        var c = S.ed.coluna = Object.assign({}, S.ed.coluna || {});
+        if(kc === 'autor' || kc === 'sobre') c[kc] = t.value;
+        else {
+          var Lc = c[COL.lang] = Object.assign({}, c[COL.lang] || {});
+          if(kc === 'titulo') Lc.titulo = t.value;
+          else Lc.paragrafos = t.value.split(/\n\s*\n/).map(function(x){ return x.trim(); }).filter(Boolean);
+        }
+        agendarColuna(); return;
+      }
+      if(!n) return;
       var k = t.getAttribute('data-nx-txt');
       if(k){
         n.textos = n.textos || {};
