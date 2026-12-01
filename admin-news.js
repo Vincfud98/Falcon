@@ -312,7 +312,7 @@
     return '<aside>'
       + '<div class="nx-papel"><b>Nível de admin: Falcon News.</b> Quem tem esse nível vê só esta área: as edições, o texto em cada idioma, as imagens, as recomendações e as colunas. Não vê alunos, vendas nem o resto do painel. O superadmin também entra aqui, revisa e publica.</div>'
       + '<div class="nx-cx"><h3>Fila de edições</h3>' + filaHtml()
-      + '<div class="nx-info"><b>Como o rascunho nasce:</b> a IA segue a receita (aba Fontes e receita da IA), busca os fatos da quinzena só nas fontes ligadas, só usa fato conferido numa segunda fonte, escreve nos quatro idiomas sabendo o que já saiu nas edições anteriores, monta o "Já caiu na prova" com o banco (tópicos do edital, itens de prova e frases das unidades), propõe os verbetes e escreve o Treine guardando, em cada item, o trecho da edição que o responde.</div></div>'
+      + '<div class="nx-info"><b>Como o rascunho nasce:</b> a IA segue a receita (aba Fontes e receita da IA), busca os fatos da quinzena só nas fontes ligadas, confere cada fato na página oficial e numa segunda fonte (o que diverge cai; sem segunda fonte, a notícia vem marcada "só fonte oficial"), escreve nos quatro idiomas sabendo o que já saiu nas edições anteriores, monta o "Já caiu na prova" com o banco (tópicos do edital, itens de prova e frases das unidades), propõe os verbetes e escreve o Treine guardando, em cada item, o trecho da edição que o responde.</div></div>'
       + gerHtml()
       + '</aside>';
   }
@@ -379,8 +379,11 @@
         + fotoHtml(n)
         + '<div class="field"><label>Fonte oficial</label><input type="text" data-nx-fonte="0|nome" value="' + esc(f.nome || '') + '" placeholder="Nome (ex.: Itamaraty)">'
         + '<input type="url" data-nx-fonte="0|url" value="' + esc(f.url || '') + '" placeholder="https://" style="margin-top:.4rem"></div>'
-        + '<div class="field"><label>Segunda fonte (checagem por pares)</label><input type="text" data-nx-fonte="1|nome" value="' + esc(f2.nome || '') + '" placeholder="Agência Brasil, Agência Gov, ONU News… a matéria só entra conferida em duas fontes">'
-        + '<input type="url" data-nx-fonte="1|url" value="' + esc(f2.url || '') + '" placeholder="https://" style="margin-top:.4rem"></div>';
+        + '<div class="field"><label>Segunda fonte (checagem por pares)</label><input type="text" data-nx-fonte="1|nome" value="' + esc(f2.nome || '') + '" placeholder="Agência Brasil, Agência Gov, ONU News…">'
+        + '<input type="url" data-nx-fonte="1|url" value="' + esc(f2.url || '') + '" placeholder="https://" style="margin-top:.4rem">'
+        // a geração marca a notícia que nenhuma segunda fonte da lista noticiou (vale o documento oficial; a equipe confere)
+        + (f.so_oficial && !f2.nome && !f2.url ? '<span class="nx-ajuda nx-erro" data-nx-so-oficial><b>Só fonte oficial:</b> nenhuma segunda fonte da lista noticiou este fato. Antes de publicar, confira na página oficial ou ponha aqui a segunda fonte.</span>' : '')
+        + '</div>';
     } else {
       h += '<div class="nx-vazio">Esta edição ainda não tem notícias. Use "Escrever notícia própria".</div>';
     }
@@ -675,7 +678,7 @@
   }
   function fontesPaginaHtml(){
     var lado = '<aside>' + receitaHtml()
-      + '<div class="nx-cx nx-lado-cx"><h3>Como a IA usa as fontes</h3><p class="nx-info">A geração automática (pacote 8) só busca nas fontes <b>ligadas</b>, na ordem da lista. O fato vem de uma <b>fonte oficial</b> e é conferido numa <b>segunda fonte</b>; a foto vem de uma fonte de <b>fotos</b>, só com licença livre. A observação de cada fonte vai junto para a IA.</p></div></aside>';
+      + '<div class="nx-cx nx-lado-cx"><h3>Como a IA usa as fontes</h3><p class="nx-info">A geração automática (pacote 8) só busca nas fontes <b>ligadas</b>, na ordem da lista. O fato vem da página própria de uma <b>fonte oficial</b> e é conferido numa <b>segunda fonte</b> (se ela diverge, o fato cai; se nenhuma noticiou, a notícia vem marcada "só fonte oficial"). A foto começa pelas fontes de <b>fotos</b> e pode vir de qualquer site que declare licença livre; o servidor confere a licença na página. A observação de cada fonte vai junto para a IA.</p></div></aside>';
     var h = '<section class="nx-cx"><div class="nx-topo"><h3>Fontes de busca</h3><span class="nx-gravado' + (S.gravadoErro ? ' erro' : '') + '" id="nxGravado">' + esc(S.gravado) + '</span></div>';
     if(S.fontes === undefined) h += '<div class="loading">Carregando</div>';
     else if(S.fontes === null) h += '<div class="nx-vazio">As fontes ainda não abriram: falta rodar o SQL 195 no Supabase.' + (S.ftErro ? '<div class="nx-erro">' + esc(S.ftErro) + '</div>' : '') + '</div>';
@@ -1358,6 +1361,11 @@
         var fs = (n.fontes || []).slice(0, 2);
         while(fs.length <= idx) fs.push({ nome: '', url: '' });
         fs[idx] = Object.assign({}, fs[idx]); fs[idx][p[1]] = t.value.trim();
+        // com a segunda fonte posta pela equipe, a notícia deixa de ser "só fonte oficial"
+        if(fs[1] && (fs[1].nome || fs[1].url) && fs[0] && fs[0].so_oficial){
+          fs[0] = Object.assign({}, fs[0]); delete fs[0].so_oficial;
+          var so = el.querySelector('[data-nx-so-oficial]'); if(so) so.remove();
+        }
         // a segunda fonte vazia não fica gravada
         n.fontes = fs.filter(function(f, j){ return j === 0 || f.nome || f.url; });
         agendar(n); return;
