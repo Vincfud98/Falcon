@@ -78,6 +78,18 @@
     '.nx-nota{margin-top:.8rem;font-size:.74rem;line-height:1.55;color:var(--text-mute)}',
     '.nx-vazio{text-align:center;padding:2.4rem 1.5rem;border:1px dashed var(--accent-border-soft);border-radius:var(--radius-lg);color:var(--text-dim);font-size:.88rem;line-height:1.7}',
     '.nx-erro{color:#c77272;font-size:.8rem;line-height:1.5;margin-top:.5rem}',
+    // verbetes desta notícia (pacote 4): os rascunhos da IA, com aprovar e descartar
+    '.nx-vbs{display:flex;flex-direction:column;gap:.4rem}',
+    '.nx-vb{padding:.55rem .7rem;border:1px solid var(--accent-border-soft);border-radius:var(--radius)}',
+    '.nx-vb.fora{opacity:.5}',
+    '.nx-vb-cab{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}',
+    '.nx-vb-cab b{font-weight:400;font-size:.86rem;color:var(--text)}',
+    '.nx-vb-st{font-size:.56rem;letter-spacing:.14em;text-transform:uppercase;padding:.12rem .4rem;border-radius:2px;border:1px solid var(--accent-border-soft);color:var(--text-mute)}',
+    '.nx-vb-st.rascunho,.nx-vb-st.sugerida{border-color:var(--accent);color:var(--accent)}',
+    '.nx-vb-st.aprovada{border-color:var(--green);color:var(--green)}',
+    '.nx-vb-acoes{margin-left:auto;display:flex;gap:.35rem;flex-wrap:wrap}',
+    '.nx-vb-def{margin:.4rem 0 0 !important;font-size:.78rem;line-height:1.6;color:var(--text-dim)}',
+    '.nx-vb-vazio{padding:.6rem .7rem;border:1px dashed var(--accent-border-soft);border-radius:var(--radius);font-size:.8rem;color:var(--text-mute)}',
     '#nxModal .modal{max-width:620px;width:100%}',
     '#nxModal .modal-body{padding:1.3rem 1.6rem}',
     '#nxModal .nx-modal-txt{font-size:.88rem;line-height:1.65;color:var(--text-dim);margin:0 0 .6rem}',
@@ -94,7 +106,8 @@
 
   var S = { el: null, super: false, edicoes: [], numero: null, ed: null, noticias: [], sel: null, lang: 'pt',
             caiu: {}, gab: {}, mats: [], carregando: false, erro: '', timers: {}, gravado: '', gravadoErro: false, subindo: false,
-            vista: 'noticias', treine: null, trSel: null, trTimers: {}, trApagar: null };
+            vista: 'noticias', treine: null, trSel: null, trTimers: {}, trApagar: null,
+            acesso: null, vbs: null };
 
   function sb(){ return window._sb; }
   function cont(){ return sb().schema('conteudo'); }
@@ -143,6 +156,7 @@
     if(S.treine && !S.treine.some(function(x){ return x.id === S.trSel; })) S.trSel = S.treine.length ? S.treine[0].id : null;
     S.noticias = rs[0].data || [];
     if(!S.noticias.some(function(n){ return n.id === S.sel; })) S.sel = S.noticias.length ? S.noticias[0].id : null;
+    S.vbs = await carregarVerbetes();
     // o "Já caiu na prova" como o aluno vê (as notícias tiradas não vêm)
     var ed = (rs[1] && rs[1].data) || {};
     (ed.noticias || []).forEach(function(n){ if(n && n.caiu) S.caiu[n.id] = n.caiu; });
@@ -165,12 +179,67 @@
       }catch(_){ }
     }
   }
+  // Os rascunhos de verbete das notícias da edição (a fila conteudo.verbete_sugestoes do painel de verbetes).
+  // null = a coluna "noticias" ainda não existe (antes do SQL 190): o bloco não aparece.
+  async function carregarVerbetes(){
+    var ids = S.noticias.map(function(n){ return n.id; });
+    if(!ids.length) return [];
+    try{
+      var r = await cont().from('verbete_sugestoes').select('id,termo,tipo,status,rascunho,formas,subject_id,verbete_id,noticias').overlaps('noticias', ids).order('termo');
+      return r.error ? null : (r.data || []);
+    }catch(_){ return null; }
+  }
+  // aprovar cria o verbete da plataforma: fica com quem edita verbetes (o superadmin ou o pedagógico)
+  function podeAprovar(){
+    var a = S.acesso || {};
+    return !!(S.super || (Array.isArray(a.areas) && a.areas.indexOf('pedagogico') >= 0)) && typeof window.vbAbrirComRascunho === 'function';
+  }
+  function vbHtml(n){
+    if(!S.vbs) return '';
+    var lista = S.vbs.filter(function(v){ return (v.noticias || []).map(Number).indexOf(Number(n.id)) >= 0; });
+    var pode = podeAprovar(), rot = { sugerida: 'sugerido', rascunho: 'rascunho', aprovada: 'aprovado', descartada: 'descartado' };
+    var h = '<div class="field"><label>Verbetes desta notícia · rascunhos da IA</label>';
+    if(!lista.length) h += '<div class="nx-vb-vazio">Nenhum termo proposto nesta notícia.</div>';
+    else h += '<div class="nx-vbs">' + lista.map(function(v){
+      var def = String((v.rascunho && v.rascunho.definicao) || '').trim(), acoes = '';
+      if(v.status === 'aprovada') acoes = v.verbete_id && pode && typeof window.openVerbeteModal === 'function' ? '<button type="button" class="nx-item-acao" data-nx-vb-abrir="' + esc(v.verbete_id) + '">Abrir o verbete</button>' : '';
+      else if(v.status === 'descartada') acoes = '<button type="button" class="nx-item-acao" data-nx-vb-volta="' + esc(v.id) + '">Desfazer</button>';
+      else acoes = (pode && v.rascunho ? '<button type="button" class="nx-item-acao" data-nx-vb-aprovar="' + esc(v.id) + '">Revisar e aprovar</button>' : '')
+        + '<button type="button" class="nx-item-acao" data-nx-vb-descartar="' + esc(v.id) + '">Descartar</button>';
+      return '<div class="nx-vb' + (v.status === 'descartada' ? ' fora' : '') + '"><div class="nx-vb-cab"><b>' + esc(v.termo) + '</b><span class="nx-vb-st ' + esc(v.status) + '">' + esc((v.tipo ? v.tipo + ' · ' : '') + (rot[v.status] || v.status)) + '</span>'
+        + '<span class="nx-vb-acoes">' + acoes + '</span></div>' + (def && v.status !== 'descartada' ? '<p class="nx-vb-def">' + esc(def) + '</p>' : '') + '</div>';
+    }).join('') + '</div>';
+    return h + '<span class="nx-ajuda">Aprovado, o verbete vale para a plataforma inteira: o nome passa a ser marcado na News e nas unidades. Descartado, sai da fila e não volta a ser sugerido.'
+      + (pode ? ' "Revisar e aprovar" abre o formulário do verbete já preenchido; salvar aprova.' : ' Quem aprova é quem edita verbetes (o superadmin ou o pedagógico); daqui você pode descartar.') + '</span></div>';
+  }
+  async function vbStatus(id, status){
+    var v = (S.vbs || []).filter(function(x){ return String(x.id) === String(id); })[0]; if(!v) return;
+    var r = await cont().from('verbete_sugestoes').update({ status: status, atualizado_em: new Date().toISOString() }).eq('id', id).select('id');
+    if(r.error || !(r.data || []).length){ toast('Não consegui mudar agora. ' + ((r.error && r.error.message) || 'Sem permissão.'), 'error'); return; }
+    v.status = status; pintar();
+    toast(status === 'descartada' ? '"' + v.termo + '" saiu da fila.' : '"' + v.termo + '" voltou para a fila.');
+  }
+  // aprovar: o formulário do verbete da plataforma, preenchido com o rascunho; quando ele fecha, a lista se atualiza
+  function vbAprovar(id){
+    var v = (S.vbs || []).filter(function(x){ return String(x.id) === String(id); })[0];
+    if(!v || typeof window.vbAbrirComRascunho !== 'function') return;
+    window.vbAbrirComRascunho(v);
+    var m = document.getElementById('verbeteModal'); if(!m) return;
+    var obs = new MutationObserver(function(){
+      if(m.classList.contains('active')) return;
+      obs.disconnect();
+      // a fila marca "aprovada" depois que o verbete foi gravado no servidor
+      setTimeout(async function(){ S.vbs = await carregarVerbetes(); pintar(); }, 1500);
+    });
+    obs.observe(m, { attributes: true, attributeFilter: ['class'] });
+  }
   async function carregar(numero){
     S.carregando = true; S.erro = '';
     pintar();
     try{
       var ac = await sb().rpc('meu_acesso_admin');
       S.super = !!(ac && ac.data && ac.data.superadmin);
+      S.acesso = (ac && ac.data) || null;
       await carregarEdicoes();
       var alvo = numero != null ? numero : (S.numero != null ? S.numero : (S.edicoes[0] ? S.edicoes[0].numero : null));
       await carregarEdicao(alvo);
@@ -255,6 +324,7 @@
         + (S.lang === 'pt' ? '<span class="nx-ajuda">Mudou o português? Confira também os outros idiomas. Idioma sem texto mostra o português.</span>' : '') + '</div>'
         + '<div class="field"><label>Já caiu na prova · por que importa (gerado com o banco, editável; fica em português)</label><textarea data-nx-prova>' + esc(n.para_prova || '') + '</textarea></div>'
         + '<div class="field"><label>Já caiu na prova · itens reais mostrados (do banco)</label>' + caiuHtml(n) + '</div>'
+        + vbHtml(n)
         + '<div class="field"><label>Matérias (as etiquetas do filtro da edição)</label><div class="nx-mats">' + S.mats.map(function(m){
             return '<label class="check"><input type="checkbox" data-nx-mat="' + m.id + '"' + ((n.subject_ids || []).indexOf(m.id) >= 0 ? ' checked' : '') + '>' + CHECK_SVG + '<span>' + esc(m.nome) + '</span></label>';
           }).join('') + '</div></div>'
@@ -627,6 +697,10 @@
       if((b = ev.target.closest('[data-col-lang]'))){ COL.lang = b.getAttribute('data-col-lang'); pintar(); return; }
       if((b = ev.target.closest('[data-col-tirar]'))){ tirarColuna(b); return; }
       if(ev.target.closest('[data-nx-publicar]')){ abrirPublicar(); return; }
+      if((b = ev.target.closest('[data-nx-vb-aprovar]'))){ vbAprovar(b.getAttribute('data-nx-vb-aprovar')); return; }
+      if((b = ev.target.closest('[data-nx-vb-descartar]'))){ vbStatus(b.getAttribute('data-nx-vb-descartar'), 'descartada'); return; }
+      if((b = ev.target.closest('[data-nx-vb-volta]'))){ var vv = (S.vbs || []).filter(function(x){ return String(x.id) === b.getAttribute('data-nx-vb-volta'); })[0]; vbStatus(b.getAttribute('data-nx-vb-volta'), vv && vv.rascunho ? 'rascunho' : 'sugerida'); return; }
+      if((b = ev.target.closest('[data-nx-vb-abrir]'))){ if(typeof window.openVerbeteModal === 'function') window.openVerbeteModal(b.getAttribute('data-nx-vb-abrir')); return; }
       if(ev.target.closest('[data-nx-pronta]')){ marcarPronta(); return; }
     });
     el.addEventListener('input', function(ev){

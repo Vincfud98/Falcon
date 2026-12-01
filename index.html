@@ -37,7 +37,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 <link rel="stylesheet" href="quadro-tutor.css?v=1">
 <script src="quadro-tutor.js?v=6"></script>
 <link rel="stylesheet" href="tutor-imagens.css?v=4">
-<link rel="stylesheet" href="news.css?v=3">
+<link rel="stylesheet" href="news.css?v=4">
 <script src="tutor-imagens.js?v=4"></script>
 
 <!-- ═══════════════════════════════════════════════════════════════════
@@ -23642,12 +23642,15 @@ const TextMarks = (function(){
       // palavra da matéria (não está no bloco da unidade): 1ª vez no parágrafo; se ela aparece
       // em mais de 5 parágrafos da unidade, 1ª vez no bloco de texto
       if(g && e.ga && !v && est && (est.par.has(g) || (est.freq.has(g) && est.bloco.has(g)))) g = null;
+      // a News marca só a 1ª vez de cada verbete na notícia (est.umaVez: os que já ganharam a marca)
+      if(v && est && est.umaVez && est.umaVez.has(e.vb || v)) v = null;
       if(!v && !g) continue;
       const pedaco = t.slice(i, j);
       if(v){
         out += t.slice(k, i) + '<span class="frag-term" data-fragment-id="' + Util.attr(v) + '" data-vb="' + Util.attr(e.vb || v) + '"' +
           (g ? ' data-gl="' + Util.attr(g) + '"' : '') + (e.fixo ? ' data-frag-fixo=""' : '') + '>' + pedaco + '</span>';
         achados.v.push(v); achados.vb[v] = e.vb || v;
+        if(est && est.umaVez) est.umaVez.add(e.vb || v);
       } else {
         out += t.slice(k, i) + '<span class="gl-term" data-gl="' + Util.attr(g) + '" data-fragment-id="gl:' + Util.attr(g) + '">' + pedaco + '</span>';
         achados.gSo.push(g);
@@ -23798,6 +23801,8 @@ const TextMarks = (function(){
     }
     return out + Util.esc(t.slice(k));
   }
+  // Fora das unidades (a News): só verbetes, com as mesmas regras dos links entre verbetes.
+  function indiceGlobal(){ if(!_links) _links = nomesGlobais(); return _links; }
   function linkaHTML(html, excl){
     if(!html) return '';
     if(!_links) _links = nomesGlobais();
@@ -23821,7 +23826,7 @@ const TextMarks = (function(){
            nomesDoGlossario: nomesDoGlossario, acharNoTexto: acharNoTexto, textoPuro: textoPuro,
            prepararUnidade: prepararUnidade, frequentes: frequentes, palavra: palavra,
            verbetes: verbetes, nomesDoVerbete: nomesDoVerbete, temDefinicao: temDefinicao, dobra: dobra,
-           materiaDaUnidade: materiaDaUnidade, ocorrencias: ocorrencias, linkaHTML: linkaHTML };
+           materiaDaUnidade: materiaDaUnidade, ocorrencias: ocorrencias, linkaHTML: linkaHTML, indiceGlobal: indiceGlobal };
 })();
 window.TextMarks = TextMarks;
 
@@ -25489,12 +25494,14 @@ const FragmentCard = (function(){
       (gl ? '<a class="frag-card-glos" href="#/glossario?q=' + encodeURIComponent(TextMarks.textoPuro(gl.term).trim()) + '">Ver no glossário</a>' : '') + '</div>';
     // Só a equipe: tirar a marca automática (homônimos, apelido que pegou a pessoa errada)
     const equipe = !!(window.Auth && Auth.isAdmin && Auth.isAdmin());
-    if(equipe && frag && _ctx.vb && !_ctx.fixo && TextMarks.verbetePorId(_ctx.vb)){
+    // fora de uma unidade (a News) não há parágrafo nem unidade para tirar a marca: o quadro não aparece
+    const temOnde = !!((_ctx.bloco && _ctx.paragrafo) || _ctx.unidade);
+    if(equipe && temOnde && frag && _ctx.vb && !_ctx.fixo && TextMarks.verbetePorId(_ctx.vb)){
       h += '<div class="frag-card-equipe"><span class="frag-card-equipe-rot">Só a equipe vê</span>' +
         (_ctx.bloco && _ctx.paragrafo ? '<button type="button" class="frag-card-mini" data-fc-naomarcar="p">Não marcar neste parágrafo</button>' : '') +
         (_ctx.unidade ? '<button type="button" class="frag-card-mini" data-fc-naomarcar="u">Não marcar nesta unidade</button>' : '') +
       '</div>';
-    } else if(equipe && !frag && gl){
+    } else if(equipe && temOnde && !frag && gl){
       h += '<div class="frag-card-equipe"><span class="frag-card-equipe-rot">Só a equipe vê · palavra do glossário</span>' +
         (_ctx.bloco && _ctx.paragrafo ? '<button type="button" class="frag-card-mini" data-fc-naomarcar="gp">Não marcar neste parágrafo</button>' : '') +
         (_ctx.unidade ? '<button type="button" class="frag-card-mini" data-fc-naomarcar="gu">Não marcar nesta unidade</button>' : '') +
@@ -91705,6 +91712,35 @@ const VerbetePagina = (function(){
       TextMarks.linkaHTML(E(x.pre), [String(v.id)]) + '<mark>' + E(x.hit) + '</mark>' + TextMarks.linkaHTML(E(x.pos), [String(v.id)]) + '</blockquote>';
   }
 
+  // ── Na Falcon News (pacote 4 da News): aluno.news_verbete_onde, guardado por verbete ──
+  const _news = {};
+  function newsHTML(v){
+    const lista = _news[String(v.id)];
+    if(!lista || !lista.length) return '<section class="vrb-sec" id="vrbNews" hidden></section>';
+    const FN = window.FalconNews, eds = {};
+    lista.forEach(function(x){ eds[x.numero] = 1; });
+    const ne = Object.keys(eds).length;
+    return '<section class="vrb-sec" id="vrbNews" aria-labelledby="vrbNw"><h2 class="vrb-subh" id="vrbNw">Na Falcon News <span class="vrb-subh-n">' + lista.length + (lista.length > 1 ? ' notícias' : ' notícia') + '</span></h2>' +
+      '<p class="vrb-sec-nota">O nome aparece no texto ' + (lista.length > 1 ? 'destas notícias' : 'desta notícia') + ' do The Fortnightly Herald' + (ne > 1 ? ', em ' + ne + ' edições' : '') + '.</p>' +
+      lista.map(function(x){
+        const q = (FN && FN.quinzenaPt) ? FN.quinzenaPt(x.periodo_ini) : '';
+        return '<article class="vrb-ap"><div class="vrb-ap-num" aria-hidden="true">' + E(x.numero) + '</div><div><div class="vrb-ap-cab">' +
+          '<a class="vrb-ap-tit" href="#/news/' + encodeURIComponent(x.numero) + '?n=' + encodeURIComponent(x.noticia) + '">' + E(x.titulo || '') + '</a>' +
+          '<span class="vrb-ap-vezes">Nº ' + E(x.numero) + (q ? ' · ' + E(q) : '') + (x.status && x.status !== 'publicada' ? ' · ainda não publicada' : '') + '</span></div></div></article>';
+      }).join('') + '</section>';
+  }
+  async function carregaNews(v, stage){
+    const id = String(v.id);
+    if(_news[id] || !window._sb) return;
+    let r = null;
+    try{ r = await window._sb.schema('aluno').rpc('news_verbete_onde', { p_verbete: id }); }catch(err){ r = { error: err }; }
+    // sem a função no ar (antes do SQL 190) ou sem internet: a seção só não aparece
+    if(!r || r.error || !Array.isArray(r.data)){ if(r && r.error) console.warn('[verbete] news', r.error.message || r.error); return; }
+    _news[id] = r.data;
+    const sec = stage.querySelector('article.vrb[data-vrb-id="' + CSS.escape(id) + '"] #vrbNews');
+    if(sec && r.data.length) sec.outerHTML = newsHTML(v);
+  }
+
   function relacionados(v){
     const id = String(v.id), ids = [];
     (Array.isArray(v.related_term_ids) ? v.related_term_ids : []).forEach(function(r){ if(ids.indexOf(String(r)) < 0) ids.push(String(r)); });
@@ -91784,6 +91820,9 @@ const VerbetePagina = (function(){
       }
     }
     h += '</section>';
+
+    // Na Falcon News: as notícias onde o nome aparece (vem do servidor; a seção só aparece quando há alguma)
+    h += newsHTML(v);
 
     // Nas provas do CACD
     const ps = provas(v);
@@ -92126,6 +92165,7 @@ const VerbetePagina = (function(){
     document.title = v.term + ' · Verbetes';
     if(estado(v.id).vista === 'mapa') mapa(v);
     carregaFila(v, stage);
+    carregaNews(v, stage);
     // o banco de questões chega depois do resto: quando chegar, a seção das provas se completa
     if(stage.querySelector('[data-vrb-provas-esperando]')){
       let tentativas = 0;
@@ -92246,7 +92286,10 @@ const FalconNews = (function(){
     filtro: '<svg viewBox="0 0 24 24"><path d="M4 5h16l-6 7v6l-4 2v-8z"/></svg>',
     check: '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>',
     ce: '<svg viewBox="0 0 24 24"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>',
-    trofeu: '<svg viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 01-10 0z"/><path d="M17 5h3v2a3 3 0 01-3 3M7 5H4v2a3 3 0 003 3"/></svg>'
+    trofeu: '<svg viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 01-10 0z"/><path d="M17 5h3v2a3 3 0 01-3 3M7 5H4v2a3 3 0 003 3"/></svg>',
+    card: '<svg viewBox="0 0 24 24"><rect x="3" y="8" width="11" height="13" rx="1.5"/><path d="M6.5 8V6.5A1.5 1.5 0 018 5h9a1.5 1.5 0 011.5 1.5v10A1.5 1.5 0 0117 18h-1"/></svg>',
+    cad2: '<svg viewBox="0 0 24 24"><path d="M4 4h12a2 2 0 012 2v14l-4-3H6a2 2 0 01-2-2z"/><path d="M8 8h6M8 11h4"/></svg>',
+    ok: '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>'
   };
   // o botão e o cartão do Treine, nos 4 idiomas (a folha do Treine fica em português, como a prova)
   const TXT_TREINE = {
@@ -92312,12 +92355,13 @@ const FalconNews = (function(){
   function txt(n){ const l = estado().lang; return (n.textos && (n.textos[l] || n.textos.pt)) || {}; }
   function titulo(n){ const l = estado().lang; if(n.trancada) return (n.titulos && (n.titulos[l] || n.titulos.pt)) || ''; return txt(n).titulo || ''; }
   function dataLocal(iso){ const p = String(iso || '').split('-').map(Number); return p.length === 3 ? new Date(p[0], p[1] - 1, p[2]) : null; }
-  function quinzena(ed){
-    const t = T(), d = dataLocal(ed.periodo_ini); if(!d) return '';
-    const mes = new Intl.DateTimeFormat(LOCALE[estado().lang], { month: 'long', year: 'numeric' }).format(d);
+  function quinzena(ed, lang){
+    lang = lang || estado().lang;
+    const t = TX[lang] || TX.pt, d = dataLocal(ed.periodo_ini); if(!d) return '';
+    const mes = new Intl.DateTimeFormat(LOCALE[lang], { month: 'long', year: 'numeric' }).format(d);
     const q = d.getDate() <= 15 ? t.q1 : t.q2;
-    if(estado().lang === 'pt') return q + ' de ' + mes.replace(' de ', ' de ');
-    if(estado().lang === 'es') return q + ' ' + mes.replace(' de ', ' de ');
+    if(lang === 'pt') return q + ' de ' + mes.replace(' de ', ' de ');
+    if(lang === 'es') return q + ' ' + mes.replace(' de ', ' de ');
     return q + ' ' + mes;
   }
   function dataExtenso(ed){
@@ -92422,10 +92466,18 @@ const FalconNews = (function(){
     const L = txt(n), f = (n.fontes || [])[0];
     const img = n.imagem && n.imagem.url ? '<figure class="np-foto"><img src="' + A(n.imagem.url) + '" alt="' + A(L.titulo) + '" loading="lazy"><figcaption>' + E(n.imagem.legenda || '') + '</figcaption></figure>' : '';
     const corpo = '<div class="np-mat-txt">' + tagsHtml(n) + '<h3 class="np-tit">' + E(L.titulo) + '</h3>'
-      + '<p class="np-texto"><span class="np-dateline">' + E(L.lugar) + ', ' + ddmm(n.data) + '.</span> ' + E(L.texto) + '</p>'
+      + '<p class="np-texto"><span class="np-dateline">' + E(L.lugar) + ', ' + ddmm(n.data) + '.</span> ' + comVerbetes(E(L.texto)) + '</p>'
       + (f ? '<p class="np-fonte">' + t.fonte + ': <a href="' + A(f.url) + '" target="_blank" rel="noopener">' + E(f.nome) + '</a></p>' : '') + '</div>';
     return '<article class="np-mat' + (i === 0 ? ' np-lead' : '') + (lado ? ' np-foto-esq' : '') + (oculta ? ' is-oculta' : '') + '" id="news-n-' + A(n.id) + '">'
       + '<div class="np-mat-linha">' + corpo + img + '</div>' + provaHtml(n, ed) + '</article>';
+  }
+  // Verbetes da plataforma no texto: a marca e o cartão são os das unidades (.frag-term abre o FragmentCard sozinho)
+  function comVerbetes(html){
+    const TM = window.TextMarks;
+    if(!TM || !TM.indiceGlobal || !TM.marcaHTML) return html;
+    const ind = TM.indiceGlobal();
+    if(!ind || !ind.re) return html;
+    return TM.marcaHTML(html, ind, null, { v: [], vb: {}, g: [], gSo: [] }, { umaVez: new Set() });
   }
   function ornamento(){ return '<div class="np-orn" aria-hidden="true"><span></span><i></i><i></i><i></i><span></span></div>'; }
   function colunaHtml(ed){
@@ -92461,8 +92513,12 @@ const FalconNews = (function(){
       + (sel.length ? '<div class="dd-divider"></div><div class="dd-item np-mats-limpar" tabindex="0" data-news-mat="">' + t.todas + '</div>' : '') + '</div></div>'
       + sel.map(function(k){ const m = mats[k] && mats[k].m; if(!m) return ''; return '<span class="dd-pill ' + corDe(m) + '">' + E(nomeDe(m)) + '<span class="dd-pill-x" role="button" tabindex="0" data-news-mat="' + A(k) + '" aria-label="Tirar ' + A(nomeDe(m)) + '">×</span></span>'; }).join('');
     const tt = TXT_TREINE[e.lang] || TXT_TREINE.pt;
-    const treine = ed && ed.treine_total ? '<div class="np-acoes"><a class="np-bt cheio" href="#/news/' + A(ed.numero) + '/treine">' + IC.ce + E(tt.treine) + '</a></div>' : '';
-    return '<div class="np-ferr"><div class="np-filtro" role="group" aria-label="Filtrar por matéria">' + dd + '</div>' + treine + '</div>';
+    const pro = ed && ed.plano === 'pago';
+    // sem o Falcon Pro o ícone vira cadeado e abre o convite
+    const icone = function(attr, ic, rot){ return '<button type="button" class="btn btn-icon np-ic" ' + (pro ? attr : 'data-news-pro') + ' aria-label="' + A(rot + (pro ? '' : ' · Falcon Pro')) + '">' + (pro ? ic : IC.cad) + '<span class="np-ic-rot">' + E(rot) + (pro ? '' : ' · Falcon Pro') + '</span></button>'; };
+    const acoes = (ed && ed.flashcards_total ? icone('data-news-flash', IC.card, 'Flashcards') : '')
+      + (ed && ed.treine_total ? '<a class="np-bt cheio" href="#/news/' + A(ed.numero) + '/treine">' + IC.ce + E(tt.treine) + '</a>' : '');
+    return '<div class="np-ferr"><div class="np-filtro" role="group" aria-label="Filtrar por matéria">' + dd + '</div>' + (acoes ? '<div class="np-acoes">' + acoes + '</div>' : '') + '</div>';
   }
   function fimHtml(ed){
     if(!ed.treine_total) return '';
@@ -92710,12 +92766,130 @@ const FalconNews = (function(){
     try{ if(!document.fonts || !document.fonts.load) return Promise.resolve(); }catch(_){ return Promise.resolve(); }
     return Promise.race([document.fonts.load('400 48px "UnifrakturMaguntia"').catch(function(){ }), new Promise(function(r){ setTimeout(r, 1500); })]);
   }
+  // ── Flashcards da edição (pacote 4): a janela da plataforma (.modal-backdrop) e o caderno Atualidades ──
+  // Um caderno só, "Atualidades", com os cards de todas as edições: nasce no 1º salvamento, em Cadernos.
+  // Cada card vai para o baralho do aluno ligado a esse caderno (o caderno mostra as linhas sozinho quando
+  // abre) e entra na revisão, como os flashcards das unidades. O detalhe extra diz a edição e a notícia.
+  const fc = { numero: null, cards: [], i: 0, verso: false, total: 0, salvando: false, msg: '' };
+  function fcModal(){
+    let m = document.getElementById('newsFcModal');
+    if(m) return m;
+    m = document.createElement('div');
+    m.className = 'modal-backdrop np-fc-modal'; m.id = 'newsFcModal';
+    m.innerHTML = '<div class="modal" role="dialog" aria-modal="true" aria-labelledby="newsFcTit"><header class="modal-header"><div><span class="s-label" id="newsFcRot"></span><h2 id="newsFcTit"></h2></div>'
+      + '<button type="button" class="modal-close" data-fc-fechar aria-label="Fechar">×</button></header><div class="modal-body" id="newsFcCorpo"></div></div>';
+    document.body.appendChild(m);
+    m.addEventListener('click', function(ev){
+      const b = function(sel){ return ev.target.closest ? ev.target.closest(sel) : null; };
+      if(ev.target === m || b('[data-fc-fechar]')){ fcFechar(); return; }
+      if(b('[data-fc-virar]')){ fc.verso = !fc.verso; fcPinta(); return; }
+      const ir = b('[data-fc-ir]');
+      if(ir && fc.cards.length){ fc.i = (fc.i + Number(ir.getAttribute('data-fc-ir')) + fc.cards.length) % fc.cards.length; fc.verso = false; fcPinta(); return; }
+      if(b('[data-fc-salvar]')){ fcSalvar([fc.cards[fc.i]]); return; }
+      if(b('[data-fc-salvar-todos]')){ fcSalvar(fc.cards.slice()); return; }
+      if(b('a[href^="#/"]')) fcFechar();
+    });
+    m.addEventListener('keydown', function(ev){
+      if(ev.key === 'Escape'){ fcFechar(); return; }
+      if(!fc.cards.length || (ev.target && /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName))) return;
+      if(ev.key === 'ArrowRight' || ev.key === 'ArrowLeft'){ ev.preventDefault(); fc.i = (fc.i + (ev.key === 'ArrowRight' ? 1 : -1) + fc.cards.length) % fc.cards.length; fc.verso = false; fcPinta(); }
+      else if((ev.key === 'Enter' || ev.key === ' ') && ev.target && ev.target.hasAttribute && ev.target.hasAttribute('data-fc-virar') && ev.target.tagName !== 'BUTTON'){ ev.preventDefault(); fc.verso = !fc.verso; fcPinta(); }
+    });
+    return m;
+  }
+  function fcFechar(){ const m = document.getElementById('newsFcModal'); if(m) m.classList.remove('active'); }
+  function fcAbreCom(rot, tit, corpo){
+    const m = fcModal();
+    m.querySelector('#newsFcRot').textContent = rot;
+    m.querySelector('#newsFcTit').textContent = tit;
+    m.querySelector('#newsFcCorpo').innerHTML = corpo;
+    m.classList.add('active');
+    const foco = m.querySelector('[data-fc-virar], .np-bt, .modal-close'); if(foco) try{ foco.focus(); }catch(_){ }
+  }
+  // o caderno Atualidades do aluno (o mesmo para todas as edições; o aluno pode trocar o nome)
+  function fcCaderno(criar){
+    const S = window.Store; if(!S || !S.cadAvulsosLista) return null;
+    let d = S.cadAvulsosLista().find(function(x){ return x && x.meta && x.meta.news === 'atualidades'; }) || null;
+    if(!d && criar && S.cadAvulsoCriar){
+      d = S.cadAvulsoCriar({ titulo: 'Atualidades' });
+      if(d && S.cadAvulsoSalvar) S.cadAvulsoSalvar(d.id, { meta: Object.assign({}, d.meta || {}, { news: 'atualidades' }) });
+    }
+    return d;
+  }
+  function fcDoAluno(){ return (window.Store && Store.deckList) ? Store.deckList().filter(function(c){ return c && !c.deletedAt; }) : []; }
+  function fcSalvo(id){ return fcDoAluno().some(function(c){ return c.genParams && c.genParams.news && String(c.genParams.news.card) === String(id); }); }
+  function fcPinta(){
+    const m = document.getElementById('newsFcModal'); if(!m || !fc.cards.length) return;
+    const c = fc.cards[fc.i], salvo = fcSalvo(c.id), salvos = fc.cards.filter(function(x){ return fcSalvo(x.id); }).length;
+    const doc = fcCaderno(false), noCaderno = doc ? fcDoAluno().filter(function(x){ return String(x.docId || '') === String(doc.id); }).length : 0;
+    m.querySelector('#newsFcRot').textContent = NOME + ' · Nº ' + fc.numero;
+    m.querySelector('#newsFcTit').textContent = 'Flashcards da edição';
+    m.querySelector('#newsFcCorpo').innerHTML =
+      '<div class="np-card' + (fc.verso ? ' is-verso' : '') + '" data-fc-virar role="button" tabindex="0" aria-label="Virar o card"><small>' + (fc.verso ? 'Resposta' : 'Pergunta') + ' · ' + (fc.i + 1) + ' de ' + fc.cards.length + '</small><p>' + E(fc.verso ? c.verso : c.frente) + '</p>'
+      + (fc.verso && c.noticia ? '<a class="np-card-fonte" href="#/news/' + A(fc.numero) + '?n=' + A(c.noticia.id) + '">' + E(c.noticia.titulo) + '</a>' : '') + '</div>'
+      + '<div class="np-card-bts"><button type="button" class="np-bt" data-fc-ir="-1">Anterior</button><button type="button" class="np-bt" data-fc-virar>Virar</button><button type="button" class="np-bt cheio" data-fc-ir="1">Próximo</button></div>'
+      + '<div class="np-caderno"><button type="button" class="np-bt' + (salvo ? ' is-salvo' : '') + '" data-fc-salvar' + (salvo || fc.salvando ? ' disabled' : '') + '>' + (salvo ? IC.ok + 'Salvo no caderno Atualidades' : IC.cad2 + 'Salvar no caderno Atualidades') + '</button>'
+      + (salvos < fc.cards.length ? '<button type="button" class="np-link" data-fc-salvar-todos' + (fc.salvando ? ' disabled' : '') + '>Salvar os ' + fc.cards.length + '</button>' : '<span class="np-caderno-ok">Os ' + fc.cards.length + ' cards estão no caderno.</span>') + '</div>'
+      + (fc.msg ? '<p class="np-fc-msg" role="status">' + E(fc.msg) + '</p>' : '')
+      + '<p class="np-fc-nota">Um caderno só, Atualidades, com os cards de todas as edições. Ele é criado sozinho no primeiro salvamento, em Cadernos. Cada card vai com o nome da edição e da notícia e entra na revisão, como os flashcards das unidades.'
+      + (noCaderno ? ' Neste caderno: ' + noCaderno + ' card' + (noCaderno === 1 ? '' : 's') + '. <a href="#/cadernos?doc=' + A(doc.id) + '">Abrir o caderno</a>' : '') + '</p>';
+  }
+  async function fcSalvar(lista){
+    if(fc.salvando || !window.Store || !Store.deckAdd) return;
+    fc.salvando = true; fc.msg = ''; fcPinta();
+    try{
+      // espera o baralho do aluno chegar: sem ele, não dá para saber o que já foi salvo
+      if(Store.hidratacaoPronta) await Store.hidratacaoPronta();
+      const doc = fcCaderno(true);
+      if(!doc){ fc.msg = 'Não consegui criar o caderno Atualidades agora. Tente de novo.'; return; }
+      const ed = estado().ed || {}, quinz = quinzena({ periodo_ini: ed.periodo_ini || null }, 'pt');
+      lista.filter(Boolean).forEach(function(c){
+        if(fcSalvo(c.id)) return;
+        Store.deckAdd({
+          kind: 'basic', front: c.frente, back: c.verso, origin: 'caderno', docId: String(doc.id),
+          unitId: null, unitTitle: '', blockId: null, blockTitle: '', blockType: 'caderno',
+          topics: [], tags: [], userTags: [],
+          extras: [NOME + ' nº ' + fc.numero + (quinz ? ' · ' + quinz : '') + (c.noticia && c.noticia.titulo ? ' · ' + c.noticia.titulo : '')],
+          genParams: { news: { numero: fc.numero, card: c.id, noticia: c.noticia ? c.noticia.id : null } }
+        });
+      });
+    }catch(err){
+      console.warn('[news] salvar cards', err);
+      fc.msg = 'Não consegui salvar agora. Confira a internet e tente de novo.';
+    }finally{
+      fc.salvando = false; fcPinta();
+    }
+  }
+  async function abrirFlashcards(numero){
+    fc.numero = numero; fc.i = 0; fc.verso = false; fc.msg = ''; fc.cards = [];
+    fcAbreCom(NOME + ' · Nº ' + numero, 'Flashcards da edição', '<div class="np-carregando">Abrindo os cards…</div>');
+    let r = null;
+    try{ r = await window._sb.schema('aluno').rpc('news_flashcards', { p_numero: numero }); }catch(err){ r = { error: err }; }
+    const corpo = document.getElementById('newsFcCorpo');
+    if(!r || r.error || !r.data || r.data.vazio){
+      if(corpo) corpo.innerHTML = '<p class="np-fc-msg">Os cards não abriram agora. Confira a internet e tente de novo.</p>';
+      return;
+    }
+    if(!(r.data.cards || []).length){ fcFechar(); proConvite(); return; }
+    fc.cards = r.data.cards; fc.total = r.data.total;
+    fcPinta();
+  }
+  // sem o Falcon Pro: o convite, como o do fim da edição
+  function proConvite(){
+    const t = T(), ed = estado().ed || {};
+    fcAbreCom('Falcon Pro', 'Os flashcards da edição',
+      '<p class="np-fc-convite">Os flashcards, o Treine atualidades com o ranking e a edição inteira fazem parte do Falcon Pro.</p>'
+      + '<div class="np-assine-bts">' + (ed.plano === 'anonimo' ? '<a class="np-bt cheio" href="#/login?criar=1">' + t.criar + '</a>' : '') + '<a class="np-bt' + (ed.plano === 'anonimo' ? '' : ' cheio') + '" href="#/concursos">' + t.assine + '</a></div>');
+  }
+
   async function montar(stage, route){
     const e = estado(), box = stage && stage.querySelector('#newsPagina');
     if(!box) return;
     const numero = route && route.params && route.params.numero ? Number(route.params.numero) : null;
     if(route && route.params && route.params.treine){ montarTreine(box, numero); return; }
     e.modo = 'edicao';
+    // #/news/1?n=7 abre a edição já na notícia (página do verbete, card do caderno)
+    if(route && route.query && route.query.n) e.irPara = String(route.query.n);
     if(e.numero !== numero){ e.abre = {}; e.mais = {}; e.coluna = false; }
     e.numero = numero; const pedido = ++e.pedido;
     ligar(box);
@@ -92792,6 +92966,8 @@ const FalconNews = (function(){
       if(b){ const id = b.getAttribute('data-news-mais'); e.mais[id] = !e.mais[id]; repinta(box); return; }
       b = alvo('[data-news-coluna]');
       if(b){ e.coluna = !e.coluna; repinta(box); return; }
+      if(alvo('[data-news-flash]') && e.ed){ abrirFlashcards(e.ed.numero); return; }
+      if(alvo('[data-news-pro]')){ proConvite(); return; }
       b = alvo('[data-news-marca]');
       if(b && !b.disabled){ marcar(box, b.getAttribute('data-news-marca'), b.getAttribute('data-v')); return; }
       // Treine
@@ -92821,7 +92997,7 @@ const FalconNews = (function(){
       }
     });
   }
-  return { montar: montar };
+  return { montar: montar, quinzenaPt: function(iso){ return quinzena({ periodo_ini: iso }, 'pt'); } };
 })();
 window.FalconNews = FalconNews;
 
