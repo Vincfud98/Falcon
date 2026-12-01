@@ -107,7 +107,7 @@
   var S = { el: null, super: false, edicoes: [], numero: null, ed: null, noticias: [], sel: null, lang: 'pt',
             caiu: {}, gab: {}, mats: [], carregando: false, erro: '', timers: {}, gravado: '', gravadoErro: false, subindo: false,
             vista: 'noticias', treine: null, trSel: null, trTimers: {}, trApagar: null,
-            acesso: null, vbs: null };
+            acesso: null, vbs: null, cards: null, fcSel: null, fcTimers: {}, fcApagar: null };
 
   function sb(){ return window._sb; }
   function cont(){ return sb().schema('conteudo'); }
@@ -149,11 +149,14 @@
       cont().from('news_noticias').select('*').eq('edicao_id', S.ed.id).order('ordem').order('id'),
       sb().schema('aluno').rpc('news_edicao', { p_numero: numero }),
       cont().from('news_noticias').select('subject_ids'),
-      cont().from('news_treine').select('*').eq('edicao_id', S.ed.id).order('ordem').order('id')
+      cont().from('news_treine').select('*').eq('edicao_id', S.ed.id).order('ordem').order('id'),
+      cont().from('news_flashcards').select('*').eq('edicao_id', S.ed.id).order('ordem').order('id')
     ]);
     if(rs[0].error) throw rs[0].error;
     S.treine = rs[3] && !rs[3].error ? (rs[3].data || []) : null;   // null = falta o SQL 189
     if(S.treine && !S.treine.some(function(x){ return x.id === S.trSel; })) S.trSel = S.treine.length ? S.treine[0].id : null;
+    S.cards = rs[4] && !rs[4].error ? (rs[4].data || []) : null;   // null = falta o SQL 190
+    if(S.cards && !S.cards.some(function(x){ return x.id === S.fcSel; })) S.fcSel = S.cards.length ? S.cards[0].id : null;
     S.noticias = rs[0].data || [];
     if(!S.noticias.some(function(n){ return n.id === S.sel; })) S.sel = S.noticias.length ? S.noticias[0].id : null;
     S.vbs = await carregarVerbetes();
@@ -306,8 +309,10 @@
       + '<a href="index.html#/news/' + e.numero + '" target="_blank" rel="noopener">Ver no app, como o aluno</a></div>';
     if(e.status === 'publicada') h += '<div class="nx-no-ar">Esta edição já está no ar: o que você muda aqui aparece na hora para os alunos.</div>';
     h += '<div class="seg nx-vistas" role="group" aria-label="Parte da edição"><button type="button" class="seg-btn' + (S.vista === 'noticias' ? ' is-active' : '') + '" data-nx-vista="noticias">Notícias (' + S.noticias.length + ')</button>'
-      + '<button type="button" class="seg-btn' + (S.vista === 'treine' ? ' is-active' : '') + '" data-nx-vista="treine">Treine atualidades' + (S.treine ? ' (' + S.treine.length + ')' : '') + '</button></div>';
+      + '<button type="button" class="seg-btn' + (S.vista === 'treine' ? ' is-active' : '') + '" data-nx-vista="treine">Treine atualidades' + (S.treine ? ' (' + S.treine.length + ')' : '') + '</button>'
+      + (S.cards ? '<button type="button" class="seg-btn' + (S.vista === 'cards' ? ' is-active' : '') + '" data-nx-vista="cards">Flashcards (' + S.cards.length + ')</button>' : '') + '</div>';
     if(S.vista === 'treine') return h + treineHtml() + barraHtml(e) + '</section>';
+    if(S.vista === 'cards' && S.cards) return h + cardsHtml() + barraHtml(e) + '</section>';
     h += '<div class="nx-lista">' + S.noticias.map(function(x, i){
       return '<div class="nx-item' + (x.id === S.sel ? ' is-on' : '') + (x.fora ? ' fora' : '') + '"><button type="button" class="nx-item-t" data-nx-sel="' + x.id + '">'
         + (i === 0 ? 'Manchete · ' : (i + 1) + '. ') + esc(tituloPt(x)) + '</button>'
@@ -428,6 +433,79 @@
     S.treine = S.treine.filter(function(x){ return x.id !== id; });
     if(S.trSel === id) S.trSel = S.treine.length ? S.treine[0].id : null;
     toast('Item apagado.'); pintar();
+  }
+
+  // ── Flashcards da edição (pacote 4): pergunta, resposta e a notícia; o aluno salva no caderno Atualidades ──
+  function fcSel(){ return (S.cards || []).filter(function(x){ return x.id === S.fcSel; })[0] || null; }
+  function cardsHtml(){
+    var x = fcSel();
+    var h = '<div class="nx-lista">' + S.cards.map(function(c, i){
+      return '<div class="nx-item' + (c.id === S.fcSel ? ' is-on' : '') + '"><button type="button" class="nx-item-t" data-fc-sel="' + c.id + '">' + (i + 1) + '. ' + esc(String(c.frente || '').trim() || '(card sem pergunta)') + '</button>'
+        + (i > 0 ? '<button type="button" class="nx-item-acao" data-fc-subir="' + c.id + '">Subir</button>' : '')
+        + '<button type="button" class="nx-item-acao" data-fc-apagar="' + c.id + '">' + (S.fcApagar === c.id ? 'Clique de novo' : 'Apagar') + '</button></div>';
+    }).join('') + '</div>';
+    if(x){
+      h += '<div class="field"><label>Notícia do card (o aluno vê o título e o link no verso)</label><select data-fc-campo="noticia_id"><option value="">Sem notícia</option>'
+        + S.noticias.map(function(n, i){ return '<option value="' + n.id + '"' + (n.id === x.noticia_id ? ' selected' : '') + '>' + (i === 0 ? 'Manchete · ' : (i + 1) + '. ') + esc(tituloPt(n)) + '</option>'; }).join('') + '</select></div>'
+        + '<div class="field"><label>Pergunta (frente)</label><textarea data-fc-campo="frente" style="min-height:70px">' + esc(x.frente || '') + '</textarea></div>'
+        + '<div class="field"><label>Resposta (verso)</label><textarea data-fc-campo="verso" style="min-height:90px">' + esc(x.verso || '') + '</textarea></div>';
+    } else {
+      h += '<div class="nx-vazio">Esta edição ainda não tem flashcards.</div>';
+    }
+    return h + '<div class="nx-barra" style="border-top:0;margin-top:.2rem;padding-top:0"><button type="button" class="btn btn-ghost btn-sm" data-fc-novo>Novo card</button>'
+      + '<span class="nx-ajuda">Em português. Cada card se responde com o texto da edição, inclusive a linha de abertura (lugar e dia). Quem já salvou um card no caderno fica com a versão que salvou.</span></div>';
+  }
+  function fcAgendar(x){
+    clearTimeout(S.fcTimers[x.id]);
+    marcarGravado('Gravando…');
+    S.fcTimers[x.id] = setTimeout(function(){ delete S.fcTimers[x.id]; fcGravar(x, { frente: x.frente, verso: x.verso, noticia_id: x.noticia_id }); }, 700);
+  }
+  async function fcGravar(x, campos){
+    // card sem pergunta ou sem resposta não vai para o banco (o aluno veria um card em branco)
+    if(('frente' in campos && !String(campos.frente || '').trim()) || ('verso' in campos && !String(campos.verso || '').trim())){
+      marcarGravado('Não gravou: pergunta e resposta não podem ficar vazias', true);
+      return false;
+    }
+    var r = await cont().from('news_flashcards').update(campos).eq('id', x.id).select('id');
+    if(r.error || !(r.data || []).length){
+      marcarGravado('Não gravou: ' + ((r.error && r.error.message) || 'sem permissão'), true);
+      toast('O card não foi gravado: ' + ((r.error && r.error.message) || 'sem permissão para editar a News.'), 'error');
+      return false;
+    }
+    marcarGravado('Gravado às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }));
+    return true;
+  }
+  async function fcNovo(){
+    var ordem = (S.cards || []).reduce(function(m, x){ return Math.max(m, x.ordem); }, -1) + 1;
+    var n0 = S.noticias[0];
+    // frente e verso não podem ficar vazios no banco: o card nasce com o texto de exemplo para trocar
+    var r = await cont().from('news_flashcards').insert({ edicao_id: S.ed.id, ordem: ordem, noticia_id: n0 ? n0.id : null, frente: 'Pergunta', verso: 'Resposta' }).select('*');
+    if(r.error || !(r.data || []).length){ toast('O card não foi criado: ' + ((r.error && r.error.message) || 'sem permissão.'), 'error'); return; }
+    S.cards.push(r.data[0]); S.fcSel = r.data[0].id;
+    pintar();
+    var t = S.el.querySelector('[data-fc-campo="frente"]'); if(t){ t.focus(); t.select(); }
+  }
+  async function fcSubir(id){
+    var k = S.cards.findIndex(function(x){ return x.id === id; });
+    if(k <= 0) return;
+    var t = S.cards[k - 1]; S.cards[k - 1] = S.cards[k]; S.cards[k] = t;
+    pintar();
+    var mudou = [];
+    S.cards.forEach(function(x, i){ if(x.ordem !== i){ x.ordem = i; mudou.push(x); } });
+    for(var i = 0; i < mudou.length; i++){ if(!(await fcGravar(mudou[i], { ordem: mudou[i].ordem }))) break; }
+  }
+  async function fcApagar(id){
+    if(S.fcApagar !== id){
+      S.fcApagar = id; pintar();
+      setTimeout(function(){ if(S.fcApagar === id){ S.fcApagar = null; pintar(); } }, 4000);
+      return;
+    }
+    S.fcApagar = null;
+    var r = await cont().from('news_flashcards').delete().eq('id', id).select('id');
+    if(r.error || !(r.data || []).length){ toast('O card não foi apagado: ' + ((r.error && r.error.message) || 'sem permissão.'), 'error'); pintar(); return; }
+    S.cards = S.cards.filter(function(x){ return x.id !== id; });
+    if(S.fcSel === id) S.fcSel = S.cards.length ? S.cards[0].id : null;
+    toast('Card apagado.'); pintar();
   }
 
   function pintar(){
@@ -629,6 +707,12 @@
   async function gravarPendentes(){
     var ok = true;
     if(COL.timer){ clearTimeout(COL.timer); COL.timer = null; ok = (await gravarColuna()) && ok; }
+    var fids = Object.keys(S.fcTimers);
+    for(var k = 0; k < fids.length; k++){
+      clearTimeout(S.fcTimers[fids[k]]); delete S.fcTimers[fids[k]];
+      var xc = (S.cards || []).filter(function(x){ return String(x.id) === fids[k]; })[0];
+      if(xc) ok = (await fcGravar(xc, { frente: xc.frente, verso: xc.verso, noticia_id: xc.noticia_id })) && ok;
+    }
     var tids = Object.keys(S.trTimers);
     for(var j = 0; j < tids.length; j++){
       clearTimeout(S.trTimers[tids[j]]); delete S.trTimers[tids[j]];
@@ -687,6 +771,10 @@
       if((b = ev.target.closest('[data-tr-subir]'))){ trSubir(Number(b.getAttribute('data-tr-subir'))); return; }
       if((b = ev.target.closest('[data-tr-apagar]'))){ trApagar(Number(b.getAttribute('data-tr-apagar'))); return; }
       if(ev.target.closest('[data-tr-novo]')){ trNovo(); return; }
+      if((b = ev.target.closest('[data-fc-sel]'))){ S.fcSel = Number(b.getAttribute('data-fc-sel')); pintar(); return; }
+      if((b = ev.target.closest('[data-fc-subir]'))){ fcSubir(Number(b.getAttribute('data-fc-subir'))); return; }
+      if((b = ev.target.closest('[data-fc-apagar]'))){ fcApagar(Number(b.getAttribute('data-fc-apagar'))); return; }
+      if(ev.target.closest('[data-fc-novo]')){ fcNovo(); return; }
       if((b = ev.target.closest('[data-tr-gab]'))){ var xg = trSel(); if(xg){ xg.gabarito = b.getAttribute('data-tr-gab') === 'c'; pintar(); trGravar(xg, { gabarito: xg.gabarito }); } return; }
       if((b = ev.target.closest('[data-nx-lang]'))){ S.lang = b.getAttribute('data-nx-lang'); pintar(); return; }
       if((b = ev.target.closest('[data-nx-subir-n]'))){ subir(Number(b.getAttribute('data-nx-subir-n'))); return; }
@@ -705,6 +793,14 @@
     });
     el.addEventListener('input', function(ev){
       var t = ev.target, n = noticiaSel();
+      var kf = t.getAttribute('data-fc-campo');
+      if(kf === 'frente' || kf === 'verso'){
+        var xf = fcSel(); if(!xf) return;
+        xf[kf] = t.value;
+        if(kf === 'frente'){ var lf = el.querySelector('.nx-item.is-on .nx-item-t'); if(lf) lf.textContent = (S.cards.indexOf(xf) + 1) + '. ' + (t.value.trim() || '(card sem pergunta)'); }
+        fcAgendar(xf);
+        return;
+      }
       var kt = t.getAttribute('data-tr-campo');
       if(kt && kt !== 'noticia_id'){
         var xt = trSel(); if(!xt) return;
@@ -747,6 +843,7 @@
     });
     el.addEventListener('change', function(ev){
       var t = ev.target, n = noticiaSel();
+      if(t.getAttribute('data-fc-campo') === 'noticia_id'){ var xc = fcSel(); if(xc){ xc.noticia_id = t.value ? Number(t.value) : null; fcGravar(xc, { noticia_id: xc.noticia_id }); } return; }
       if(t.getAttribute('data-tr-campo') === 'noticia_id'){ var xn = trSel(); if(xn){ xn.noticia_id = t.value ? Number(t.value) : null; pintar(); trGravar(xn, { noticia_id: xn.noticia_id }); } return; }
       if(!n) return;
       if(t.hasAttribute('data-nx-dia')){ n.data = t.value || null; agendar(n); return; }
