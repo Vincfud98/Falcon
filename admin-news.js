@@ -5,6 +5,8 @@
    que só a equipe vê), as fontes, a coluna do convidado e o Publicar.
    Grava direto em conteudo.news_noticias e conteudo.news_edicoes (regra: área news). Só o superadmin publica
    (conteudo.news_publicar, que também manda o aviso no sino). As fotos sobem para general-images/news/.
+   Página "Fontes e receita da IA" (SQL 195): as fontes em que a geração automática busca (conteudo.news_fontes) e a
+   versão da receita que ela segue (Biblioteca de prompts, slug news-edicao, que só a área Inteligência Artificial lê).
    Script comum (sem módulo), carregado no fim do admin.html. Expõe window.NewsAdmin.abrir(el). */
 (function(){
   'use strict';
@@ -90,6 +92,14 @@
     '.nx-vb-acoes{margin-left:auto;display:flex;gap:.35rem;flex-wrap:wrap}',
     '.nx-vb-def{margin:.4rem 0 0 !important;font-size:.78rem;line-height:1.6;color:var(--text-dim)}',
     '.nx-vb-vazio{padding:.6rem .7rem;border:1px dashed var(--accent-border-soft);border-radius:var(--radius);font-size:.8rem;color:var(--text-mute)}',
+    // fontes e receita da IA (SQL 195)
+    '.nx-paginas{margin-bottom:1.1rem}',
+    '.nx-item.desl{opacity:.5}',
+    '.nx-item-end{flex:0 1 40%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:.64rem;color:var(--text-mute)}',
+    '.nx-papeis{display:flex;flex-wrap:wrap;gap:.1rem .9rem}',
+    '.nx-papeis .nx-ajuda{display:inline;margin:0}',
+    '.nx-lado-cx + .nx-lado-cx{margin-top:1rem}',
+    '.nx-lado-cx .nx-info:first-of-type{margin-top:0}',
     '#nxModal .modal{max-width:620px;width:100%}',
     '#nxModal .modal-body{padding:1.3rem 1.6rem}',
     '#nxModal .nx-modal-txt{font-size:.88rem;line-height:1.65;color:var(--text-dim);margin:0 0 .6rem}',
@@ -108,7 +118,8 @@
             caiu: {}, gab: {}, mats: [], carregando: false, erro: '', timers: {}, gravado: '', gravadoErro: false, subindo: false,
             vista: 'noticias', treine: null, trSel: null, trTimers: {}, trApagar: null,
             acesso: null, vbs: null, cards: null, fcSel: null, fcTimers: {}, fcApagar: null,
-            audio: null, audioNum: null, audioMsg: '', gerando: false };
+            audio: null, audioNum: null, audioMsg: '', gerando: false,
+            pagina: 'edicoes', fontes: undefined, ftErro: '', ftSel: null, ftTimers: {}, ftApagar: null, ftNova: null, ftCriando: false, receita: null };
 
   function sb(){ return window._sb; }
   function cont(){ return sb().schema('conteudo'); }
@@ -581,12 +592,196 @@
     pintar();
   }
 
+  // ── Fontes e receita da IA (SQL 195) ──
+  // As fontes ficam em conteudo.news_fontes, e a equipe da News edita. A geração automática (pacote 8) só busca nas
+  // ligadas, na ordem da lista. A receita fica na Biblioteca de prompts (ia.prompts, slug news-edicao): só a área
+  // Inteligência Artificial lê (tem os padrões internos do Treine); aqui aparecem a versão e o atalho para abrir.
+  var PAPEIS = [['oficial', 'Fonte oficial', 'o fato vem dela'], ['conferir', 'Segunda fonte', 'confere a oficial'], ['fotos', 'Fotos', 'só com licença livre']];
+  function horaAgora(){ return new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); }
+  async function carregarFontes(){
+    var rs = await Promise.all([cont().from('news_fontes').select('*').order('ordem').order('id'), carregarReceita()]);
+    var r = rs[0];
+    if(r.error){ S.fontes = null; S.ftErro = r.error.message; }   // null = falta o SQL 195
+    else { S.fontes = r.data || []; S.ftErro = ''; }
+    if(S.fontes && S.ftSel !== 'nova' && !S.fontes.some(function(x){ return x.id === S.ftSel; })) S.ftSel = S.fontes.length ? S.fontes[0].id : null;
+    pintar();
+  }
+  async function carregarReceita(){
+    S.receita = null;
+    try{
+      var p = await sb().schema('ia').from('prompts').select('id,updated_at').eq('slug', 'news-edicao').maybeSingle();
+      if(p.error || !p.data) return;   // sem a área Inteligência Artificial, a Biblioteca não abre
+      var v = await sb().schema('ia').from('prompt_versions').select('version_number,created_at,created_by,change_notes')
+        .eq('prompt_id', p.data.id).order('version_number', { ascending: false }).limit(1);
+      var u = ((v && v.data) || [])[0] || null, quem = '';
+      if(u && u.created_by){
+        var a = await sb().schema('crm').from('app_users').select('full_name,nickname').eq('id', u.created_by).maybeSingle();
+        quem = (a && a.data && (a.data.full_name || a.data.nickname)) || '';
+      }
+      S.receita = { id: p.data.id, versao: u ? u.version_number : 1, quando: u ? u.created_at : p.data.updated_at, quem: quem,
+                    nota: u && u.change_notes && u.change_notes !== 'initial version' ? u.change_notes : '' };
+    }catch(_){ S.receita = null; }
+  }
+  function ftSel(){
+    if(S.ftSel === 'nova') return S.ftNova;
+    return (S.fontes || []).filter(function(x){ return x.id === S.ftSel; })[0] || null;
+  }
+  function paginasHtml(){
+    return '<div class="seg nx-paginas" role="group" aria-label="Parte do painel da News">'
+      + '<button type="button" class="seg-btn' + (S.pagina === 'edicoes' ? ' is-active' : '') + '" data-nx-pagina="edicoes">Edições</button>'
+      + '<button type="button" class="seg-btn' + (S.pagina === 'fontes' ? ' is-active' : '') + '" data-nx-pagina="fontes">Fontes e receita da IA</button></div>';
+  }
+  function receitaHtml(){
+    var r = S.receita;
+    var h = '<div class="nx-cx nx-lado-cx nx-receita"><h3>Receita da IA</h3>';
+    if(r){
+      h += '<p class="nx-info"><b>Falcon News: receita da edição</b>, versão ' + r.versao + (r.quando ? ', de ' + esc(diaHora(r.quando)) : '') + (r.quem ? ', por ' + esc(r.quem) : '') + '.'
+        + (r.nota ? ' O que mudou: ' + esc(r.nota) + '.' : '') + '</p>'
+        + '<p class="nx-info">É o texto que a geração automática segue: como escolher as notícias, os tamanhos, o "Para a prova", o Treine, os idiomas e a conferência. Cada vez que alguém salva, a versão anterior fica guardada.</p>'
+        + (typeof window._admAbrirPrompt === 'function' ? '<button type="button" class="btn btn-ghost btn-sm" data-nx-receita style="margin-top:.8rem">Abrir a receita</button>' : '');
+    } else {
+      h += '<p class="nx-info">A receita que a IA segue fica na Biblioteca de prompts, na área Inteligência Artificial do painel, com o nome <b>Falcon News: receita da edição</b>. Quem tem essa área muda o texto lá, e cada mudança guarda a versão anterior. Ela fica só com essa área porque tem os padrões internos do Treine.</p>';
+    }
+    return h + '</div>';
+  }
+  function fontesPaginaHtml(){
+    var lado = '<aside>' + receitaHtml()
+      + '<div class="nx-cx nx-lado-cx"><h3>Como a IA usa as fontes</h3><p class="nx-info">A geração automática (pacote 8) só busca nas fontes <b>ligadas</b>, na ordem da lista. O fato vem de uma <b>fonte oficial</b> e é conferido numa <b>segunda fonte</b>; a foto vem de uma fonte de <b>fotos</b>, só com licença livre. A observação de cada fonte vai junto para a IA.</p></div></aside>';
+    var h = '<section class="nx-cx"><div class="nx-topo"><h3>Fontes de busca</h3><span class="nx-gravado' + (S.gravadoErro ? ' erro' : '') + '" id="nxGravado">' + esc(S.gravado) + '</span></div>';
+    if(S.fontes === undefined) h += '<div class="loading">Carregando</div>';
+    else if(S.fontes === null) h += '<div class="nx-vazio">As fontes ainda não abriram: falta rodar o SQL 195 no Supabase.' + (S.ftErro ? '<div class="nx-erro">' + esc(S.ftErro) + '</div>' : '') + '</div>';
+    else h += fontesHtml();
+    return '<div class="nx-grade">' + lado + h + '</section></div>';
+  }
+  function fontesHtml(){
+    var x = ftSel();
+    var h = '<div class="nx-lista">' + S.fontes.map(function(f, i){
+      return '<div class="nx-item' + (f.id === S.ftSel ? ' is-on' : '') + (f.ligada ? '' : ' desl') + '"><button type="button" class="nx-item-t" data-ft-sel="' + f.id + '">' + (i + 1) + '. ' + esc(f.nome) + '</button>'
+        + '<span class="nx-item-end" title="' + esc(f.endereco) + '">' + esc(f.endereco) + '</span>'
+        + (i > 0 ? '<button type="button" class="nx-item-acao" data-ft-subir="' + f.id + '">Subir</button>' : '')
+        + '<button type="button" class="nx-item-acao" data-ft-ligar="' + f.id + '">' + (f.ligada ? 'Desligar' : 'Ligar') + '</button>'
+        + '<button type="button" class="nx-item-acao" data-ft-apagar="' + f.id + '">' + (S.ftApagar === f.id ? 'Clique de novo' : 'Apagar') + '</button></div>';
+    }).join('')
+      + (S.ftNova ? '<div class="nx-item' + (S.ftSel === 'nova' ? ' is-on' : '') + '"><button type="button" class="nx-item-t" data-ft-sel="nova">' + (S.fontes.length + 1) + '. '
+          + esc(String(S.ftNova.nome || '').trim() || '(fonte nova, ainda sem gravar)') + '</button></div>' : '')
+      + '</div>';
+    if(x){
+      h += '<div class="field"><label>Nome</label><input type="text" data-ft-campo="nome" value="' + esc(x.nome || '') + '" placeholder="Itamaraty · notas à imprensa"></div>'
+        + '<div class="field"><label>Endereço</label><input type="text" data-ft-campo="endereco" value="' + esc(x.endereco || '') + '" placeholder="gov.br/mre/pt-br/canais_atendimento/imprensa/notas-a-imprensa" spellcheck="false" autocomplete="off">'
+        + '<span class="nx-ajuda">Sem https://. O site e, se quiser, a parte dele (por exemplo, gov.br/mre). A IA só busca dentro desse endereço.</span></div>'
+        + '<div class="field"><label>Para que serve</label><div class="nx-papeis">' + PAPEIS.map(function(p){
+            return '<label class="check"><input type="checkbox" data-ft-papel="' + p[0] + '"' + ((x.papeis || []).indexOf(p[0]) >= 0 ? ' checked' : '') + '>' + CHECK_SVG
+              + '<span>' + p[1] + ' <span class="nx-ajuda">(' + p[2] + ')</span></span></label>';
+          }).join('') + '</div></div>'
+        + '<div class="field"><label>Matérias (nenhuma marcada = todas)</label><div class="nx-mats">' + S.mats.map(function(m){
+            return '<label class="check"><input type="checkbox" data-ft-mat="' + m.id + '"' + ((x.subject_ids || []).indexOf(m.id) >= 0 ? ' checked' : '') + '>' + CHECK_SVG + '<span>' + esc(m.nome) + '</span></label>';
+          }).join('') + '</div></div>'
+        + '<div class="field"><label>Observação para a IA</label><textarea data-ft-campo="observacao" style="min-height:70px" placeholder="Por exemplo: as notas têm número e data; cite os dois.">' + esc(x.observacao || '') + '</textarea></div>'
+        + (x === S.ftNova ? '<p class="nx-nota">A fonte nova grava sozinha quando o nome e o endereço estiverem preenchidos.</p>' : '');
+    } else {
+      h += '<div class="nx-vazio">Nenhuma fonte na lista. A IA não tem onde buscar até a equipe cadastrar uma.</div>';
+    }
+    return h + '<div class="nx-barra" style="border-top:0;margin-top:.2rem;padding-top:0"><button type="button" class="btn btn-ghost btn-sm" data-ft-nova' + (S.ftNova ? ' disabled' : '') + '>Nova fonte</button>'
+      + '<span class="nx-ajuda">Grava sozinho. Desligar tira a fonte da busca sem apagar.</span></div>';
+  }
+  // o endereço vai sem https:// e sem a barra do fim
+  function ftLimpo(x){
+    return { nome: String(x.nome || '').trim(), endereco: String(x.endereco || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, ''),
+             papeis: (x.papeis || []).slice(), subject_ids: (x.subject_ids || []).slice(), observacao: String(x.observacao || '').trim() };
+  }
+  function ftErroMsg(e){ return e && e.code === '23505' ? 'esse endereço já está na lista' : ((e && e.message) || 'sem permissão para editar a News'); }
+  function ftAgendar(x){
+    var k = x === S.ftNova ? 'nova' : x.id;
+    clearTimeout(S.ftTimers[k]);
+    marcarGravado('Gravando…');
+    S.ftTimers[k] = setTimeout(function(){ delete S.ftTimers[k]; if(x === S.ftNova) ftCriar(); else ftGravar(x, ftLimpo(x)); }, 700);
+  }
+  async function ftGravar(x, campos){
+    if(('nome' in campos && !campos.nome) || ('endereco' in campos && !campos.endereco)){
+      marcarGravado('Não gravou: o nome e o endereço não podem ficar vazios', true);
+      return false;
+    }
+    var r = await cont().from('news_fontes').update(campos).eq('id', x.id).select('id');
+    if(r.error || !(r.data || []).length){
+      var m = ftErroMsg(r.error);
+      marcarGravado('Não gravou: ' + m, true);
+      toast('A fonte não foi gravada: ' + m + '.', 'error');
+      return false;
+    }
+    marcarGravado('Gravado às ' + horaAgora());
+    return true;
+  }
+  // repinta sem tirar o cursor do campo em que a pessoa está escrevendo
+  function pintarMantendoCursor(){
+    var a = document.activeElement, campo = a && a.getAttribute ? a.getAttribute('data-ft-campo') : null;
+    var ini = a && 'selectionStart' in a ? a.selectionStart : null, fim = a && 'selectionEnd' in a ? a.selectionEnd : null;
+    pintar();
+    if(!campo) return;
+    var b = S.el.querySelector('[data-ft-campo="' + campo + '"]');
+    if(b){ b.focus(); try{ if(ini != null) b.setSelectionRange(ini, fim); }catch(_){ } }
+  }
+  async function ftCriar(){
+    var x = S.ftNova;
+    if(!x || S.ftCriando) return;
+    var c = ftLimpo(x);
+    if(!c.nome || !c.endereco){ marcarGravado('A fonte nova grava quando tiver o nome e o endereço'); return; }
+    S.ftCriando = true;
+    c.ordem = S.fontes.reduce(function(m, f){ return Math.max(m, f.ordem); }, -1) + 1;
+    var r = await cont().from('news_fontes').insert(c).select('*');
+    S.ftCriando = false;
+    if(r.error || !(r.data || []).length){
+      var m = ftErroMsg(r.error);
+      marcarGravado('Não gravou: ' + m, true);
+      toast('A fonte não foi criada: ' + m + '.', 'error');
+      return;
+    }
+    var nova = r.data[0], depois = ftLimpo(x);   // o que foi digitado enquanto gravava
+    S.fontes.push(nova); S.ftNova = null; S.ftSel = nova.id;
+    marcarGravado('Gravado às ' + horaAgora());
+    if(JSON.stringify(depois) !== JSON.stringify(ftLimpo(nova))){ Object.assign(nova, depois); ftGravar(nova, depois); }
+    pintarMantendoCursor();
+  }
+  function ftNovaFonte(){
+    if(S.ftNova) return;
+    S.ftNova = { nome: '', endereco: '', papeis: ['oficial'], subject_ids: [], observacao: '', ligada: true };
+    S.ftSel = 'nova';
+    pintar();
+    var t = S.el.querySelector('[data-ft-campo="nome"]'); if(t) t.focus();
+  }
+  async function ftLigar(id){
+    var f = (S.fontes || []).filter(function(x){ return x.id === id; })[0]; if(!f) return;
+    f.ligada = !f.ligada; pintar();
+    if(!(await ftGravar(f, { ligada: f.ligada }))){ f.ligada = !f.ligada; pintar(); }
+  }
+  async function ftSubir(id){
+    var k = S.fontes.findIndex(function(x){ return x.id === id; });
+    if(k <= 0) return;
+    var t = S.fontes[k - 1]; S.fontes[k - 1] = S.fontes[k]; S.fontes[k] = t;
+    pintar();
+    var mudou = [];
+    S.fontes.forEach(function(x, i){ if(x.ordem !== i){ x.ordem = i; mudou.push(x); } });
+    for(var i = 0; i < mudou.length; i++){ if(!(await ftGravar(mudou[i], { ordem: mudou[i].ordem }))) break; }
+  }
+  async function ftApagar(id){
+    if(S.ftApagar !== id){
+      S.ftApagar = id; pintar();
+      setTimeout(function(){ if(S.ftApagar === id){ S.ftApagar = null; pintar(); } }, 4000);
+      return;
+    }
+    S.ftApagar = null;
+    var r = await cont().from('news_fontes').delete().eq('id', id).select('id');
+    if(r.error || !(r.data || []).length){ toast('A fonte não foi apagada: ' + ((r.error && r.error.message) || 'sem permissão.'), 'error'); pintar(); return; }
+    S.fontes = S.fontes.filter(function(x){ return x.id !== id; });
+    if(S.ftSel === id) S.ftSel = S.fontes.length ? S.fontes[0].id : null;
+    toast('Fonte apagada.'); pintar();
+  }
+
   function pintar(){
     if(!S.el) return;
     if(S.carregando && !S.ed){ S.el.innerHTML = '<div class="nx"><div class="loading">Carregando</div></div>'; return; }
     if(S.erro){ S.el.innerHTML = '<div class="nx"><div class="nx-vazio">Não deu para abrir a News.<div class="nx-erro">' + esc(S.erro) + '</div></div></div>'; return; }
     var rolagem = window.scrollY;
-    S.el.innerHTML = '<div class="nx"><div class="nx-grade">' + ladoHtml() + editorHtml() + '</div></div>';
+    S.el.innerHTML = '<div class="nx">' + paginasHtml() + (S.pagina === 'fontes' ? fontesPaginaHtml() : '<div class="nx-grade">' + ladoHtml() + editorHtml() + '</div>') + '</div>';
     window.scrollTo(0, rolagem);
   }
   function marcarGravado(t, erro){
@@ -876,6 +1071,13 @@
       var b;
       if((b = ev.target.closest('[data-nx-ed]'))){ var num = Number(b.getAttribute('data-nx-ed')); if(num !== S.numero){ S.sel = null; COL.aberta = false; COL.lang = 'pt'; carregar(num); } return; }
       if((b = ev.target.closest('[data-nx-sel]'))){ S.sel = Number(b.getAttribute('data-nx-sel')); pintar(); return; }
+      if((b = ev.target.closest('[data-nx-pagina]'))){ S.pagina = b.getAttribute('data-nx-pagina'); pintar(); if(S.pagina === 'fontes' && S.fontes === undefined) carregarFontes(); return; }
+      if((b = ev.target.closest('[data-ft-sel]'))){ var fs0 = b.getAttribute('data-ft-sel'); S.ftSel = fs0 === 'nova' ? 'nova' : Number(fs0); pintar(); return; }
+      if((b = ev.target.closest('[data-ft-subir]'))){ ftSubir(Number(b.getAttribute('data-ft-subir'))); return; }
+      if((b = ev.target.closest('[data-ft-ligar]'))){ ftLigar(Number(b.getAttribute('data-ft-ligar'))); return; }
+      if((b = ev.target.closest('[data-ft-apagar]'))){ ftApagar(Number(b.getAttribute('data-ft-apagar'))); return; }
+      if(ev.target.closest('[data-ft-nova]')){ ftNovaFonte(); return; }
+      if(ev.target.closest('[data-nx-receita]')){ if(typeof window._admAbrirPrompt === 'function') window._admAbrirPrompt('news-edicao'); return; }
       if((b = ev.target.closest('[data-nx-vista]'))){ S.vista = b.getAttribute('data-nx-vista'); pintar(); return; }
       if((b = ev.target.closest('[data-tr-sel]'))){ S.trSel = Number(b.getAttribute('data-tr-sel')); pintar(); return; }
       if((b = ev.target.closest('[data-tr-subir]'))){ trSubir(Number(b.getAttribute('data-tr-subir'))); return; }
@@ -906,6 +1108,13 @@
     });
     el.addEventListener('input', function(ev){
       var t = ev.target, n = noticiaSel();
+      var kft = t.getAttribute('data-ft-campo');
+      if(kft){
+        var xft = ftSel(); if(!xft) return;
+        xft[kft] = t.value;
+        if(kft === 'nome'){ var lft = el.querySelector('.nx-item.is-on .nx-item-t'); if(lft){ var pos = xft === S.ftNova ? S.fontes.length : S.fontes.indexOf(xft); lft.textContent = (pos + 1) + '. ' + (t.value.trim() || (xft === S.ftNova ? '(fonte nova, ainda sem gravar)' : '(fonte sem nome)')); } }
+        ftAgendar(xft); return;
+      }
       var kf = t.getAttribute('data-fc-campo');
       if(kf === 'frente' || kf === 'verso'){
         var xf = fcSel(); if(!xf) return;
@@ -963,6 +1172,22 @@
     });
     el.addEventListener('change', function(ev){
       var t = ev.target, n = noticiaSel();
+      if(t.hasAttribute('data-ft-papel') || t.hasAttribute('data-ft-mat')){
+        var xp = ftSel(); if(!xp) return;
+        if(t.hasAttribute('data-ft-papel')){
+          var pp = t.getAttribute('data-ft-papel'), lp = (xp.papeis || []).filter(function(v){ return v !== pp; });
+          if(t.checked) lp.push(pp);
+          if(!lp.length){ t.checked = true; marcarGravado('Cada fonte precisa servir para alguma coisa: marque pelo menos um uso', true); return; }
+          xp.papeis = PAPEIS.map(function(p){ return p[0]; }).filter(function(v){ return lp.indexOf(v) >= 0; });
+          if(xp === S.ftNova) ftAgendar(xp); else ftGravar(xp, { papeis: xp.papeis });
+        } else {
+          var mid = Number(t.getAttribute('data-ft-mat')), lm = (xp.subject_ids || []).filter(function(v){ return v !== mid; });
+          if(t.checked) lm.push(mid);
+          xp.subject_ids = lm;
+          if(xp === S.ftNova) ftAgendar(xp); else ftGravar(xp, { subject_ids: lm });
+        }
+        return;
+      }
       if(t.getAttribute('data-fc-campo') === 'noticia_id'){ var xc = fcSel(); if(xc){ xc.noticia_id = t.value ? Number(t.value) : null; fcGravar(xc, { noticia_id: xc.noticia_id }); } return; }
       if(t.getAttribute('data-tr-campo') === 'noticia_id'){ var xn = trSel(); if(xn){ xn.noticia_id = t.value ? Number(t.value) : null; pintar(); trGravar(xn, { noticia_id: xn.noticia_id }); } return; }
       if(!n) return;
