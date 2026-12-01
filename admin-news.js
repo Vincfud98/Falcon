@@ -137,7 +137,7 @@
 
   // ── leitura ──
   async function carregarEdicoes(){
-    var r = await cont().from('news_edicoes').select('id,numero,periodo_ini,periodo_fim,data_edicao,status,publicada_em,coluna,criado_em').order('numero', { ascending: false });
+    var r = await cont().from('news_edicoes').select('*').order('numero', { ascending: false });   // * = com o tutor_exemplo, quando o SQL 194 já rodou
     if(r.error) throw r.error;
     S.edicoes = r.data || [];
   }
@@ -344,7 +344,7 @@
     } else {
       h += '<div class="nx-vazio">Esta edição ainda não tem notícias. Use "Escrever notícia própria".</div>';
     }
-    h += colunaHtml();
+    h += colunaHtml() + exemploHtml();
     return h + barraHtml(e) + '</section>';
   }
   function barraHtml(e){
@@ -776,10 +776,47 @@
     marcarGravado('Gravado às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }));
     return true;
   }
+  // ── exemplo do "Pergunte ao tutor" (SQL 194) ──
+  // Uma pergunta de aluno e a resposta do tutor, no fim da edição, nos 4 idiomas. Grava sozinho, como a coluna.
+  // Sem exemplo, o fim da edição mostra só o convite e o botão do tutor. Antes do SQL 194 o bloco não aparece.
+  var EXT = { lang: 'pt', timer: null };
+  function exemploHtml(){
+    if(!S.ed || !('tutor_exemplo' in S.ed)) return '';
+    var L = (S.ed.tutor_exemplo || {})[EXT.lang] || {};
+    return '<div class="nx-col"><div class="nx-col-topo"><h3>Pergunte ao tutor · o exemplo no fim da edição</h3></div>'
+      + '<p class="nx-ajuda" style="margin:0 0 .9rem">Uma pergunta de aluno e a resposta do tutor ligando uma notícia desta edição a uma unidade do curso. Confira cada fato na notícia e na unidade. Sem exemplo, o fim da edição mostra só o convite e o botão do tutor.</p>'
+      + '<div class="seg" role="group" aria-label="Idioma do exemplo">' + LANGS.map(function(l){ return '<button type="button" class="seg-btn' + (EXT.lang === l ? ' is-active' : '') + '" data-ext-lang="' + l + '">' + NOME_L[l] + '</button>'; }).join('') + '</div>'
+      + '<div class="field"><label>Pergunta do aluno</label><textarea data-ext="pergunta" rows="2">' + esc(L.pergunta || '') + '</textarea></div>'
+      + '<div class="field"><label>Resposta do tutor</label><textarea data-ext="resposta">' + esc(L.resposta || '') + '</textarea>'
+      + '<span class="nx-ajuda">O exemplo só aparece com a pergunta e a resposta. Idioma sem texto mostra o português.</span></div></div>';
+  }
+  // o que vai para o banco: sem idiomas vazios
+  function exemploLimpo(x){
+    var out = {};
+    LANGS.forEach(function(l){ var L = x && x[l]; if(L && (String(L.pergunta || '').trim() || String(L.resposta || '').trim())) out[l] = { pergunta: String(L.pergunta || '').trim(), resposta: String(L.resposta || '').trim() }; });
+    return out;
+  }
+  function agendarExemplo(){
+    clearTimeout(EXT.timer);
+    marcarGravado('Gravando…');
+    EXT.timer = setTimeout(function(){ EXT.timer = null; gravarExemplo(); }, 700);
+  }
+  async function gravarExemplo(){
+    var r = await cont().from('news_edicoes').update({ tutor_exemplo: exemploLimpo(S.ed.tutor_exemplo) }).eq('id', S.ed.id).select('id');
+    if(r.error || !(r.data || []).length){
+      marcarGravado('Não gravou: ' + ((r.error && r.error.message) || 'sem permissão'), true);
+      toast('O exemplo do tutor não foi gravado: ' + ((r.error && r.error.message) || 'sem permissão para editar a News.'), 'error');
+      return false;
+    }
+    marcarGravado('Gravado às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }));
+    return true;
+  }
+
   // antes de publicar: grava o que ainda está esperando o instante depois da última tecla
   async function gravarPendentes(){
     var ok = true;
     if(COL.timer){ clearTimeout(COL.timer); COL.timer = null; ok = (await gravarColuna()) && ok; }
+    if(EXT.timer){ clearTimeout(EXT.timer); EXT.timer = null; ok = (await gravarExemplo()) && ok; }
     var fids = Object.keys(S.fcTimers);
     for(var k = 0; k < fids.length; k++){
       clearTimeout(S.fcTimers[fids[k]]); delete S.fcTimers[fids[k]];
@@ -858,6 +895,7 @@
       if(ev.target.closest('[data-nx-nova-edicao]')){ novaEdicao(); return; }
       if(ev.target.closest('[data-nx-coluna]')){ COL.aberta = true; COL.lang = 'pt'; S.vista = 'noticias'; pintar(); var au = el.querySelector('[data-col="autor"]'); if(au){ au.focus(); au.scrollIntoView({ block: 'center' }); } return; }
       if((b = ev.target.closest('[data-col-lang]'))){ COL.lang = b.getAttribute('data-col-lang'); pintar(); return; }
+      if((b = ev.target.closest('[data-ext-lang]'))){ EXT.lang = b.getAttribute('data-ext-lang'); pintar(); return; }
       if((b = ev.target.closest('[data-col-tirar]'))){ tirarColuna(b); return; }
       if(ev.target.closest('[data-nx-publicar]')){ abrirPublicar(); return; }
       if((b = ev.target.closest('[data-nx-vb-aprovar]'))){ vbAprovar(b.getAttribute('data-nx-vb-aprovar')); return; }
@@ -883,6 +921,13 @@
         if(kt === 'assertiva'){ var li = el.querySelector('.nx-item.is-on .nx-item-t'); if(li) li.textContent = (S.treine.indexOf(xt) + 1) + '. ' + (t.value.trim() || '(item sem texto)'); }
         if(kt === 'onde'){ var cf = el.querySelector('[data-tr-confere]'), okc = trechoConfere(xt); if(cf){ cf.classList.toggle('nx-erro', okc === false); cf.textContent = okc === false ? 'Este trecho não está no texto em português da notícia escolhida. Copie o trecho do texto, sem mudar nada.' : (okc ? 'O trecho está no texto da notícia.' : 'Cole o trecho do texto da notícia que responde o item.'); } }
         trAgendar(xt); return;
+      }
+      var ke = t.getAttribute('data-ext');
+      if(ke && S.ed){
+        var xe = S.ed.tutor_exemplo = Object.assign({}, S.ed.tutor_exemplo || {});
+        var Le = xe[EXT.lang] = Object.assign({}, xe[EXT.lang] || {});
+        Le[ke] = t.value;
+        agendarExemplo(); return;
       }
       var kc = t.getAttribute('data-col');
       if(kc && S.ed){
