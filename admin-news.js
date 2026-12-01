@@ -64,6 +64,12 @@
     '.nx-img-foto img{width:100%;height:100%;object-fit:cover;display:block}',
     '.nx-img-acoes{display:flex;flex-direction:column;gap:.45rem;min-width:0;flex:1 1 220px}',
     '.nx-img-acoes select{width:100%}',
+    '.nx-vistas{margin-bottom:1rem}',
+    '.nx-gab{flex:none;width:22px;height:22px;display:grid;place-items:center;border-radius:2px;font-family:var(--mono);font-size:.66rem;border:1px solid var(--accent-border-soft)}',
+    '.nx-gab.c{color:var(--green);border-color:var(--green)}',
+    '.nx-gab.e{color:#c77272;border-color:rgba(199,114,114,.5)}',
+    '.nx-alerta{flex:none;width:18px;height:18px;display:grid;place-items:center;border-radius:50%;background:#c77272;color:var(--bg);font-size:.7rem;font-weight:500}',
+    '.nx-ajuda.nx-erro{color:#c77272}',
     '.nx-col{margin-top:1.2rem;padding:1rem 1rem .2rem;border:1px solid var(--accent-border);border-radius:var(--radius-lg);background:var(--accent-xlo)}',
     '.nx-col-topo{display:flex;align-items:center;justify-content:space-between;gap:.8rem;flex-wrap:wrap;margin-bottom:.4rem}',
     '.nx-col-topo h3{margin:0}',
@@ -87,7 +93,8 @@
   var FOTO_LIMITE = 5 * 1024 * 1024, FOTO_LADO = 1800, BUCKET = 'general-images';
 
   var S = { el: null, super: false, edicoes: [], numero: null, ed: null, noticias: [], sel: null, lang: 'pt',
-            caiu: {}, gab: {}, mats: [], carregando: false, erro: '', timers: {}, gravado: '', gravadoErro: false, subindo: false };
+            caiu: {}, gab: {}, mats: [], carregando: false, erro: '', timers: {}, gravado: '', gravadoErro: false, subindo: false,
+            vista: 'noticias', treine: null, trSel: null, trTimers: {}, trApagar: null };
 
   function sb(){ return window._sb; }
   function cont(){ return sb().schema('conteudo'); }
@@ -123,14 +130,17 @@
   async function carregarEdicao(numero){
     S.ed = S.edicoes.filter(function(e){ return e.numero === numero; })[0] || null;
     S.numero = S.ed ? S.ed.numero : null;
-    S.noticias = []; S.caiu = {}; S.gab = {};
+    S.noticias = []; S.caiu = {}; S.gab = {}; S.treine = null;
     if(!S.ed) return;
     var rs = await Promise.all([
       cont().from('news_noticias').select('*').eq('edicao_id', S.ed.id).order('ordem').order('id'),
       sb().schema('aluno').rpc('news_edicao', { p_numero: numero }),
-      cont().from('news_noticias').select('subject_ids')
+      cont().from('news_noticias').select('subject_ids'),
+      cont().from('news_treine').select('*').eq('edicao_id', S.ed.id).order('ordem').order('id')
     ]);
     if(rs[0].error) throw rs[0].error;
+    S.treine = rs[3] && !rs[3].error ? (rs[3].data || []) : null;   // null = falta o SQL 189
+    if(S.treine && !S.treine.some(function(x){ return x.id === S.trSel; })) S.trSel = S.treine.length ? S.treine[0].id : null;
     S.noticias = rs[0].data || [];
     if(!S.noticias.some(function(n){ return n.id === S.sel; })) S.sel = S.noticias.length ? S.noticias[0].id : null;
     // o "Já caiu na prova" como o aluno vê (as notícias tiradas não vêm)
@@ -226,6 +236,9 @@
       + '<span class="nx-gravado' + (S.gravadoErro ? ' erro' : '') + '" id="nxGravado">' + esc(S.gravado) + '</span>'
       + '<a href="index.html#/news/' + e.numero + '" target="_blank" rel="noopener">Ver no app, como o aluno</a></div>';
     if(e.status === 'publicada') h += '<div class="nx-no-ar">Esta edição já está no ar: o que você muda aqui aparece na hora para os alunos.</div>';
+    h += '<div class="seg nx-vistas" role="group" aria-label="Parte da edição"><button type="button" class="seg-btn' + (S.vista === 'noticias' ? ' is-active' : '') + '" data-nx-vista="noticias">Notícias (' + S.noticias.length + ')</button>'
+      + '<button type="button" class="seg-btn' + (S.vista === 'treine' ? ' is-active' : '') + '" data-nx-vista="treine">Treine atualidades' + (S.treine ? ' (' + S.treine.length + ')' : '') + '</button></div>';
+    if(S.vista === 'treine') return h + treineHtml() + barraHtml(e) + '</section>';
     h += '<div class="nx-lista">' + S.noticias.map(function(x, i){
       return '<div class="nx-item' + (x.id === S.sel ? ' is-on' : '') + (x.fora ? ' fora' : '') + '"><button type="button" class="nx-item-t" data-nx-sel="' + x.id + '">'
         + (i === 0 ? 'Manchete · ' : (i + 1) + '. ') + esc(tituloPt(x)) + '</button>'
@@ -254,14 +267,97 @@
       h += '<div class="nx-vazio">Esta edição ainda não tem notícias. Use "Escrever notícia própria".</div>';
     }
     h += colunaHtml();
+    return h + barraHtml(e) + '</section>';
+  }
+  function barraHtml(e){
     var pub;
     if(e.status === 'publicada') pub = '<button type="button" class="btn" disabled>Publicada</button>';
     else if(S.super) pub = '<button type="button" class="btn" data-nx-publicar>Publicar edição</button>';
     else pub = '<button type="button" class="btn' + (e.status === 'revisao' ? ' btn-ghost' : '') + '" data-nx-pronta>' + (e.status === 'revisao' ? 'Voltar para revisão' : 'Marcar como pronta para publicar') + '</button>';
-    h += '<div class="nx-barra"><div class="nx-barra-l"><button type="button" class="btn btn-ghost btn-sm" data-nx-nova>Escrever notícia própria</button>'
+    return '<div class="nx-barra"><div class="nx-barra-l"><button type="button" class="btn btn-ghost btn-sm" data-nx-nova>Escrever notícia própria</button>'
       + (temColuna() ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-nx-coluna>Adicionar coluna do convidado</button>') + '</div>' + pub + '</div>'
-      + '<p class="nx-nota">O que você muda aqui é gravado na hora e aparece no app ("Ver no app"; a equipe vê o rascunho). A edição só vai para os alunos depois de "Publicar"' + (S.super ? '' : ', que é do superadmin') + '.</p></section>';
+      + '<p class="nx-nota">O que você muda aqui é gravado na hora e aparece no app ("Ver no app"; a equipe vê o rascunho). A edição só vai para os alunos depois de "Publicar"' + (S.super ? '' : ', que é do superadmin') + '.</p>';
+  }
+
+  // ── Treine atualidades (SQL 189): a equipe revisa os itens; o aluno só vê o gabarito depois de marcar ──
+  function trSel(){ return (S.treine || []).filter(function(x){ return x.id === S.trSel; })[0] || null; }
+  function trechoConfere(x){
+    var n = S.noticias.filter(function(y){ return y.id === x.noticia_id; })[0];
+    if(!n || !String(x.onde || '').trim()) return null;
+    return String(txt(n, 'pt').texto || '').indexOf(String(x.onde).trim()) >= 0;
+  }
+  function treineHtml(){
+    if(!S.treine) return '<div class="nx-vazio">O Treine desta edição aparece aqui depois do SQL 189.</div>';
+    var x = trSel();
+    var h = '<div class="nx-lista">' + S.treine.map(function(t, i){
+      var ok = trechoConfere(t);
+      return '<div class="nx-item' + (t.id === S.trSel ? ' is-on' : '') + '"><button type="button" class="nx-item-t" data-tr-sel="' + t.id + '">' + (i + 1) + '. ' + esc(String(t.assertiva || '').trim() || '(item sem texto)') + '</button>'
+        + '<span class="nx-gab ' + (t.gabarito ? 'c' : 'e') + '" title="Gabarito">' + (t.gabarito ? 'C' : 'E') + '</span>'
+        + (ok === false ? '<span class="nx-alerta" title="O trecho não está no texto da notícia">!</span>' : '')
+        + (i > 0 ? '<button type="button" class="nx-item-acao" data-tr-subir="' + t.id + '">Subir</button>' : '')
+        + '<button type="button" class="nx-item-acao" data-tr-apagar="' + t.id + '">' + (S.trApagar === t.id ? 'Clique de novo' : 'Apagar') + '</button></div>';
+    }).join('') + '</div>';
+    if(x){
+      var ok = trechoConfere(x);
+      h += '<div class="field"><label>Notícia que responde o item</label><select data-tr-campo="noticia_id"><option value="">Escolha a notícia</option>'
+        + S.noticias.map(function(n, i){ return '<option value="' + n.id + '"' + (n.id === x.noticia_id ? ' selected' : '') + '>' + (i === 0 ? 'Manchete · ' : (i + 1) + '. ') + esc(tituloPt(n)) + '</option>'; }).join('') + '</select></div>'
+        + '<div class="field"><label>Item (em português, como na prova)</label><textarea data-tr-campo="assertiva">' + esc(x.assertiva || '') + '</textarea></div>'
+        + '<div class="field"><label>Gabarito</label><div class="seg" role="group" aria-label="Gabarito"><button type="button" class="seg-btn' + (x.gabarito ? ' is-active' : '') + '" data-tr-gab="c">Certo</button><button type="button" class="seg-btn' + (!x.gabarito ? ' is-active' : '') + '" data-tr-gab="e">Errado</button></div></div>'
+        + '<div class="field"><label>Justificativa (o aluno lê depois de marcar)</label><textarea data-tr-campo="justificativa">' + esc(x.justificativa || '') + '</textarea></div>'
+        + '<div class="field"><label>Está na notícia (o trecho exato que responde o item)</label><textarea data-tr-campo="onde" style="min-height:70px">' + esc(x.onde || '') + '</textarea>'
+        + '<span class="nx-ajuda' + (ok === false ? ' nx-erro' : '') + '" data-tr-confere>' + (ok === false ? 'Este trecho não está no texto em português da notícia escolhida. Copie o trecho do texto, sem mudar nada.' : (ok ? 'O trecho está no texto da notícia.' : 'Cole o trecho do texto da notícia que responde o item.')) + '</span></div>';
+    } else {
+      h += '<div class="nx-vazio">Esta edição ainda não tem itens no Treine.</div>';
+    }
+    h += '<div class="nx-barra" style="border-top:0;margin-top:.2rem;padding-top:0"><button type="button" class="btn btn-ghost btn-sm" data-tr-novo>Novo item</button>'
+      + '<span class="nx-ajuda">Regra da prova: +1 por acerto, −0,25 por erro, 0 em branco. Cada item tem que se responder só com o texto da edição.' + (S.ed.status === 'publicada' ? ' A edição está no ar: as notas já dadas não mudam.' : '') + '</span></div>';
     return h;
+  }
+  function trAgendar(x){
+    clearTimeout(S.trTimers[x.id]);
+    marcarGravado('Gravando…');
+    S.trTimers[x.id] = setTimeout(function(){ delete S.trTimers[x.id]; trGravar(x, { assertiva: x.assertiva, gabarito: x.gabarito, justificativa: x.justificativa, onde: x.onde, noticia_id: x.noticia_id }); }, 700);
+  }
+  async function trGravar(x, campos){
+    var r = await cont().from('news_treine').update(campos).eq('id', x.id).select('id');
+    if(r.error || !(r.data || []).length){
+      marcarGravado('Não gravou: ' + ((r.error && r.error.message) || 'sem permissão'), true);
+      toast('O item não foi gravado: ' + ((r.error && r.error.message) || 'sem permissão para editar a News.'), 'error');
+      return false;
+    }
+    marcarGravado('Gravado às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }));
+    return true;
+  }
+  async function trNovo(){
+    var ordem = (S.treine || []).reduce(function(m, x){ return Math.max(m, x.ordem); }, -1) + 1;
+    var n0 = S.noticias[0];
+    var r = await cont().from('news_treine').insert({ edicao_id: S.ed.id, ordem: ordem, noticia_id: n0 ? n0.id : null, assertiva: '', gabarito: true, justificativa: '', onde: '' }).select('*');
+    if(r.error || !(r.data || []).length){ toast('O item não foi criado: ' + ((r.error && r.error.message) || 'sem permissão.'), 'error'); return; }
+    S.treine.push(r.data[0]); S.trSel = r.data[0].id;
+    pintar();
+    var t = S.el.querySelector('[data-tr-campo="assertiva"]'); if(t) t.focus();
+  }
+  async function trSubir(id){
+    var k = S.treine.findIndex(function(x){ return x.id === id; });
+    if(k <= 0) return;
+    var t = S.treine[k - 1]; S.treine[k - 1] = S.treine[k]; S.treine[k] = t;
+    pintar();
+    var mudou = [];
+    S.treine.forEach(function(x, i){ if(x.ordem !== i){ x.ordem = i; mudou.push(x); } });
+    for(var i = 0; i < mudou.length; i++){ if(!(await trGravar(mudou[i], { ordem: mudou[i].ordem }))) break; }
+  }
+  async function trApagar(id){
+    if(S.trApagar !== id){
+      S.trApagar = id; pintar();
+      setTimeout(function(){ if(S.trApagar === id){ S.trApagar = null; pintar(); } }, 4000);
+      return;
+    }
+    S.trApagar = null;
+    var r = await cont().from('news_treine').delete().eq('id', id).select('id');
+    if(r.error || !(r.data || []).length){ toast('O item não foi apagado: ' + ((r.error && r.error.message) || 'sem permissão.'), 'error'); pintar(); return; }
+    S.treine = S.treine.filter(function(x){ return x.id !== id; });
+    if(S.trSel === id) S.trSel = S.treine.length ? S.treine[0].id : null;
+    toast('Item apagado.'); pintar();
   }
 
   function pintar(){
@@ -380,7 +476,7 @@
     var ordem = S.noticias.reduce(function(m, x){ return Math.max(m, x.ordem); }, -1) + 1;
     var r = await cont().from('news_noticias').insert({ edicao_id: S.ed.id, ordem: ordem, data: hojeISO(), textos: { pt: { lugar: 'BRASÍLIA', titulo: '', texto: '' } } }).select('*');
     if(r.error || !(r.data || []).length){ toast('A notícia não foi criada: ' + ((r.error && r.error.message) || 'sem permissão.'), 'error'); return; }
-    S.noticias.push(r.data[0]); S.sel = r.data[0].id; S.lang = 'pt';
+    S.noticias.push(r.data[0]); S.sel = r.data[0].id; S.lang = 'pt'; S.vista = 'noticias';
     pintar();
     var t = S.el.querySelector('[data-nx-txt="titulo"]'); if(t) t.focus();
   }
@@ -463,6 +559,12 @@
   async function gravarPendentes(){
     var ok = true;
     if(COL.timer){ clearTimeout(COL.timer); COL.timer = null; ok = (await gravarColuna()) && ok; }
+    var tids = Object.keys(S.trTimers);
+    for(var j = 0; j < tids.length; j++){
+      clearTimeout(S.trTimers[tids[j]]); delete S.trTimers[tids[j]];
+      var xt = (S.treine || []).filter(function(x){ return String(x.id) === tids[j]; })[0];
+      if(xt) ok = (await trGravar(xt, { assertiva: xt.assertiva, gabarito: xt.gabarito, justificativa: xt.justificativa, onde: xt.onde, noticia_id: xt.noticia_id })) && ok;
+    }
     var ids = Object.keys(S.timers);
     for(var i = 0; i < ids.length; i++){
       clearTimeout(S.timers[ids[i]]); delete S.timers[ids[i]];
@@ -510,12 +612,18 @@
       var b;
       if((b = ev.target.closest('[data-nx-ed]'))){ var num = Number(b.getAttribute('data-nx-ed')); if(num !== S.numero){ S.sel = null; COL.aberta = false; COL.lang = 'pt'; carregar(num); } return; }
       if((b = ev.target.closest('[data-nx-sel]'))){ S.sel = Number(b.getAttribute('data-nx-sel')); pintar(); return; }
+      if((b = ev.target.closest('[data-nx-vista]'))){ S.vista = b.getAttribute('data-nx-vista'); pintar(); return; }
+      if((b = ev.target.closest('[data-tr-sel]'))){ S.trSel = Number(b.getAttribute('data-tr-sel')); pintar(); return; }
+      if((b = ev.target.closest('[data-tr-subir]'))){ trSubir(Number(b.getAttribute('data-tr-subir'))); return; }
+      if((b = ev.target.closest('[data-tr-apagar]'))){ trApagar(Number(b.getAttribute('data-tr-apagar'))); return; }
+      if(ev.target.closest('[data-tr-novo]')){ trNovo(); return; }
+      if((b = ev.target.closest('[data-tr-gab]'))){ var xg = trSel(); if(xg){ xg.gabarito = b.getAttribute('data-tr-gab') === 'c'; pintar(); trGravar(xg, { gabarito: xg.gabarito }); } return; }
       if((b = ev.target.closest('[data-nx-lang]'))){ S.lang = b.getAttribute('data-nx-lang'); pintar(); return; }
       if((b = ev.target.closest('[data-nx-subir-n]'))){ subir(Number(b.getAttribute('data-nx-subir-n'))); return; }
       if((b = ev.target.closest('[data-nx-tirar]'))){ tirar(Number(b.getAttribute('data-nx-tirar'))); return; }
       if(ev.target.closest('[data-nx-nova]')){ novaNoticia(); return; }
       if(ev.target.closest('[data-nx-nova-edicao]')){ novaEdicao(); return; }
-      if(ev.target.closest('[data-nx-coluna]')){ COL.aberta = true; COL.lang = 'pt'; pintar(); var au = el.querySelector('[data-col="autor"]'); if(au){ au.focus(); au.scrollIntoView({ block: 'center' }); } return; }
+      if(ev.target.closest('[data-nx-coluna]')){ COL.aberta = true; COL.lang = 'pt'; S.vista = 'noticias'; pintar(); var au = el.querySelector('[data-col="autor"]'); if(au){ au.focus(); au.scrollIntoView({ block: 'center' }); } return; }
       if((b = ev.target.closest('[data-col-lang]'))){ COL.lang = b.getAttribute('data-col-lang'); pintar(); return; }
       if((b = ev.target.closest('[data-col-tirar]'))){ tirarColuna(b); return; }
       if(ev.target.closest('[data-nx-publicar]')){ abrirPublicar(); return; }
@@ -523,6 +631,14 @@
     });
     el.addEventListener('input', function(ev){
       var t = ev.target, n = noticiaSel();
+      var kt = t.getAttribute('data-tr-campo');
+      if(kt && kt !== 'noticia_id'){
+        var xt = trSel(); if(!xt) return;
+        xt[kt] = t.value;
+        if(kt === 'assertiva'){ var li = el.querySelector('.nx-item.is-on .nx-item-t'); if(li) li.textContent = (S.treine.indexOf(xt) + 1) + '. ' + (t.value.trim() || '(item sem texto)'); }
+        if(kt === 'onde'){ var cf = el.querySelector('[data-tr-confere]'), okc = trechoConfere(xt); if(cf){ cf.classList.toggle('nx-erro', okc === false); cf.textContent = okc === false ? 'Este trecho não está no texto em português da notícia escolhida. Copie o trecho do texto, sem mudar nada.' : (okc ? 'O trecho está no texto da notícia.' : 'Cole o trecho do texto da notícia que responde o item.'); } }
+        trAgendar(xt); return;
+      }
       var kc = t.getAttribute('data-col');
       if(kc && S.ed){
         var c = S.ed.coluna = Object.assign({}, S.ed.coluna || {});
@@ -556,7 +672,9 @@
       }
     });
     el.addEventListener('change', function(ev){
-      var t = ev.target, n = noticiaSel(); if(!n) return;
+      var t = ev.target, n = noticiaSel();
+      if(t.getAttribute('data-tr-campo') === 'noticia_id'){ var xn = trSel(); if(xn){ xn.noticia_id = t.value ? Number(t.value) : null; pintar(); trGravar(xn, { noticia_id: xn.noticia_id }); } return; }
+      if(!n) return;
       if(t.hasAttribute('data-nx-dia')){ n.data = t.value || null; agendar(n); return; }
       if(t.hasAttribute('data-nx-mat')){
         var id = Number(t.getAttribute('data-nx-mat')), ids = (n.subject_ids || []).filter(function(x){ return x !== id; });
