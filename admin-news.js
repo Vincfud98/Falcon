@@ -1105,14 +1105,24 @@
       && !LANGS.some(function(l){ var L = c[l]; return L && (String(L.titulo || '').trim() || (L.paragrafos || []).length); });
   }
   function temColuna(){ return COL.aberta || !colunaVazia(S.ed && S.ed.coluna); }
+  function carregarProfs(){
+    if(COL.profs !== undefined) return;
+    COL.profs = null;
+    cont().from('professors').select('id,name,role,photo_url').order('name').then(function(r){ COL.profs = (r && r.data) || []; if(temColuna()) pintar(); }, function(){ COL.profs = []; });
+  }
   function colunaHtml(){
     if(!temColuna()) return '';
+    carregarProfs();
     var c = S.ed.coluna || {}, L = c[COL.lang] || {};
     return '<div class="nx-col"><div class="nx-col-topo"><h3>Coluna do convidado · vale para a edição inteira</h3>'
       + '<button type="button" class="btn btn-ghost btn-sm" data-col-tirar>' + (COL.tirar ? 'Clique de novo para tirar' : 'Tirar a coluna desta edição') + '</button></div>'
       + '<p class="nx-ajuda" style="margin:0 0 .9rem">Aparece logo depois da manchete, em destaque, só para quem tem conta paga. O professor convidado pode receber o nível "Falcon News" só para escrever a coluna.</p>'
+      + (COL.profs && COL.profs.length ? '<div class="field"><label>Professor do catálogo (preenche o nome, a linha e a foto)</label><select data-col-prof><option value="">Escolher…</option>'
+          + COL.profs.map(function(p){ return '<option value="' + p.id + '"' + (String(c.professor_id || '') === String(p.id) ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</select></div>' : '')
       + '<div class="nx-linha"><div class="field"><label>Autor (professor convidado)</label><input type="text" data-col="autor" value="' + esc(c.autor || '') + '"></div>'
       + '<div class="field"><label>Linha abaixo do nome</label><input type="text" data-col="sobre" value="' + esc(c.sobre || '') + '" placeholder="Política Internacional"></div></div>'
+      + '<div class="field"><label>Foto do colunista (endereço da imagem)</label><div class="nx-img"><div class="nx-img-foto" style="width:72px;height:72px;border-radius:50%">' + (c.foto ? '<img src="' + esc(c.foto) + '" alt="">' : '') + '</div>'
+      + '<div class="nx-img-acoes"><input type="text" data-col="foto" value="' + esc(c.foto || '') + '" placeholder="https://"><span class="nx-ajuda" style="margin:0">Aparece redonda ao lado do nome, na edição e na impressão. Sem foto, vai a inicial do nome.</span></div></div></div>'
       + '<div class="seg" role="group" aria-label="Idioma da coluna">' + LANGS.map(function(l){ return '<button type="button" class="seg-btn' + (COL.lang === l ? ' is-active' : '') + '" data-col-lang="' + l + '">' + NOME_L[l] + '</button>'; }).join('') + '</div>'
       + '<div class="field"><label>Título</label><input type="text" data-col="titulo" value="' + esc(L.titulo || '') + '"></div>'
       + '<div class="field"><label>Texto (parágrafos separados por uma linha em branco)</label><textarea data-col="texto">' + esc((L.paragrafos || []).join('\n\n')) + '</textarea>'
@@ -1123,6 +1133,8 @@
     var out = {};
     if(String(c.autor || '').trim()) out.autor = c.autor;
     if(String(c.sobre || '').trim()) out.sobre = c.sobre;
+    if(String(c.foto || '').trim()) out.foto = String(c.foto).trim();
+    if(c.professor_id) out.professor_id = c.professor_id;
     LANGS.forEach(function(l){ var L = c[l]; if(L && (String(L.titulo || '').trim() || (L.paragrafos || []).length)) out[l] = { titulo: L.titulo || '', paragrafos: L.paragrafos || [] }; });
     return colunaVazia(out) ? {} : out;
   }
@@ -1322,7 +1334,7 @@
       var kc = t.getAttribute('data-col');
       if(kc && S.ed){
         var c = S.ed.coluna = Object.assign({}, S.ed.coluna || {});
-        if(kc === 'autor' || kc === 'sobre') c[kc] = t.value;
+        if(kc === 'autor' || kc === 'sobre' || kc === 'foto') c[kc] = t.value;
         else {
           var Lc = c[COL.lang] = Object.assign({}, c[COL.lang] || {});
           if(kc === 'titulo') Lc.titulo = t.value;
@@ -1367,6 +1379,11 @@
           xp.subject_ids = lm;
           if(xp === S.ftNova) ftAgendar(xp); else ftGravar(xp, { subject_ids: lm });
         }
+        return;
+      }
+      if(t.hasAttribute('data-col-prof') && S.ed){
+        var pf = (COL.profs || []).filter(function(x){ return String(x.id) === t.value; })[0];
+        if(pf){ var cc = S.ed.coluna = Object.assign({}, S.ed.coluna || {}); cc.autor = pf.name; cc.sobre = pf.role || cc.sobre || ''; cc.foto = pf.photo_url || ''; cc.professor_id = pf.id; pintar(); agendarColuna(); }
         return;
       }
       if(t.getAttribute('data-fc-campo') === 'noticia_id'){ var xc = fcSel(); if(xc){ xc.noticia_id = t.value ? Number(t.value) : null; fcGravar(xc, { noticia_id: xc.noticia_id }); } return; }
