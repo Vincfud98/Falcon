@@ -56,6 +56,9 @@
     '.nx-provas{display:flex;flex-wrap:wrap;gap:.3rem}',
     '.nx-prova{display:inline-block;padding:.2rem .5rem;border:1px solid var(--accent-border-soft);border-radius:2px;background:var(--accent-xlo);font-family:var(--mono);font-size:.66rem;color:var(--text-dim)}',
     '.nx-mats{display:flex;flex-wrap:wrap;gap:.1rem .6rem}',
+    // o rótulo do campo do painel (.field label) é bloco em maiúsculas: as caixas de marcar e o botão de subir foto voltam ao normal
+    '.nx .field label.check{display:inline-flex;margin:0;font-size:.85rem;letter-spacing:normal;text-transform:none;color:var(--text)}',
+    '.nx .field label.btn{display:inline-flex;margin:0}',
     '.nx-img{display:flex;gap:.9rem;align-items:center;flex-wrap:wrap;margin-bottom:.7rem}',
     '.nx-img-foto{width:150px;height:98px;flex:none;border-radius:var(--radius);border:1px solid var(--accent-border-soft);background:var(--bg-elev);overflow:hidden;display:grid;place-items:center;font-size:.7rem;color:var(--text-mute)}',
     '.nx-img-foto img{width:100%;height:100%;object-fit:cover;display:block}',
