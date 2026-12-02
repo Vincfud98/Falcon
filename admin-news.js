@@ -7,6 +7,7 @@
    (conteudo.news_publicar, que também manda o aviso no sino). As fotos sobem para general-images/news/.
    Página "Fontes e receita da IA" (SQL 195): as fontes em que a geração automática busca (conteudo.news_fontes) e a
    versão da receita que ela segue (Biblioteca de prompts, slug news-edicao, que só a área Inteligência Artificial lê).
+   Página "Estatísticas" (SQL 206): desenhada pelo admin-news-estat.js (window.NewsEstat), que este arquivo só chama.
    Script comum (sem módulo), carregado no fim do admin.html. Expõe window.NewsAdmin.abrir(el). */
 (function(){
   'use strict';
@@ -688,7 +689,8 @@
   function paginasHtml(){
     return '<div class="seg nx-paginas" role="group" aria-label="Parte do painel da News">'
       + '<button type="button" class="seg-btn' + (S.pagina === 'edicoes' ? ' is-active' : '') + '" data-nx-pagina="edicoes">Edições</button>'
-      + '<button type="button" class="seg-btn' + (S.pagina === 'fontes' ? ' is-active' : '') + '" data-nx-pagina="fontes">Fontes e receita da IA</button></div>';
+      + '<button type="button" class="seg-btn' + (S.pagina === 'fontes' ? ' is-active' : '') + '" data-nx-pagina="fontes">Fontes e receita da IA</button>'
+      + (window.NewsEstat ? '<button type="button" class="seg-btn' + (S.pagina === 'estat' ? ' is-active' : '') + '" data-nx-pagina="estat">Estatísticas</button>' : '') + '</div>';
   }
   function receitaHtml(){
     var r = S.receita;
@@ -996,6 +998,14 @@
     if(S.carregando && !S.ed){ S.el.innerHTML = '<div class="nx"><div class="loading">Carregando</div></div>'; return; }
     if(S.erro){ S.el.innerHTML = '<div class="nx"><div class="nx-vazio">Não deu para abrir a News.<div class="nx-erro">' + esc(S.erro) + '</div></div></div>'; return; }
     var rolagem = window.scrollY;
+    // Estatísticas (SQL 206): a página é do admin-news-estat.js; aqui só o lugar dela
+    if(S.pagina === 'estat' && window.NewsEstat){
+      S.el.innerHTML = '<div class="nx">' + paginasHtml() + '<div id="nxEstat"></div></div>';
+      window.NewsEstat.abrir(document.getElementById('nxEstat'), { super: S.super, atualizar: !!S.estatNovo });
+      S.estatNovo = false;
+      window.scrollTo(0, rolagem);
+      return;
+    }
     S.el.innerHTML = '<div class="nx">' + paginasHtml() + (S.pagina === 'fontes' ? fontesPaginaHtml() : '<div class="nx-grade">' + ladoHtml() + editorHtml() + '</div>') + '</div>';
     window.scrollTo(0, rolagem);
   }
@@ -1321,7 +1331,7 @@
       var b;
       if((b = ev.target.closest('[data-nx-ed]'))){ var num = Number(b.getAttribute('data-nx-ed')); if(num !== S.numero){ S.sel = null; COL.aberta = false; COL.lang = 'pt'; carregar(num); } return; }
       if((b = ev.target.closest('[data-nx-sel]'))){ S.sel = Number(b.getAttribute('data-nx-sel')); pintar(); return; }
-      if((b = ev.target.closest('[data-nx-pagina]'))){ S.pagina = b.getAttribute('data-nx-pagina'); pintar(); if(S.pagina === 'fontes' && !S.fontes) carregarFontes(); return; }   // null = não abriu (tenta de novo)
+      if((b = ev.target.closest('[data-nx-pagina]'))){ S.pagina = b.getAttribute('data-nx-pagina'); S.estatNovo = S.pagina === 'estat'; pintar(); if(S.pagina === 'fontes' && !S.fontes) carregarFontes(); return; }   // null = não abriu (tenta de novo)
       if((b = ev.target.closest('[data-ft-sel]'))){ var fs0 = b.getAttribute('data-ft-sel'); S.ftSel = fs0 === 'nova' ? 'nova' : Number(fs0); pintar(); return; }
       if((b = ev.target.closest('[data-ft-subir]'))){ ftSubir(Number(b.getAttribute('data-ft-subir'))); return; }
       if((b = ev.target.closest('[data-ft-ligar]'))){ ftLigar(Number(b.getAttribute('data-ft-ligar'))); return; }

@@ -38213,6 +38213,12 @@ function _notifRenderItem(n){
     const _per = (window.FalconNews && FalconNews.periodoPt && p.periodo_ini) ? FalconNews.periodoPt(p.periodo_ini, p.periodo_fim) : '';
     line = `Saiu o <strong>The Peregrine Herald nº ${_nn}</strong>${_per ? ', com as notícias de ' + Util.esc(_per) : ''}.` + (p.manchete ? ` <span class="notif-excerpt">${Util.esc(p.manchete)}</span>` : '');
     actions = `<div class="notif-actions"><a class="btn-ghost" href="#/news/${_nn}" data-notif-id="${Util.attr(n.id)}">Ler a edição →</a></div>`;
+  } else if(n.type === 'news_lembrete'){
+    // SQL 206 — o superadmin lembrou quem leu a edição anterior e ainda não abriu esta (uma vez por edição)
+    const _nl = Number(p.numero) || 0;
+    const _perl = (window.FalconNews && FalconNews.periodoPt && p.periodo_ini) ? FalconNews.periodoPt(p.periodo_ini, p.periodo_fim) : '';
+    line = `O <strong>The Peregrine Herald nº ${_nl}</strong> está esperando por você${_perl ? ', com as notícias de ' + Util.esc(_perl) : ''}.` + (p.manchete ? ` <span class="notif-excerpt">${Util.esc(p.manchete)}</span>` : '');
+    actions = `<div class="notif-actions"><a class="btn-ghost" href="#/news/${_nl}" data-notif-id="${Util.attr(n.id)}">Ler a edição →</a></div>`;
   } else if(n.type === 'news_rascunho'){
     // SQL 196 — a geração automática montou o rascunho de uma edição (só a equipe recebe)
     const _nr = Number(p.numero) || 0;
@@ -41500,7 +41506,7 @@ Renderers.notifications = function(route){
   const all = Notifications.listFor(user.id);
   const filter = window._notifFilter || 'all';
   // Avisos do sistema: correção, matrícula e Falcoins (cortesia do mês e pedido pago)
-  const _sistema = n => ['essay_corrected', 'matricula_liberada', 'matricula_vencendo', 'cortesia_ubitokens', 'ubitokens_creditados', 'pesquisa_pronta', 'pesquisa_expira', 'convite_premio', 'news_edicao', 'news_rascunho'].includes(n.type);
+  const _sistema = n => ['essay_corrected', 'matricula_liberada', 'matricula_vencendo', 'cortesia_ubitokens', 'ubitokens_creditados', 'pesquisa_pronta', 'pesquisa_expira', 'convite_premio', 'news_edicao', 'news_lembrete', 'news_rascunho'].includes(n.type);
   const filtered = all.filter(n => {
     if(filter === 'all') return true;
     if(filter === 'unread') return !n.read;
@@ -93159,8 +93165,10 @@ const FalconNews = (function(){
       if(chegou === false && Store.cadAvulsoSalvar){ Store.cadAvulsoSalvar(doc.id, {}); chegou = await Store.cadAvulsoEnvio(doc.id); }
       if(chegou === false){ fc.msg = 'Não consegui criar o caderno Atualidades agora. Confira a internet e tente de novo.'; return; }
       const ed = estado().ed || {}, quinz = periodo({ periodo_ini: ed.periodo_ini || null, periodo_fim: ed.periodo_fim || null }, 'pt');
+      let novos = 0;
       lista.filter(Boolean).forEach(function(c){
         if(fcSalvo(c.id)) return;
+        novos++;
         Store.deckAdd({
           kind: 'basic', front: c.frente, back: c.verso, origin: 'caderno', docId: String(doc.id),
           unitId: null, unitTitle: '', blockId: null, blockTitle: '', blockType: 'caderno',
@@ -93169,6 +93177,8 @@ const FalconNews = (function(){
           genParams: { news: { numero: fc.numero, card: c.id, noticia: c.noticia ? c.noticia.id : null } }
         });
       });
+      // estatística da edição: quantos cards foram para o caderno (só da edição aberta)
+      if(novos && estado().modo === 'edicao' && ed.numero === fc.numero) NewsLeitura.evento('flashcards', null, novos);
     }catch(err){
       console.warn('[news] salvar cards', err);
       fc.msg = 'Não consegui salvar agora. Confira a internet e tente de novo.';
@@ -93216,10 +93226,11 @@ const FalconNews = (function(){
     const a = new Audio(); a.preload = 'auto';
     try{ a.preservesPitch = true; a.webkitPreservesPitch = true; }catch(_){ }
     a.addEventListener('ended', function(){ if(pl.i < pl.fila.length - 1) plTocar(pl.i + 1); else { pl.tocando = false; plPinta(); } });
-    a.addEventListener('play', function(){ pl.tocando = true; plPinta(); });
+    a.addEventListener('play', function(){ pl.tocando = true; plPinta(); NewsLeitura.evento('audio'); });
     a.addEventListener('pause', function(){ if(!a.ended){ pl.tocando = false; plPinta(); } });
     a.addEventListener('error', function(){ if(a.src){ pl.tocando = false; pl.msg = TP().erro; plPinta(); } });
     pl.el = a;
+    NewsLeitura.ligarAudio(a);
     return a;
   }
   function plFila(){
@@ -93495,7 +93506,13 @@ const FalconNews = (function(){
         + '|' + (d.treine || []).map(function(t){ return t.n + ':' + t.assertiva; }).join('|') + '|' + JSON.stringify(imp.op);
       const ident = (typeof _compileIdentity === 'function') ? await _compileIdentity('news', 'news-' + ed.numero, conteudo) : {};
       const html = impHtml(d, CompileLicenca.montar(ident));
-      if(!CompileLicenca.imprimir(w, html) && window.ueToast) window.ueToast('A janela da edição foi fechada antes de ficar pronta. Clique em Imprimir de novo.', 'warn');
+      if(!CompileLicenca.imprimir(w, html)){ if(window.ueToast) window.ueToast('A janela da edição foi fechada antes de ficar pronta. Clique em Imprimir de novo.', 'warn'); }
+      else if(estado().modo === 'edicao' && (estado().ed || {}).numero === ed.numero){
+        // estatística da edição: o que foi junto na impressão
+        const o = imp.op, partes = [];
+        if(o.noticias) partes.push('noticias'); if(o.coment) partes.push('comentarios'); if(o.folha) partes.push('folha');
+        NewsLeitura.evento('imprimir', partes.join(','));
+      }
     }catch(err){
       console.warn('[news] imprimir', err);
       CompileLicenca.fechar(w);
@@ -93653,8 +93670,8 @@ const FalconNews = (function(){
     const e = estado(), box = stage && stage.querySelector('#newsPagina');
     if(!box) return;
     const numero = route && route.params && route.params.numero ? Number(route.params.numero) : null;
-    if(route && route.params && route.params.treine){ montarTreine(box, numero); return; }
-    if(route && route.params && route.params.hemeroteca){ montarHemeroteca(box); return; }
+    if(route && route.params && route.params.treine){ NewsLeitura.sair(); montarTreine(box, numero); return; }
+    if(route && route.params && route.params.hemeroteca){ NewsLeitura.sair(); montarHemeroteca(box); return; }
     e.modo = 'edicao';
     // #/news/1?n=7 abre a edição já na notícia (página do verbete, card do caderno)
     if(route && route.query && route.query.n) e.irPara = String(route.query.n);
@@ -93673,6 +93690,8 @@ const FalconNews = (function(){
       return;
     }
     e.ed = r.data;
+    // estatística da edição (SQL 206): a visita começa quando a edição está na tela
+    if(e.ed.numero) NewsLeitura.entrar(e.ed.numero);
     // o "Já caiu na prova" abre sempre recolhido, inclusive na manchete (pedido do dono, 01/12): o aluno abre clicando
     document.title = NOME + (e.ed.numero ? ' · Nº ' + e.ed.numero : '');
     repinta(box);
@@ -93708,6 +93727,8 @@ const FalconNews = (function(){
       e.gab[k] = it.key === 'Certo' ? 'C' : 'E';
       e.marca[k] = v;
       repinta(box);
+      // estatística da edição: 1 acertou, 0 errou, -1 em branco
+      NewsLeitura.evento('caiu_resp', k, v === 'B' ? -1 : (v === e.gab[k] ? 1 : 0));
     }catch(err){
       console.warn('[news] conferir', err);
       delete e.conferindo[k]; e.barrado[k] = 'Não consegui conferir agora. Confira a internet e tente de novo.'; repinta(box);
@@ -93724,17 +93745,17 @@ const FalconNews = (function(){
       const alvo = function(sel){ return ev.target.closest ? ev.target.closest(sel) : null; };
       if(e.matsAberto && !alvo('[data-news-dd]')) fechaLista(box);
       let b = alvo('[data-news-lang]');
-      if(b){ e.lang = b.getAttribute('data-news-lang'); try{ localStorage.setItem('falcon.news.idioma', e.lang); }catch(_){ } repinta(box); return; }
+      if(b){ e.lang = b.getAttribute('data-news-lang'); try{ localStorage.setItem('falcon.news.idioma', e.lang); }catch(_){ } repinta(box); if(e.modo === 'edicao') NewsLeitura.evento('idioma', e.lang); return; }
       b = alvo('[data-news-mats]');
       if(b){ e.matsAberto = !e.matsAberto; const dd = box.querySelector('[data-news-dd]'); if(dd) dd.classList.toggle('is-open', e.matsAberto); b.setAttribute('aria-expanded', e.matsAberto); return; }
       b = alvo('[data-news-mat]');
       if(b){ alternaMateria(b.getAttribute('data-news-mat')); if(!b.closest('[data-news-dd]')) e.matsAberto = false; repinta(box); return; }
       b = alvo('[data-news-abre]');
-      if(b){ const id = b.getAttribute('data-news-abre'); e.abre[id] = !e.abre[id]; repinta(box); return; }
+      if(b){ const id = b.getAttribute('data-news-abre'); e.abre[id] = !e.abre[id]; repinta(box); if(e.abre[id]) NewsLeitura.evento('caiu_abriu', id); return; }
       b = alvo('[data-news-mais]');
       if(b){ const id = b.getAttribute('data-news-mais'); e.mais[id] = !e.mais[id]; repinta(box); return; }
       b = alvo('[data-news-coluna]');
-      if(b){ e.coluna = !e.coluna; repinta(box); return; }
+      if(b){ e.coluna = !e.coluna; repinta(box); if(e.coluna) NewsLeitura.evento('coluna'); return; }
       if(alvo('[data-news-flash]') && e.ed){ abrirFlashcards(e.ed.numero); return; }
       if(alvo('[data-news-imprimir]') && e.ed){ abrirImpressao(e.ed.numero); return; }
       if(alvo('[data-news-ouvir]') && e.ed){ abrirAudio(); return; }
@@ -93785,9 +93806,181 @@ const FalconNews = (function(){
       }
     });
   }
-  return { montar: montar, periodoPt: function(ini, fim){ return periodo({ periodo_ini: ini, periodo_fim: fim }, 'pt'); } };
+  return { montar: montar, periodoPt: function(ini, fim){ return periodo({ periodo_ini: ini, periodo_fim: fim }, 'pt'); },
+           idioma: function(){ return estado().lang; } };
 })();
 window.FalconNews = FalconNews;
+
+/* ══ ESTATÍSTICAS DA NEWS (SQL 206) ══════════════════════════════════════
+   Conta a EDIÇÃO INTEIRA, nunca notícia por notícia (o dono vetou: dado questionável). Cada abertura de
+   #/news/<n> vira uma visita (o servidor junta as que voltam em menos de 30 minutos e ignora equipe e
+   professores; visitante sem conta entra só pelo número aleatório do navegador, ubq_vid). Tempo = só o
+   tempo em uso, como nas unidades (aba à vista e a pessoa mexendo nos últimos 3 minutos, ou o áudio da
+   edição tocando); vai para o servidor a cada 2 minutos, ao trocar de edição, ao sair e ao esconder a aba.
+   De onde veio: o clique que levou à edição (sino, Novidades, News do topo, Início, outra edição);
+   sem clique, link direto. Os cliques de dentro (língua, coluna inteira, áudio, flashcards salvos,
+   "Já caiu na prova" aberto e respondido, impressão) chegam por evento(); o cartão de verbete conta
+   quando fica aberto 2 segundos. Alimenta Painel › News da Falcon › Estatísticas. */
+const NewsLeitura = (function(){
+  const TICK = 15, ENVIO = 120, PARADO = 180, VERBETE_MS = 2000;
+  let numero = null, visita = null, acumulado = 0, audioAcum = 0, ultimaAcao = Date.now(), ultimoEnvio = Date.now();
+  let timer = null, desligado = false, abrindo = null, mudancasDeRota = 0, clique = null, audioEl = null, fila = [], cracha = null;
+  const marcar = function(){ ultimaAcao = Date.now(); };
+  ['pointermove', 'pointerdown', 'keydown', 'wheel', 'scroll', 'touchstart'].forEach(function(ev){
+    window.addEventListener(ev, marcar, { passive: true, capture: true });
+  });
+  try{ window._sb.auth.getSession().then(function(r){ cracha = (r && r.data && r.data.session && r.data.session.access_token) || null; }).catch(function(){}); }catch(_){}
+  // quem leu como visitante e depois entrou com a conta: as visitas daquele navegador ganham a conta (funil da página
+  // de estatísticas). Uma vez por conta nesta aba; vale para quem já chega logado e para quem entra agora.
+  let ligouConta = null;
+  function ligarConta(sess){
+    const uid = sess && sess.user && sess.user.id, vid = visitante();
+    if(!uid || !vid || ligouConta === uid) return;
+    ligouConta = uid;
+    try{ aluno().rpc('news_ligar_visitante', { p_visitante: vid }).then(function(){}, function(){}); }catch(_){}
+  }
+  try{ window._sb.auth.onAuthStateChange(function(_ev, sess){ cracha = (sess && sess.access_token) || null; if(sess) ligarConta(sess); }); }catch(_){}
+  function aluno(){ return window._sb.schema('aluno'); }
+  function logado(){ const u = (window.Auth && Auth.getUser) ? Auth.getUser() : null; return !!(u && u.id); }
+  function visitante(){ try{ return localStorage.getItem('ubq_vid') || null; }catch(_){ return null; } }
+  function idioma(){ return (window.FalconNews && FalconNews.idioma) ? FalconNews.idioma() : 'pt'; }
+  function aparelho(){
+    const toque = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
+    if(!toque) return 'computador';
+    return Math.min(screen.width || 0, screen.height || 0) >= 600 ? 'tablet' : 'celular';
+  }
+  function audioTocando(){ return !!(audioEl && !audioEl.paused && !audioEl.ended); }
+  function ativo(){ return document.visibilityState === 'visible' && (Date.now() - ultimaAcao < PARADO * 1000 || audioTocando()); }
+  // de onde veio: o clique que levou à edição (vale por 6 segundos)
+  document.addEventListener('click', function(ev){
+    const t = ev.target && ev.target.closest ? ev.target : null;
+    if(!t) return;
+    let o = null;
+    if(t.closest('[data-notif-id]')) o = 'sino';
+    else if(t.closest('[data-nv-conhecer]')) o = 'novidades';
+    else if(t.closest('#navNews')) o = 'topo';
+    else if(t.closest('#newsPagina a[href^="#/news"]')) o = 'hemeroteca';
+    else if(t.closest('a[href^="#/news"]') && /^#?\/?(inicio)?$/.test(location.hash || '')) o = 'inicio';
+    if(o) clique = { o: o, t: Date.now() };
+  }, true);
+  window.addEventListener('hashchange', function(){
+    mudancasDeRota++;
+    if(!/^#\/news(\/\d+)?\/?(\?.*)?$/.test(location.hash || '')) sair();
+  });
+  function origem(){
+    if(clique && Date.now() - clique.t < 6000){ const o = clique.o; clique = null; return o; }
+    return mudancasDeRota === 0 ? 'link' : 'outro';
+  }
+  async function abrir(o){
+    const n = numero;
+    if(desligado || !n || !window._sb) return null;
+    const vid = logado() ? null : visitante();
+    if(!logado() && !vid) return null;
+    try{
+      const r = await aluno().rpc('news_visita_abrir', { p_numero: n, p_visitante: vid, p_origem: o || 'outro', p_aparelho: aparelho(), p_idioma: idioma() });
+      if(r.error){ if(/news_visita_abrir|PGRST202|schema cache/i.test(String(r.error.message || '') + ' ' + String(r.error.code || ''))) desligado = true; return null; }
+      if(n !== numero) return null;
+      visita = (r.data && r.data.id) ? r.data : null; ultimoEnvio = Date.now();
+      // os cliques que chegaram antes de a visita abrir
+      const f = fila; fila = [];
+      if(visita) f.forEach(function(x){ evento(x[0], x[1], x[2]); });
+      return visita;
+    }catch(_){ return null; }
+  }
+  async function enviar(){
+    const v = visita, seg = Math.round(acumulado), au = Math.round(audioAcum);
+    if(!v || (seg < 1 && au < 1)) return;
+    acumulado = 0; audioAcum = 0; ultimoEnvio = Date.now();
+    try{
+      const r = await aluno().rpc('news_visita_pulso', { p_visita: v.id, p_chave: v.chave, p_segundos: seg, p_audio: au });
+      if(r.error){ if(v === visita){ acumulado += seg; audioAcum += au; } return; }
+      // a visita esfriou (mais de 30 min sem sinal): abre outra e manda o tempo nela
+      if(r.data === false && v === visita){
+        visita = null;
+        const nova = await abrir('outro');
+        if(nova) await aluno().rpc('news_visita_pulso', { p_visita: nova.id, p_chave: nova.chave, p_segundos: seg, p_audio: au });
+      }
+    }catch(_){ if(v === visita){ acumulado += seg; audioAcum += au; } }
+  }
+  // ao esconder ou fechar a aba: fetch keepalive (como as visitas às unidades); a chave da visita basta ao servidor
+  function enviarSaindo(){
+    const seg = Math.round(acumulado), au = Math.round(audioAcum);
+    if(!visita || (seg < 1 && au < 1) || !window._sb) return;
+    const base = String(window._sb.supabaseUrl || '').replace(/\/$/, ''), chave = window._sb.supabaseKey;
+    if(!base || !chave) return;
+    acumulado = 0; audioAcum = 0; ultimoEnvio = Date.now();
+    try{
+      fetch(base + '/rest/v1/rpc/news_visita_pulso', { method: 'POST', keepalive: true,
+        body: JSON.stringify({ p_visita: visita.id, p_chave: visita.chave, p_segundos: seg, p_audio: au }),
+        headers: { apikey: chave, Authorization: 'Bearer ' + (cracha || chave), 'Content-Type': 'application/json', 'Content-Profile': 'aluno' } })
+        .catch(function(){});
+    }catch(_){}
+  }
+  function tick(){
+    if(!numero) return;
+    if(ativo()) acumulado += TICK;
+    if(audioTocando()) audioAcum += TICK;
+    if(Date.now() - ultimoEnvio >= ENVIO * 1000) enviar();
+  }
+  function sair(){
+    if(!numero) return;
+    enviar();
+    numero = null; visita = null; fila = []; abrindo = null;
+  }
+  // chamado pela edição quando ela termina de abrir (não pelo Treine nem pela hemeroteca)
+  function entrar(n){
+    n = Number(n) || null;
+    if(!n || desligado || !window._sb) return;
+    if(n === numero) return;
+    sair();
+    numero = n; visita = null; acumulado = 0; audioAcum = 0; ultimaAcao = Date.now(); ultimoEnvio = Date.now(); fila = [];
+    abrindo = abrir(origem());
+    if(!timer) timer = setInterval(tick, TICK * 1000);
+  }
+  // um clique de dentro da edição (o servidor guarda um por visita quando repetir não faz sentido)
+  async function evento(tipo, detalhe, valor){
+    if(!numero || desligado) return;
+    if(!visita){ if(abrindo && fila.length < 50) fila.push([tipo, detalhe, valor]); return; }
+    const v = visita;
+    try{
+      const r = await aluno().rpc('news_evento', { p_visita: v.id, p_chave: v.chave, p_tipo: tipo,
+        p_detalhe: detalhe == null ? null : String(detalhe), p_valor: valor == null ? null : Number(valor) });
+      // a visita esfriou: abre outra e manda de novo
+      if(r && r.data === false && v === visita){
+        visita = null; fila.push([tipo, detalhe, valor]);
+        abrindo = abrir('outro');
+      }
+    }catch(_){ }
+  }
+  // o áudio da edição (o tocador da News cria o elemento fora da página)
+  function ligarAudio(el){ audioEl = el || null; }
+  // cartão de verbete aberto por 2 segundos, dentro da edição (passar o mouse por cima não conta)
+  let vbTimer = null, vbAtual = null;
+  function vbOlha(ev){
+    const t = ev.target && ev.target.closest ? ev.target.closest('#newsPagina .frag-term[data-vb]') : null;
+    if(!t || !numero) return;
+    const id = t.getAttribute('data-vb');
+    if(!id || id === vbAtual) return;
+    vbAtual = id; clearTimeout(vbTimer);
+    vbTimer = setTimeout(function(){
+      if(vbAtual === id && document.querySelector('.frag-card.open')) evento('verbete', id);
+      vbAtual = null;
+    }, VERBETE_MS);
+  }
+  document.addEventListener('mouseover', vbOlha, true);
+  document.addEventListener('click', vbOlha, true);
+  document.addEventListener('mouseout', function(ev){
+    const t = ev.target && ev.target.closest ? ev.target.closest('#newsPagina .frag-term[data-vb]') : null;
+    if(!t) return;
+    const para = ev.relatedTarget;
+    if(para && para.closest && para.closest('.frag-card')) return;   // foi para o cartão: continua valendo
+    clearTimeout(vbTimer); vbAtual = null;
+  }, true);
+  document.addEventListener('visibilitychange', function(){ if(document.visibilityState === 'hidden') enviarSaindo(); });
+  window.addEventListener('pagehide', enviarSaindo);
+  return { entrar: entrar, sair: sair, evento: evento, ligarAudio: ligarAudio };
+})();
+window.NewsLeitura = NewsLeitura;
 
 Renderers.news = function(route){
   return '<div class="np-pagina" id="newsPagina"><div class="np-carregando">Abrindo a edição…</div></div>';
