@@ -12209,7 +12209,7 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
               <span class="sec-num">01 · Carteiras</span>
               <h2 class="sec-title">Falcoins por aluno</h2>
             </div>
-            <p class="sec-note">Saldo de cada aluno. Use “adicionar” pra creditar Falcoins (assinatura, cortesia, ajuste). Valor negativo estorna.</p>
+            <p class="sec-note">Saldo de cada aluno. Clique no aluno para ver o extrato dele (compras, cortesias, uso de IA). Use “adicionar” pra creditar Falcoins (assinatura, cortesia, ajuste). Valor negativo estorna.</p>
           </div>
 
           <!-- Cortesia mensal (Fase D): valor que toda conta com curso ativo recebe por mês -->
@@ -12258,7 +12258,7 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
               <span class="sec-num">02 · Extrato</span>
               <h2 class="sec-title">Extrato geral</h2>
             </div>
-            <p class="sec-note">Todas as movimentações de Falcoins da plataforma, mais recentes primeiro.</p>
+            <p class="sec-note">Todas as movimentações de Falcoins da plataforma, mais recentes primeiro. Busque pelo nome ou e-mail do aluno e filtre pelo tipo; as compras mostram o valor pago na Greenn.</p>
           </div>
           <div id="ubtExtratoTable"><div class="loading">Carregando</div></div>
         </section>
@@ -63453,15 +63453,69 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
   // ═══════════════════════════════════════════════════════════
   // UBITOKENS (Comercial → Falcoins): carteiras, extrato, custos
   // ═══════════════════════════════════════════════════════════
+  // 01/12/2026 (pedido da Katia): clicar no aluno em Carteiras abre o extrato dele (resumo + todas as
+  // movimentações); o Extrato geral tem busca por nome ou e-mail, filtro por tipo e "Ver mais" (antes mostrava
+  // só as 300 últimas da plataforma inteira, e uma compra de dias antes sumia). A compra feita na Greenn mostra
+  // o valor pago e o número da venda (carteira.lancamentos.meta.greenn_sale_id → vendas.payments).
   let _ubtUsers = [];
+  let _ubtPorId = {};                 // user_id → { name, email } (todas as contas, admins inclusive)
+  let _ubtNomeExtra = {};             // nomes de quem não está nas contas (perfil do fórum)
   let _ubtGrantUserId = null;
   let _ubtInited = false;
+  let _ubtAberto = null;              // user_id com o extrato aberto nas Carteiras
+  let _ubtCacheAluno = {};            // user_id → { linhas, pagos, resumo, mostra } ou { erro }
   const _ubtFmtDt = (s) => { try { return new Date(s).toLocaleString('pt-BR', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' }); } catch(_){ return s||''; } };
   const _ubtN = (n) => (Number(n)||0).toFixed(2);
+  const _ubtBRL = (n) => (Number(n) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  // tipos do extrato: carteira.lancamentos.origem
+  const _UBT_TIPOS = [['', 'Todos'], ['compra', 'Compras'], ['cortesia', 'Cortesias e bônus'], ['concessao', 'Adicionados pela equipe'], ['uso', 'Uso de IA'], ['estorno', 'Estornos']];
+  const _UBT_ORIGENS = { compra: ['compra'], cortesia: ['cortesia', 'bonus_boas_vindas'], concessao: ['concessao'], uso: ['uso'], estorno: ['estorno'] };
+  const _UBT_ROTULO = { compra: 'Compra', cortesia: 'Cortesia', bonus_boas_vindas: 'Boas-vindas', concessao: 'Equipe', uso: 'Uso de IA', estorno: 'Estorno' };
+  const _UBT_PAG = 100, _UBT_MAX_IDS = 150;
+  const _ubtExt = { q: '', tipo: '', ids: null, idsTotal: 0, linhas: [], pagos: {}, fim: false, total: null, seq: 0 };
+  let _ubtExtTimer = null;
+
+  function _ubtCss(){
+    if(document.getElementById('ubtCss')) return;
+    const st = document.createElement('style'); st.id = 'ubtCss';
+    st.textContent = [
+      '#ubtCarteirasTable .ubt-row{cursor:pointer}',
+      '#ubtCarteirasTable .ubt-row.ubt-aberto{border-bottom-left-radius:0;border-bottom-right-radius:0}',
+      '.ubt-ext{margin:-.6rem 0 0;padding:1rem 1.1rem 1.1rem;border:1px solid var(--accent-border-soft,rgba(200,169,126,.2));border-top:none;border-radius:0 0 3px 3px;background:var(--bg-card)}',
+      '.ubt-resumo{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.6rem;margin-bottom:1rem}',
+      '.ubt-caixa{min-width:0;padding:.6rem .75rem;border:1px solid var(--accent-border-soft,rgba(200,169,126,.2));border-radius:3px}',
+      '.ubt-caixa span{display:block;font-family:var(--mono);font-size:.6rem;letter-spacing:.14em;text-transform:uppercase;color:var(--text-mute)}',
+      '.ubt-caixa b{display:block;margin-top:.25rem;font-family:var(--mono);font-weight:400;font-variant-numeric:tabular-nums;font-size:1rem;color:var(--text)}',
+      '.ubt-caixa em{display:block;margin-top:.15rem;font-style:normal;font-size:.7rem;line-height:1.4;color:var(--text-mute)}',
+      '.ubt-tabela{overflow-x:auto}',
+      '.ubt-tabela .ubt-dt{font-family:var(--mono);font-size:.72rem;color:var(--text-mute);white-space:nowrap}',
+      '.ubt-tabela .ubt-desc{font-size:.85rem;color:var(--text-dim);min-width:200px}',
+      '.ubt-pago{margin-top:.2rem;font-family:var(--mono);font-size:.68rem;color:var(--green)}',
+      '.ubt-tabela .ubt-num{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}',
+      '.ubt-tabela .ubt-num.pos{color:var(--green)}',
+      '.ubt-tabela .ubt-num.neg{color:var(--text-dim)}',
+      '.ubt-chip{display:inline-block;padding:.1rem .45rem;border:1px solid var(--accent-border-soft,rgba(200,169,126,.2));border-radius:2px;font-family:var(--sans);font-weight:300;font-size:.62rem;letter-spacing:.06em;white-space:nowrap;color:var(--text-dim)}',
+      '.ubt-chip.ubt-compra{color:var(--green);border-color:var(--green-border)}',
+      '.ubt-tabela tr.ubt-compra td{background:var(--green-lo)}',
+      '.ubt-tabela .ubt-aluno{font-size:.85rem;min-width:160px}',
+      '.ubt-aluno span{display:block;font-family:var(--mono);font-size:.66rem;color:var(--text-mute)}',
+      '.ubt-link{padding:0;border:none;background:none;color:var(--text);font:inherit;text-align:left;cursor:pointer}',
+      '.ubt-link:hover{color:var(--accent)}',
+      '.ubt-barra{display:flex;flex-wrap:wrap;gap:.8rem 1.2rem;align-items:flex-end;margin-bottom:.8rem}',
+      '.ubt-barra .ubt-busca{margin-bottom:0;flex:1 1 240px;max-width:360px}',
+      '.ubt-busca label{font-family:var(--mono);font-size:.65rem;letter-spacing:.18em;text-transform:uppercase;color:var(--text-mute)}',
+      '.ubt-tipos{flex-wrap:wrap}',
+      '.ubt-resumo-linha{min-height:1.2rem;margin-bottom:.8rem;font-family:var(--mono);font-size:.72rem;line-height:1.5;color:var(--text-mute)}',
+      '.ubt-mais{margin-top:.9rem;text-align:center}',
+      '.ubt-vazio{font-size:.85rem;font-style:italic;color:var(--text-mute);margin:0}'
+    ].join('\n');
+    document.head.appendChild(st);
+  }
 
   async function initUbitokensAdmin(){
     if(!_ubtInited){
       _ubtInited = true;
+      _ubtCss();
       const s = document.getElementById('ubt-search');
       if(s) s.addEventListener('input', _ubtRenderCarteiras);
       const tbl = document.getElementById('ubtCarteirasTable');
@@ -63469,14 +63523,46 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
         const b = e.target.closest('[data-ubt-grant]');
         if(b){ _ubtOpenGrant(b.getAttribute('data-ubt-grant'), b.getAttribute('data-name')); return; }
         const il = e.target.closest('[data-ubt-ilim]');
-        if(il) _ubtToggleIlimitado(il.getAttribute('data-ubt-ilim'), il.getAttribute('data-on') === '1');
+        if(il){ _ubtToggleIlimitado(il.getAttribute('data-ubt-ilim'), il.getAttribute('data-on') === '1'); return; }
+        const mais = e.target.closest('[data-ubt-mais-aluno]');
+        if(mais){
+          const uid = mais.getAttribute('data-ubt-mais-aluno'), c = _ubtCacheAluno[uid];
+          if(c && !c.erro){ c.mostra += 50; const box = tbl.querySelector('[data-ubt-ext="' + CSS.escape(uid) + '"]'); if(box) box.innerHTML = _ubtPainelAlunoHtml(uid); }
+          return;
+        }
+        if(e.target.closest('.ubt-ext')) return;   // clicar dentro do extrato aberto não fecha
+        const row = e.target.closest('[data-ubt-row]');
+        if(row) _ubtToggleAluno(row.getAttribute('data-ubt-row'));
       });
+      const ext = document.getElementById('ubtExtratoTable');
+      if(ext){
+        ext.addEventListener('input', (e) => {
+          if(e.target.id !== 'ubtExtBusca') return;
+          _ubtExt.q = e.target.value;
+          clearTimeout(_ubtExtTimer);
+          _ubtExtTimer = setTimeout(() => _ubtLoadExtrato(false), 300);
+        });
+        ext.addEventListener('click', (e) => {
+          const t = e.target.closest('[data-ubt-tipo]');
+          if(t){
+            _ubtExt.tipo = t.getAttribute('data-ubt-tipo');
+            ext.querySelectorAll('[data-ubt-tipo]').forEach(x => x.classList.toggle('is-active', x === t));
+            _ubtLoadExtrato(false); return;
+          }
+          const m = e.target.closest('[data-ubt-ext-mais]');
+          if(m){ m.disabled = true; m.textContent = 'Carregando…'; _ubtLoadExtrato(true); return; }
+          const a = e.target.closest('[data-ubt-ver-aluno]');
+          if(a) _ubtVerAluno(a.getAttribute('data-ubt-ver-aluno'));
+        });
+      }
       const gs = document.getElementById('ubtGrantSaveBtn');
       if(gs) gs.addEventListener('click', _ubtDoGrant);
       document.querySelectorAll('#ubtGrantModal [data-close-modal]').forEach(b =>
         b.addEventListener('click', () => document.getElementById('ubtGrantModal').classList.remove('active')));
     }
-    await Promise.all([_ubtLoadCarteiras(), _ubtLoadExtrato(), _ubtLoadCustos()]);
+    // o extrato usa os nomes e e-mails das contas: carteiras primeiro
+    await _ubtLoadCarteiras();
+    await Promise.all([_ubtLoadExtrato(false), _ubtLoadCustos()]);
   }
 
   // Cor determinística por concurso (mesma sigla → mesma cor, sempre).
@@ -63498,6 +63584,8 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
       (contasRes.data || []).forEach(c => { saldoBy[c.user_id] = Number(c.saldo); ilimBy[c.user_id] = !!c.ilimitado; });
       const examMap = {};
       (typeof examsCache !== 'undefined' ? examsCache : []).forEach(e => { examMap[String(e.id)] = e; });
+      _ubtPorId = {};
+      contasCache.forEach(r => { if(r.user_id) _ubtPorId[r.user_id] = { name: r.nome || r.email || '(sem nome)', email: r.email || '' }; });
       _ubtUsers = contasCache
         .filter(r => r.user_id && !_contaEhAdmin(r))
         .map(r => {
@@ -63518,7 +63606,9 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
           };
         })
         .sort((a,b) => (b.saldo || 0) - (a.saldo || 0));
+      _ubtCacheAluno = {};   // saldo novo: o extrato aberto é lido de novo
       _ubtRenderCarteiras();
+      if(_ubtAberto) _ubtCarregaAluno(_ubtAberto);
     } catch(e){ console.warn('[ubt carteiras]', e); if(box) box.innerHTML = '<div class="card" style="text-align:center;padding:2.5rem"><p class="card-body" style="margin:0">Erro ao carregar carteiras.</p></div>'; }
   }
 
@@ -63532,6 +63622,7 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
     const c2 = document.getElementById('count-ubt-carteiras'); if(c2) c2.textContent = _ubtUsers.length;
     if(!rows.length){ box.innerHTML = '<div class="empty-state">Nenhum aluno encontrado.</div>'; return; }
     box.innerHTML = '<div class="activities-tab-timeline">' + rows.map(u => {
+      const aberto = _ubtAberto === u.user_id;
       const initials = (u.name || '?').trim().split(/\s+/).slice(0,2).map(w => (w[0]||'')).join('').toUpperCase() || '?';
       const examChip = u.examLabel
         ? `<span class="atl-item-type" style="color:${u.color};border-color:${u.color};background:transparent">${esc(u.examLabel)}</span>`
@@ -63541,12 +63632,13 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
         : '—';
       const action = u.linked
         ? `<div style="display:flex;gap:.4rem;align-items:center;justify-content:flex-end;flex-wrap:wrap">
+             <button class="btn btn-ghost btn-sm" type="button" aria-expanded="${aberto ? 'true' : 'false'}">${aberto ? 'fechar extrato' : 'ver extrato'}</button>
              <button class="btn btn-ghost btn-sm" data-ubt-ilim="${esc(u.user_id)}" data-on="${u.ilimitado?'0':'1'}" title="${u.ilimitado?'Remover Falcoins ilimitados':'Dar Falcoins ilimitados (não debita)'}" style="${u.ilimitado?'color:var(--accent);border-color:var(--accent)':''}">${u.ilimitado?'ilimitado ✓':'tornar ilimitado'}</button>
              <button class="btn btn-ghost btn-sm" data-ubt-grant="${esc(u.user_id)}" data-name="${esc(u.name)}">+ adicionar</button>
            </div>`
         : `<span style="font-size:.66rem;color:var(--text-mute);font-family:var(--mono)">sem login ainda</span>`;
       return `
-        <div class="atl-item" style="border-left-color:${u.color};cursor:default">
+        <div class="atl-item ubt-row${aberto ? ' ubt-aberto' : ''}" data-ubt-row="${esc(u.user_id)}" style="border-left-color:${u.color}" title="Clique para ver o extrato">
           <div class="atl-item-icon" style="color:${u.color};font-family:var(--serif)">${esc(initials)}</div>
           <div class="atl-item-body">
             <div class="atl-item-head">
@@ -63559,42 +63651,194 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
             <div style="font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:1.05rem;color:var(--text)">${saldoTxt}</div>
             ${action}
           </div>
-        </div>`;
+        </div>` + (aberto ? `<div class="ubt-ext" data-ubt-ext="${esc(u.user_id)}">${_ubtPainelAlunoHtml(u.user_id)}</div>` : '');
     }).join('') + '</div>';
   }
 
-  async function _ubtLoadExtrato(){
-    const box = document.getElementById('ubtExtratoTable');
+  function _ubtToggleAluno(uid){
+    _ubtAberto = _ubtAberto === uid ? null : uid;
+    _ubtRenderCarteiras();
+    if(_ubtAberto && !_ubtCacheAluno[_ubtAberto]) _ubtCarregaAluno(_ubtAberto);
+  }
+
+  // Vindo do Extrato geral: abre a carteira do aluno com o extrato dele.
+  function _ubtVerAluno(uid){
+    const u = _ubtUsers.find(x => x.user_id === uid);
+    if(!u) return;
+    const s = document.getElementById('ubt-search'); if(s) s.value = u.email || u.name;
+    _ubtAberto = uid;
+    const tab = document.querySelector('#group-ubitokens .tab[data-tab="ubt-carteiras"]'); if(tab) tab.click();
+    _ubtRenderCarteiras();
+    if(!_ubtCacheAluno[uid]) _ubtCarregaAluno(uid);
+    const row = document.querySelector('#ubtCarteirasTable [data-ubt-row="' + CSS.escape(uid) + '"]');
+    if(row) row.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
+
+  // O valor pago das compras feitas na Greenn (venda → vendas.payments). Sem acesso ou sem venda: fica sem valor.
+  async function _ubtPagos(linhas){
+    const ids = [...new Set(linhas.filter(l => l.origem === 'compra' && l.meta && l.meta.greenn_sale_id).map(l => String(l.meta.greenn_sale_id)))];
+    const out = {};
+    for(let i = 0; i < ids.length; i += 100){
+      const { data, error } = await supabase.schema('vendas').from('payments').select('gateway_transaction_id, amount, status')
+        .eq('gateway', 'greenn').in('gateway_transaction_id', ids.slice(i, i + 100));
+      if(error){ console.warn('[ubt pagos]', error.message); return out; }
+      (data || []).forEach(p => { const k = String(p.gateway_transaction_id); if(!out[k] || p.status === 'paid') out[k] = p; });
+    }
+    return out;
+  }
+  function _ubtPagoDe(l, pagos){ return l.meta && l.meta.greenn_sale_id ? pagos[String(l.meta.greenn_sale_id)] || null : null; }
+
+  function _ubtLinhaHtml(l, pagos, comAluno){
+    const d = Number(l.delta);
+    const sale = l.meta && l.meta.greenn_sale_id ? String(l.meta.greenn_sale_id) : '';
+    const p = _ubtPagoDe(l, pagos);
+    const extra = l.origem === 'compra'
+      ? '<div class="ubt-pago">' + (p ? (p.status === 'refunded' ? 'Reembolsada · ' : 'Pago ' + esc(_ubtBRL(p.amount)) + ' · ') : '') +
+        (sale ? 'venda Greenn ' + esc(sale) : 'sem venda da Greenn ligada') + '</div>'
+      : '';
+    let aluno = '';
+    if(comAluno){
+      const u = _ubtPorId[l.user_id], naLista = _ubtUsers.some(x => x.user_id === l.user_id);
+      const nome = u ? u.name : (_ubtNomeExtra[l.user_id] || '—');
+      aluno = '<td class="ubt-aluno">' + (naLista ? '<button type="button" class="ubt-link" data-ubt-ver-aluno="' + esc(l.user_id) + '" title="Abrir a carteira e o extrato deste aluno">' + esc(nome) + '</button>' : esc(nome))
+        + (u && u.email ? '<span>' + esc(u.email) + '</span>' : '') + '</td>';
+    }
+    return '<tr' + (l.origem === 'compra' ? ' class="ubt-compra"' : '') + '>'
+      + '<td class="ubt-dt">' + esc(_ubtFmtDt(l.criado_em)) + '</td>' + aluno
+      + '<td><span class="ubt-chip ubt-' + esc(l.origem || 'x') + '">' + esc(_UBT_ROTULO[l.origem] || l.origem || '—') + '</span></td>'
+      + '<td class="ubt-desc">' + esc(l.descricao || l.acao || '—') + extra + '</td>'
+      + '<td class="ubt-num ' + (d < 0 ? 'neg' : 'pos') + '">' + (d > 0 ? '+' : '') + _ubtN(d) + '</td>'
+      + '<td class="ubt-num">' + _ubtN(l.saldo_apos) + '</td></tr>';
+  }
+  function _ubtTabelaHtml(linhas, pagos, comAluno){
+    return '<div class="ubt-tabela"><table class="data-table" style="width:100%"><thead><tr><th>Data</th>' + (comAluno ? '<th>Aluno</th>' : '')
+      + '<th>Tipo</th><th>Descrição</th><th style="text-align:right">ƒ</th><th style="text-align:right">Saldo</th></tr></thead><tbody>'
+      + linhas.map(l => _ubtLinhaHtml(l, pagos, comAluno)).join('') + '</tbody></table></div>';
+  }
+
+  // ── Extrato de um aluno (aberto nas Carteiras) ──
+  async function _ubtCarregaAluno(uid){
     try {
-      const lancRes = await supabase.schema('carteira').from('lancamentos')
-        .select('criado_em, user_id, delta, saldo_apos, descricao, origem, acao')
-        .order('criado_em', { ascending:false }).limit(300);
-      const lancs = lancRes.data || [];
-      const ids = [...new Set(lancs.map(l => l.user_id))];
-      const nameBy = {};
-      if(ids.length){
-        const pr = await supabase.schema('crm').from('user_profiles').select('user_id, display_name, nickname, handle').in('user_id', ids);
-        (pr.data || []).forEach(p => { nameBy[p.user_id] = p.display_name || p.nickname || (p.handle ? '@'+p.handle : '(sem nome)'); });
-      }
-      if(!box) return;
-      if(!lancs.length){ box.innerHTML = '<div class="card" style="text-align:center;padding:3rem 2rem"><p class="card-body" style="font-style:italic;margin:0">Sem movimentações ainda.</p></div>'; return; }
-      box.innerHTML = `
-        <table class="data-table" style="width:100%">
-          <thead><tr><th>Data</th><th>Aluno</th><th>Descrição</th><th style="text-align:right">UBT</th><th style="text-align:right">Saldo</th></tr></thead>
-          <tbody>
-            ${lancs.map(l => {
-              const d = Number(l.delta);
-              return `<tr>
-                <td style="font-family:var(--mono);font-size:.72rem;color:var(--text-mute);white-space:nowrap">${esc(_ubtFmtDt(l.criado_em))}</td>
-                <td style="font-size:.85rem">${esc(nameBy[l.user_id] || '—')}</td>
-                <td style="font-size:.85rem;color:var(--text-dim)">${esc(l.descricao || l.acao || l.origem || '—')}</td>
-                <td style="text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums;color:${d<0?'var(--text-dim)':'var(--green)'}">${d>0?'+':''}${_ubtN(d)}</td>
-                <td style="text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums">${_ubtN(l.saldo_apos)}</td>
-              </tr>`;
-            }).join('')}
-          </tbody>
-        </table>`;
-    } catch(e){ console.warn('[ubt extrato]', e); if(box) box.innerHTML = '<div class="card" style="text-align:center;padding:2.5rem"><p class="card-body" style="margin:0">Erro ao carregar extrato.</p></div>'; }
+      const { data, error } = await _fetchAllRowsAdm(() => supabase.schema('carteira').from('lancamentos')
+        .select('id, criado_em, user_id, delta, saldo_apos, descricao, origem, acao, meta').eq('user_id', uid), ['criado_em', 'id'], 'extrato do aluno');
+      if(error) throw error;
+      const linhas = (data || []).slice().sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)));
+      const pagos = await _ubtPagos(linhas);
+      const r = { compra: 0, nCompras: 0, pago: 0, temPago: false, cortesia: 0, concessao: 0, uso: 0, nUso: 0, estorno: 0, ultimaCompra: null };
+      linhas.forEach(l => {
+        const d = Number(l.delta) || 0;
+        if(l.origem === 'compra'){
+          r.compra += d; r.nCompras++; if(!r.ultimaCompra) r.ultimaCompra = l.criado_em;
+          const p = _ubtPagoDe(l, pagos); if(p && p.status !== 'refunded'){ r.pago += Number(p.amount) || 0; r.temPago = true; }
+        }
+        else if(l.origem === 'cortesia' || l.origem === 'bonus_boas_vindas') r.cortesia += d;
+        else if(l.origem === 'concessao') r.concessao += d;
+        else if(l.origem === 'uso'){ r.uso -= d; r.nUso++; }
+        else if(l.origem === 'estorno') r.estorno += d;
+      });
+      _ubtCacheAluno[uid] = { linhas, pagos, resumo: r, mostra: 50 };
+    } catch(e){ console.warn('[ubt aluno]', e); _ubtCacheAluno[uid] = { erro: true }; }
+    const box = document.querySelector('#ubtCarteirasTable [data-ubt-ext="' + CSS.escape(uid) + '"]');
+    if(box && _ubtAberto === uid) box.innerHTML = _ubtPainelAlunoHtml(uid);
+  }
+  function _ubtPainelAlunoHtml(uid){
+    const c = _ubtCacheAluno[uid];
+    if(!c) return '<div class="loading">Carregando</div>';
+    if(c.erro) return '<p class="ubt-vazio">Não foi possível abrir o extrato agora. Feche e abra de novo.</p>';
+    const r = c.resumo;
+    const caixa = (rot, val, sub) => '<div class="ubt-caixa"><span>' + rot + '</span><b>' + val + '</b>' + (sub ? '<em>' + sub + '</em>' : '') + '</div>';
+    let h = '<div class="ubt-resumo">'
+      + caixa('Comprou', 'ƒ ' + _ubtN(r.compra), (r.nCompras ? r.nCompras + (r.nCompras === 1 ? ' compra' : ' compras') : 'nenhuma compra') + (r.temPago ? ' · ' + esc(_ubtBRL(r.pago)) + ' pagos' : ''))
+      + caixa('Última compra', r.ultimaCompra ? esc(_ubtFmtDt(r.ultimaCompra)) : '—', '')
+      + caixa('Cortesias e bônus', 'ƒ ' + _ubtN(r.cortesia), '')
+      + caixa('Adicionados pela equipe', 'ƒ ' + _ubtN(r.concessao), '')
+      + caixa('Gastou com IA', 'ƒ ' + _ubtN(r.uso), r.nUso ? r.nUso + (r.nUso === 1 ? ' uso' : ' usos') : '')
+      + (r.estorno ? caixa('Estornos', 'ƒ ' + _ubtN(r.estorno), '') : '')
+      + '</div>';
+    if(!c.linhas.length) return h + '<p class="ubt-vazio">Nenhuma movimentação ainda.</p>';
+    h += _ubtTabelaHtml(c.linhas.slice(0, c.mostra), c.pagos, false);
+    if(c.linhas.length > c.mostra) h += '<div class="ubt-mais"><button type="button" class="btn btn-ghost btn-sm" data-ubt-mais-aluno="' + esc(uid) + '">Ver mais (' + (c.linhas.length - c.mostra) + ')</button></div>';
+    return h;
+  }
+
+  // ── Extrato geral: busca por aluno, filtro por tipo e "Ver mais" ──
+  function _ubtExtBarraHtml(){
+    return '<div class="ubt-barra">'
+      + '<div class="field ubt-busca"><label for="ubtExtBusca">Aluno</label><input class="field-input" type="text" id="ubtExtBusca" placeholder="nome ou e-mail" autocomplete="off" value="' + esc(_ubtExt.q) + '"></div>'
+      + '<div class="seg ubt-tipos" role="group" aria-label="Tipo de movimentação">' + _UBT_TIPOS.map(([k, rot]) => '<button type="button" class="seg-btn' + (_ubtExt.tipo === k ? ' is-active' : '') + '" data-ubt-tipo="' + k + '">' + rot + '</button>').join('') + '</div>'
+      + '</div><div class="ubt-resumo-linha" id="ubtExtResumo" aria-live="polite"></div><div id="ubtExtLista"></div>';
+  }
+  function _ubtFiltro(q){
+    if(_ubtExt.tipo) q = q.in('origem', _UBT_ORIGENS[_ubtExt.tipo]);
+    if(_ubtExt.ids) q = q.in('user_id', _ubtExt.ids);
+    return q;
+  }
+  async function _ubtNomesDe(ids){
+    const faltam = ids.filter(id => id && !_ubtPorId[id] && !_ubtNomeExtra[id]);
+    if(!faltam.length) return;
+    const pr = await supabase.schema('crm').from('user_profiles').select('user_id, display_name, nickname, handle').in('user_id', faltam);
+    (pr.data || []).forEach(p => { _ubtNomeExtra[p.user_id] = p.display_name || p.nickname || (p.handle ? '@' + p.handle : '(sem nome)'); });
+  }
+  async function _ubtLoadExtrato(mais){
+    const box = document.getElementById('ubtExtratoTable');
+    if(!box) return;
+    if(!document.getElementById('ubtExtLista')) box.innerHTML = _ubtExtBarraHtml();
+    const lista = document.getElementById('ubtExtLista'), resumo = document.getElementById('ubtExtResumo');
+    const seq = ++_ubtExt.seq;
+    if(!mais){
+      _ubtExt.linhas = []; _ubtExt.pagos = {}; _ubtExt.fim = false; _ubtExt.total = null;
+      const t = _ubtExt.q.toLowerCase().trim();
+      const achados = t ? _ubtUsers.filter(u => u.name.toLowerCase().includes(t) || (u.email || '').toLowerCase().includes(t)).map(u => u.user_id) : null;
+      _ubtExt.idsTotal = achados ? achados.length : 0;
+      _ubtExt.ids = achados ? achados.slice(0, _UBT_MAX_IDS) : null;
+      if(achados && !achados.length){ resumo.textContent = ''; lista.innerHTML = '<div class="empty-state">Nenhum aluno com esse nome ou e-mail.</div>'; return; }
+      lista.innerHTML = '<div class="loading">Carregando</div>';
+    }
+    try {
+      const de = _ubtExt.linhas.length;
+      const [pg, cnt] = await Promise.all([
+        _ubtFiltro(supabase.schema('carteira').from('lancamentos').select('id, criado_em, user_id, delta, saldo_apos, descricao, origem, acao, meta'))
+          .order('criado_em', { ascending: false }).order('id', { ascending: false }).range(de, de + _UBT_PAG - 1),
+        mais ? Promise.resolve(null) : _ubtFiltro(supabase.schema('carteira').from('lancamentos').select('id', { count: 'exact', head: true }))
+      ]);
+      if(seq !== _ubtExt.seq) return;
+      if(pg.error) throw pg.error;
+      const novas = pg.data || [];
+      await _ubtNomesDe([...new Set(novas.map(l => l.user_id))]);
+      Object.assign(_ubtExt.pagos, await _ubtPagos(novas));
+      if(seq !== _ubtExt.seq) return;
+      _ubtExt.linhas = _ubtExt.linhas.concat(novas);
+      _ubtExt.fim = novas.length < _UBT_PAG;
+      if(cnt && !cnt.error) _ubtExt.total = cnt.count;
+      _ubtPintaExtrato();
+      if(!mais) await _ubtExtResumo(seq);
+    } catch(e){
+      console.warn('[ubt extrato]', e);
+      if(seq === _ubtExt.seq) lista.innerHTML = '<div class="card" style="text-align:center;padding:2.5rem"><p class="card-body" style="margin:0">Erro ao carregar o extrato. Tente de novo.</p></div>';
+    }
+  }
+  function _ubtPintaExtrato(){
+    const lista = document.getElementById('ubtExtLista'); if(!lista) return;
+    if(!_ubtExt.linhas.length){ lista.innerHTML = '<div class="empty-state">Nenhuma movimentação com esse filtro.</div>'; return; }
+    lista.innerHTML = _ubtTabelaHtml(_ubtExt.linhas, _ubtExt.pagos, true)
+      + (_ubtExt.fim ? '' : '<div class="ubt-mais"><button type="button" class="btn btn-ghost btn-sm" data-ubt-ext-mais>Ver mais</button></div>');
+  }
+  async function _ubtExtResumo(seq){
+    const el = document.getElementById('ubtExtResumo'); if(!el) return;
+    let t = _ubtExt.total == null ? '' : (_ubtExt.total + (_ubtExt.total === 1 ? ' movimentação' : ' movimentações'));
+    if(_ubtExt.tipo === 'compra'){
+      // as compras são poucas: soma todas as do filtro (Falcoins e o valor pago na Greenn)
+      const { data } = await _fetchAllRowsAdm(() => _ubtFiltro(supabase.schema('carteira').from('lancamentos').select('id, delta, origem, meta')), 'id', 'compras do extrato');
+      if(seq !== _ubtExt.seq) return;
+      const rows = data || [], pagos = await _ubtPagos(rows);
+      if(seq !== _ubtExt.seq) return;
+      let rs = 0, temRs = false;
+      rows.forEach(r => { const p = _ubtPagoDe(r, pagos); if(p && p.status !== 'refunded'){ rs += Number(p.amount) || 0; temRs = true; } });
+      t = rows.length + (rows.length === 1 ? ' compra' : ' compras') + ' · ƒ ' + _ubtN(rows.reduce((s, r) => s + (Number(r.delta) || 0), 0))
+        + (temRs ? ' · ' + _ubtBRL(rs) + ' pagos na Greenn' : '');
+    }
+    if(_ubtExt.ids && _ubtExt.idsTotal > _ubtExt.ids.length) t += ' · a busca achou ' + _ubtExt.idsTotal + ' alunos; aparecem os ' + _ubtExt.ids.length + ' primeiros (escreva mais do nome ou o e-mail)';
+    el.textContent = t;
   }
 
   async function _ubtLoadCustos(){
