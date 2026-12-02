@@ -861,6 +861,8 @@
         + (x.status === 'falhou' && x.erro ? '<span class="nx-ger-ativ erro">' + esc(x.erro) + '</span>' : '')
         + '<span class="nx-ger-acoes"><button type="button" class="nx-item-acao" data-ger-ver="' + esc(x.id) + '">Ver</button>'
         + (S.super && ativa ? '<button type="button" class="nx-item-acao" data-ger-cancelar="' + esc(x.id) + '">' + (S.gerCancelar === x.id ? 'Clique de novo' : 'Cancelar') + '</button>' : '')
+        // a geração que falhou continua do ponto em que parou (o que já foi feito e pago fica)
+        + (S.super && x.status === 'falhou' ? '<button type="button" class="nx-item-acao" data-ger-retomar="' + esc(x.id) + '" title="Continua do ponto em que parou; o que já foi feito não é refeito">' + (S.gerRetomar === x.id ? 'Clique de novo' : 'Retomar') + '</button>' : '')
         + (x.edicao_id && x.numero ? '<button type="button" class="nx-item-acao" data-nx-ed="' + Number(x.numero) + '">Abrir o rascunho</button>' : '') + '</span></li>';
     }).join('') + '</ul>';
     return h + '<p class="nx-nota">Cerca de US$ 5 a 12 por edição (o gasto real aparece em cada geração) e de 30 a 60 minutos.</p></div>';
@@ -916,6 +918,18 @@
     S.gerCancelar = null;
     try{ await chamarGerador({ acao: 'cancelar', id: id }); toast('Geração cancelada.'); }
     catch(e){ toast('Não cancelou: ' + ((e && e.message) || e), 'error'); }
+    await carregarGeracoes(); pintarGer();
+  }
+  // Retomar (dois cliques, como o Cancelar): a geração que falhou volta a rodar da etapa em que parou.
+  async function retomarGeracao(id){
+    if(S.gerRetomar !== id){
+      S.gerRetomar = id; pintarGer();
+      setTimeout(function(){ if(S.gerRetomar === id){ S.gerRetomar = null; pintarGer(); } }, 4000);
+      return;
+    }
+    S.gerRetomar = null;
+    try{ await chamarGerador({ acao: 'retomar', id: id }); toast('Geração retomada do ponto em que parou. O andamento aparece aqui.'); }
+    catch(e){ toast('Não retomou: ' + ((e && e.message) || e), 'error'); }
     await carregarGeracoes(); pintarGer();
   }
   // O resultado de uma geração: as etapas com o gasto, os avisos e a edição montada (para comparar com a nº 1).
@@ -1276,6 +1290,7 @@
       if(ev.target.closest('[data-ger-agora]')){ abrirAgora(); return; }
       if((b = ev.target.closest('[data-ger-ver]'))){ verGeracao(b.getAttribute('data-ger-ver')); return; }
       if((b = ev.target.closest('[data-ger-cancelar]'))){ cancelarGeracao(b.getAttribute('data-ger-cancelar')); return; }
+      if((b = ev.target.closest('[data-ger-retomar]'))){ retomarGeracao(b.getAttribute('data-ger-retomar')); return; }
       if(ev.target.closest('[data-nx-receita]')){ if(typeof window._admAbrirPrompt === 'function') window._admAbrirPrompt('news-edicao'); return; }
       if((b = ev.target.closest('[data-nx-vista]'))){ S.vista = b.getAttribute('data-nx-vista'); pintar(); return; }
       if((b = ev.target.closest('[data-tr-sel]'))){ S.trSel = Number(b.getAttribute('data-tr-sel')); pintar(); return; }
