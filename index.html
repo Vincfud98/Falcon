@@ -2610,14 +2610,18 @@ html:not([data-visual="cartoes"]) #blockStage .video-block.vb-destaque .vb-info{
   html:not([data-visual="cartoes"]) #blockStage .video-block .vb-info{padding-top:0}
 }
 /* Botões do bloco: só o ícone, apagados; acendem com o mouse no bloco (no toque ficam mais visíveis). */
-html:not([data-visual="cartoes"]) #blockStage .block-actions{gap:.1rem;opacity:.55;transition:opacity .2s ease}
-html:not([data-visual="cartoes"]) #blockStage .block-wrap:hover > .block-header .block-actions,
-html:not([data-visual="cartoes"]) #blockStage .block-actions:focus-within{opacity:1}
-html:not([data-visual="cartoes"]) #blockStage .block-actions .block-action-btn{border-color:transparent;background:transparent;color:var(--text-mute);padding:.35rem .4rem}
+/* O apagado fica em cada botão, e não na fileira: assim o botão LIGADO ("Ver depois" já na lista,
+   "Parei aqui" marcado) fica aceso e dourado sempre, como nos Cartões. Sem o texto "Na lista",
+   que o Corrido esconde, a cor é o que mostra que o bloco já está guardado. */
+html:not([data-visual="cartoes"]) #blockStage .block-actions{gap:.1rem}
+html:not([data-visual="cartoes"]) #blockStage .block-actions .block-action-btn{border-color:transparent;background:transparent;color:var(--text-mute);padding:.35rem .4rem;opacity:.55;transition:opacity .2s ease}
+@media (pointer:coarse){ html:not([data-visual="cartoes"]) #blockStage .block-actions .block-action-btn{opacity:.85} }
+html:not([data-visual="cartoes"]) #blockStage .block-wrap:hover > .block-header .block-actions .block-action-btn,
+html:not([data-visual="cartoes"]) #blockStage .block-actions:focus-within .block-action-btn{opacity:1}
 html:not([data-visual="cartoes"]) #blockStage .block-actions .block-action-btn:hover{color:var(--accent)}
+html:not([data-visual="cartoes"]) #blockStage .block-actions .block-action-btn.on{color:var(--accent);opacity:1}
 html:not([data-visual="cartoes"]) #blockStage .block-actions .block-action-btn > span{display:none}
 html:not([data-visual="cartoes"]) #blockStage .block-actions .block-action-btn svg{width:14px;height:14px}
-@media (pointer:coarse){ html:not([data-visual="cartoes"]) #blockStage .block-actions{opacity:.85} }
 /* "Marcar como lido / assistido / resolvido" continua no fim do bloco, sem a linha em volta. */
 html:not([data-visual="cartoes"]) #blockStage .block-footer{border-top:0;padding-top:0;margin-top:.4rem}
 html:not([data-visual="cartoes"]) #blockStage .block-footer .block-action-btn{border-color:transparent;color:var(--text-mute);padding:.3rem .4rem}
@@ -32449,10 +32453,14 @@ Blocks.discussion = Blocks.comments;
 // unidade (setupQuickTooltips no mount). O aria-label continua pro leitor de
 // tela — data-tip é só visual.
 // extra: botões próprios do tipo de bloco (o Expandir do artefato), no fim da fila de ações.
+// Dica e rótulo de leitor de tela do "Ver depois": dizem se o bloco já está na lista (no Corrido
+// o botão é só o ícone, sem o texto "Na lista"). Usada no desenho e quando o estado muda.
+function _vdRotulo(naLista){ return naLista ? 'Na lista: agendar ou tirar da playlist' : 'Ver depois: agendar ou deixar na playlist'; }
+window._vdRotulo = _vdRotulo;
 function blockActions(block, ctx, extra){
   const inList = Store.isInReadingList(ctx.unitId, block.id);
   const aqui   = Store.isResumeBlock(ctx.unitId, block.id);
-  const rotList = 'Ver depois: agendar ou deixar na playlist';
+  const rotList = _vdRotulo(inList);
   const rotAqui = aqui ? 'Desmarcar "parei aqui"' : 'Parei aqui';
   // "Ver depois" abre um menu com DUAS saídas (agendar no calendário ou só
   // guardar na playlist) em vez de alternar direto — por isso é aria-haspopup.
@@ -69790,6 +69798,8 @@ Renderers.unit.mount = function(stageEl, route){
       btn.classList.toggle('on', !!naLista);
       btn.innerHTML = Icons.readingList + `<span>${naLista?'Na lista':'Ver depois'}</span>`;
       btn.setAttribute('aria-expanded', 'false');
+      btn.setAttribute('data-tip', window._vdRotulo(!!naLista));
+      btn.setAttribute('aria-label', window._vdRotulo(!!naLista));
       btn.removeAttribute('title'); // legado: botões antigos ainda vinham com title
     }
     const opt = wrap.querySelector('[data-vd="playlist"]');
@@ -77257,6 +77267,43 @@ Renderers.search = function(route){
     }
   }
 
+  // Verbetes (a página #/verbete/<id>): acha pelo nome, por um dos outros nomes ou pela explicação,
+  // sem ligar para acento e maiúscula (como o índice dos verbetes). Quem bate no nome vem primeiro.
+  // São os mesmos verbetes do índice (os que têm explicação), de todas as matérias. Visitante não
+  // abre a página do verbete, então não vê o grupo.
+  const verbeteHits = [];
+  if(!q.startsWith('@') && window.TextMarks && window.VerbetePagina && !VerbetePagina.visitante()){
+    const fq = TextMarks.dobra(q);
+    // a dobra mantém o comprimento do texto: a posição achada no texto dobrado vale no original
+    const marcaV = (txt, max) => {
+      const s = String(txt || '');
+      const i = TextMarks.dobra(s).indexOf(fq);
+      if(i < 0) return Util.esc(s.slice(0, max)) + (s.length > max ? '…' : '');
+      const ini = Math.max(0, i - 60), fim = Math.min(s.length, i + fq.length + 80);
+      return (ini > 0 ? '…' : '') + Util.esc(s.slice(ini, i)) + '<mark>' + Util.esc(s.slice(i, i + fq.length)) + '</mark>'
+        + Util.esc(s.slice(i + fq.length, fim)) + (fim < s.length ? '…' : '');
+    };
+    const achados = [];
+    TextMarks.verbetes().filter(TextMarks.temDefinicao).forEach(function(v){
+      const nomes = TextMarks.nomesDoVerbete(v).map(stripHtml).filter(Boolean);
+      const principal = nomes[0] || stripHtml(v.term);
+      const def = stripHtml(v.resumo && String(v.resumo).trim() ? v.resumo : v.definition);
+      const outro = nomes.find(n => TextMarks.dobra(n).indexOf(fq) >= 0);
+      let peso = -1;
+      if(nomes.some(n => TextMarks.dobra(n) === fq)) peso = 0;
+      else if(outro) peso = 1;
+      else if(TextMarks.dobra(stripHtml(v.definition)).indexOf(fq) >= 0) peso = 2;
+      if(peso < 0) return;
+      let ex;
+      if(peso === 2) ex = marcaV(stripHtml(v.definition), 160);
+      else if(outro && outro !== principal) ex = 'Também chamado ' + marcaV(outro, 80) + ' · ' + Util.esc(def.length > 140 ? def.slice(0, 140) + '…' : def);
+      else ex = Util.esc(def.length > 160 ? def.slice(0, 160) + '…' : def);
+      achados.push({ peso, principal, hit: { href: '#/verbete/' + encodeURIComponent(v.id), crumb: 'Verbete' + (v.tipo ? ' · ' + v.tipo : ''), title: principal, excerpt: ex } });
+    });
+    achados.sort((a, b) => a.peso - b.peso || a.principal.localeCompare(b.principal, 'pt-BR', { sensitivity: 'base' }));
+    achados.slice(0, MAX_PER_GROUP).forEach(a => verbeteHits.push(a.hit));
+  }
+
   // Fase 2.3 — Busca de usuários. Trigger especial: query iniciando
   // com "@" busca SÓ usuários (oculta outros grupos pra dar foco).
   // Sem "@" inicial, ainda busca usuários como grupo adicional.
@@ -77316,13 +77363,13 @@ Renderers.search = function(route){
 
   const total = userIsExclusive
     ? userHits.length
-    : (unitHits.length + paraHits.length + blockHits.length + noteHits.length + userHits.length);
+    : (verbeteHits.length + unitHits.length + paraHits.length + blockHits.length + noteHits.length + userHits.length);
 
   const body = total === 0
     ? `<div class="search-empty">Nada encontrado${userIsExclusive ? ' — nenhum usuário com esse @' : ''}. Tente outro termo ou verifique a grafia.</div>`
     : userIsExclusive
       ? renderUsers()
-      : `${renderUsers()}${renderGroup('Unidades', unitHits)}${renderGroup('Parágrafos', paraHits)}${renderGroup('Blocos de aprendizado', blockHits)}${renderGroup('Minhas notas', noteHits)}`;
+      : `${renderUsers()}${renderGroup('Verbetes', verbeteHits)}${renderGroup('Unidades', unitHits)}${renderGroup('Parágrafos', paraHits)}${renderGroup('Blocos de aprendizado', blockHits)}${renderGroup('Minhas notas', noteHits)}`;
 
   return `<div class="search-page">${header}
     ${userIsExclusive ? '' : '<div class="search-ov" id="searchOv" data-q="' + Util.attr(q) + '" data-unidades="' + Util.attr(JSON.stringify(Array.from(unidadesTexto.entries()).sort((a, b) => b[1] - a[1]).slice(0, 8).map(e => e[0]))) + '" data-midias="' + Util.attr(JSON.stringify(mediaHits.slice(0, 6))) + '" data-trechos="' + Util.attr(JSON.stringify(BuscaOverview.escolherTrechos(trechosTexto, unidadesTexto))) + '"></div>'}
