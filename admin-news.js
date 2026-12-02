@@ -334,7 +334,7 @@
 
   function ladoHtml(){
     return '<aside>'
-      + '<div class="nx-papel"><b>Nível de admin: Falcon News.</b> Quem tem esse nível vê só esta área: as edições, o texto em cada idioma, as imagens, as recomendações e as colunas. Não vê alunos, vendas nem o resto do painel. O superadmin também entra aqui, revisa e publica.</div>'
+      + '<div class="nx-papel"><b>Nível de admin: News da Falcon.</b> Quem tem esse nível vê só esta área: as edições, o texto em cada idioma, as imagens, as recomendações e as colunas. Não vê alunos, vendas nem o resto do painel. O superadmin também entra aqui, revisa e publica.</div>'
       + '<div class="nx-cx"><h3>Fila de edições</h3>' + filaHtml()
       + '<div class="nx-info"><b>Como o rascunho nasce:</b> a IA segue a receita (aba Fontes e receita da IA), busca os fatos da semana só nas fontes ligadas, confere cada fato na página oficial e numa segunda fonte (o que diverge cai; sem segunda fonte, a notícia vem marcada "só fonte oficial"), escreve nos quatro idiomas sabendo o que já saiu nas edições anteriores, monta o "Já caiu na prova" com o banco (tópicos do edital, itens de prova e frases das unidades), propõe os verbetes e escreve o Treine guardando, em cada item, o trecho da edição que o responde.</div></div>'
       + gerHtml()
@@ -1160,7 +1160,7 @@
     var c = S.ed.coluna || {}, L = c[COL.lang] || {};
     return '<div class="nx-col"><div class="nx-col-topo"><h3>Coluna do convidado · vale para a edição inteira</h3>'
       + '<button type="button" class="btn btn-ghost btn-sm" data-col-tirar>' + (COL.tirar ? 'Clique de novo para tirar' : 'Tirar a coluna desta edição') + '</button></div>'
-      + '<p class="nx-ajuda" style="margin:0 0 .9rem">Aparece logo depois da manchete, em destaque, só para quem tem conta paga. O professor convidado pode receber o nível "Falcon News" só para escrever a coluna.</p>'
+      + '<p class="nx-ajuda" style="margin:0 0 .9rem">Aparece logo depois da manchete, em destaque, só para quem tem conta paga. O professor convidado pode receber o nível "News da Falcon" só para escrever a coluna.</p>'
       + (COL.profs && COL.profs.length ? '<div class="field"><label>Professor do catálogo (preenche o nome, a linha e a foto)</label><select data-col-prof><option value="">Escolher…</option>'
           + COL.profs.map(function(p){ return '<option value="' + p.id + '"' + (String(c.professor_id || '') === String(p.id) ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</select></div>' : '')
       + '<div class="nx-linha"><div class="field"><label>Autor (professor convidado)</label><input type="text" data-col="autor" value="' + esc(c.autor || '') + '"></div>'
