@@ -1,4 +1,4 @@
-/* Falcon · Admin · The Fortnightly Herald (Falcon News), pacote 2, 01/12/2026. Igual à aba Admin da maquete aprovada.
+/* Falcon · Admin · The Peregrine Herald (Falcon News), pacote 2, 01/12/2026. Igual à aba Admin da maquete aprovada.
    Super-aba "Falcon News": quem tem só o nível "Falcon News" (área news, SQL 188) vê só esta área.
    À esquerda, o papel do nível e a fila de edições; à direita, o editor da edição: as notícias (subir, tirar), o texto
    em cada idioma, "por que importa", os itens do "Já caiu na prova" (do banco), as matérias, a foto (legenda e licença,
@@ -150,7 +150,31 @@
   function esc(s){ return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   function toast(m, t){ try{ if(window.ueToast) window.ueToast(m, t || 'success'); }catch(_){ } }
   function diaHora(iso){ var d = new Date(iso); return isNaN(d.getTime()) ? '' : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' às'); }
-  function quinzena(ini){ var p = String(ini).slice(0, 10).split('-'); return (Number(p[2]) <= 15 ? '1ª' : '2ª') + ' quinzena de ' + MESES[Number(p[1]) - 1] + ' de ' + p[0]; }
+  // o período da edição: "16 a 30 de novembro de 2026", "30 de novembro a 6 de dezembro de 2026"
+  function periodo(ini, fim){
+    var a = String(ini).slice(0, 10).split('-').map(Number), b = String(fim || ini).slice(0, 10).split('-').map(Number);
+    var dia = function(d){ return d === 1 ? '1º' : String(d); };
+    if(a[0] === b[0] && a[1] === b[1]) return dia(a[2]) + ' a ' + dia(b[2]) + ' de ' + MESES[b[1] - 1] + ' de ' + b[0];
+    return dia(a[2]) + ' de ' + MESES[a[1] - 1] + (a[0] !== b[0] ? ' de ' + a[0] : '') + ' a ' + dia(b[2]) + ' de ' + MESES[b[1] - 1] + ' de ' + b[0];
+  }
+  // a hora de agendar: a segunda da edição (data_edicao) às 5h30 de Brasília; se já passou, a próxima segunda, 5h30
+  function horaDeAgendar(){
+    var d = String((S.ed && S.ed.data_edicao) || '').slice(0, 10);
+    var q = d ? new Date(d + 'T05:30:00-03:00') : null;
+    if(!q || isNaN(q.getTime()) || q.getTime() <= Date.now() + 60000){
+      var sp = new Date(Date.now() - 3 * 3600000), dias = (8 - sp.getUTCDay()) % 7 || 7;
+      q = new Date(Date.UTC(sp.getUTCFullYear(), sp.getUTCMonth(), sp.getUTCDate() + dias, 8, 30));   // 5h30 de Brasília = 8h30 UTC
+    }
+    return q;
+  }
+  function rotuloHora(iso){
+    var d = new Date(iso); if(isNaN(d.getTime())) return '';
+    var p = {};
+    new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'long', day: '2-digit', month: '2-digit', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' })
+      .formatToParts(d).forEach(function(x){ p[x.type] = x.value; });
+    return p.weekday + ', ' + p.day + '/' + p.month + ', às ' + Number(p.hour) + 'h' + p.minute;
+  }
+
   function hojeISO(){ var d = new Date(), z = function(n){ return String(n).padStart(2, '0'); }; return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); }
   function noticiaSel(){ return S.noticias.filter(function(n){ return n.id === S.sel; })[0] || null; }
   function txt(n, l){ return (n.textos && n.textos[l]) || {}; }
@@ -158,16 +182,14 @@
   function nomeArquivo(u){ return decodeURIComponent(String(u || '').split('?')[0].split('/').pop() || ''); }
   function estiloUma(){ if(document.getElementById('nxCss')) return; var st = document.createElement('style'); st.id = 'nxCss'; st.textContent = CSS; document.head.appendChild(st); }
 
-  // A próxima quinzena depois da última edição: 1 a 15, depois 16 ao fim do mês.
-  function proximaQuinzena(){
+  // A semana seguinte à última edição: começa no dia em que ela terminou e fecha no domingo seguinte, às 18h
+  // (o mesmo cálculo do news-gerar v4).
+  function proximaSemana(){
     var ult = S.edicoes[0];
     if(!ult) return null;
-    var p = String(ult.periodo_fim).slice(0, 10).split('-').map(Number), ano = p[0], mes = p[1], d = p[2];
-    var z = function(n){ return String(n).padStart(2, '0'); };
-    var ini, fim;
-    if(d <= 15){ ini = ano + '-' + z(mes) + '-16'; fim = ano + '-' + z(mes) + '-' + z(new Date(ano, mes, 0).getDate()); }
-    else { if(mes === 12){ ano++; mes = 1; } else mes++; ini = ano + '-' + z(mes) + '-01'; fim = ano + '-' + z(mes) + '-15'; }
-    return { numero: ult.numero + 1, ini: ini, fim: fim };
+    var ini = String(ult.periodo_fim).slice(0, 10), d = new Date(ini + 'T12:00:00Z');
+    d.setUTCDate(d.getUTCDate() + ((7 - d.getUTCDay()) % 7 || 7));
+    return { numero: ult.numero + 1, ini: ini, fim: d.toISOString().slice(0, 10) };
   }
 
   // ── leitura ──
@@ -291,18 +313,20 @@
   // ── desenho ──
   function filaHtml(){
     var h = '';
-    var px = proximaQuinzena();
+    var px = proximaSemana();
     if(px){
-      var terminou = px.fim < hojeISO(), diaPub = diaSeguinteISO(px.fim);
-      h += '<li><b>Nº ' + px.numero + '</b> · ' + esc(quinzena(px.ini)) + '<br>A IA monta o rascunho sozinha à 0h05 de ' + dataCurta(diaPub) + ' (o dia de publicar), com os fatos da quinzena. A equipe revisa e o superadmin publica.'
+      var terminou = px.fim <= hojeISO(), diaPub = diaSeguinteISO(px.fim);
+      h += '<li><b>Nº ' + px.numero + '</b> · ' + esc(periodo(px.ini, px.fim)) + '<br>A IA monta o rascunho sozinha no domingo, ' + dataCurta(px.fim) + ', às 18h, com os fatos da semana. A equipe revisa, o superadmin agenda e a edição sai na segunda, ' + dataCurta(diaPub) + ', às 5h30.'
         + '<br><span class="nx-st">Agendada</span><br><span class="nx-ger-acoes">'
         + (S.super && terminou ? '<button type="button" class="btn btn-sm" data-ger-agora>Gerar agora</button>' : '')
         + '<button type="button" class="btn btn-ghost btn-sm" data-nx-nova-edicao>Começar à mão</button></span></li>';
     }
     S.edicoes.forEach(function(e){
-      var st = e.status === 'publicada' ? ['pub', 'Publicada'] : e.status === 'revisao' ? ['pronta', 'Pronta para publicar'] : ['rev', 'Em revisão'];
+      // agendada: sai sozinha na hora marcada (SQL 197); se a hora passou e ela não saiu, o robô não conseguiu publicar
+      var ag = e.status !== 'publicada' && e.publicar_em, atras = ag && new Date(e.publicar_em).getTime() < Date.now() - 120000;
+      var st = e.status === 'publicada' ? ['pub', 'Publicada'] : atras ? ['rev', 'Não saiu na hora marcada'] : ag ? ['pronta', 'Agendada: ' + rotuloHora(e.publicar_em)] : e.status === 'revisao' ? ['pronta', 'Pronta para publicar'] : ['rev', 'Em revisão'];
       var linha = e.status === 'publicada' ? 'Publicada em ' + diaHora(e.publicada_em) : 'Rascunho criado em ' + diaHora(e.criado_em);
-      h += '<li data-nx-ed="' + e.numero + '" class="' + (e.numero === S.numero ? 'is-on' : '') + '"><b>Nº ' + e.numero + '</b> · ' + esc(quinzena(e.periodo_ini)) + '<br>' + esc(linha)
+      h += '<li data-nx-ed="' + e.numero + '" class="' + (e.numero === S.numero ? 'is-on' : '') + '"><b>Nº ' + e.numero + '</b> · ' + esc(periodo(e.periodo_ini, e.periodo_fim)) + '<br>' + esc(linha)
         + '<br><span class="nx-st ' + st[0] + '">' + st[1] + '</span></li>';
     });
     return '<ul class="nx-fila">' + h + '</ul>';
@@ -312,7 +336,7 @@
     return '<aside>'
       + '<div class="nx-papel"><b>Nível de admin: Falcon News.</b> Quem tem esse nível vê só esta área: as edições, o texto em cada idioma, as imagens, as recomendações e as colunas. Não vê alunos, vendas nem o resto do painel. O superadmin também entra aqui, revisa e publica.</div>'
       + '<div class="nx-cx"><h3>Fila de edições</h3>' + filaHtml()
-      + '<div class="nx-info"><b>Como o rascunho nasce:</b> a IA segue a receita (aba Fontes e receita da IA), busca os fatos da quinzena só nas fontes ligadas, confere cada fato na página oficial e numa segunda fonte (o que diverge cai; sem segunda fonte, a notícia vem marcada "só fonte oficial"), escreve nos quatro idiomas sabendo o que já saiu nas edições anteriores, monta o "Já caiu na prova" com o banco (tópicos do edital, itens de prova e frases das unidades), propõe os verbetes e escreve o Treine guardando, em cada item, o trecho da edição que o responde.</div></div>'
+      + '<div class="nx-info"><b>Como o rascunho nasce:</b> a IA segue a receita (aba Fontes e receita da IA), busca os fatos da semana só nas fontes ligadas, confere cada fato na página oficial e numa segunda fonte (o que diverge cai; sem segunda fonte, a notícia vem marcada "só fonte oficial"), escreve nos quatro idiomas sabendo o que já saiu nas edições anteriores, monta o "Já caiu na prova" com o banco (tópicos do edital, itens de prova e frases das unidades), propõe os verbetes e escreve o Treine guardando, em cada item, o trecho da edição que o responde.</div></div>'
       + gerHtml()
       + '</aside>';
   }
@@ -888,10 +912,10 @@
       '<button type="button" class="btn btn-ghost" data-nx-fechar>Voltar</button><button type="button" class="btn" data-ger-teste-ir>Gerar o teste</button>');
   }
   function abrirAgora(){
-    var px = proximaQuinzena(); if(!px) return;
+    var px = proximaSemana(); if(!px) return;
     modal('Gerar o rascunho da nº ' + px.numero + ' agora', 'Geração automática',
-      '<p class="nx-modal-txt">A IA monta o rascunho da ' + esc(quinzena(px.ini)) + ' agora, em vez de esperar a 0h05 do dia de publicar. O rascunho aparece na fila como "Em revisão" e a equipe recebe o aviso no sino. Nada vai para os alunos antes do Publicar.</p>'
-      + '<p class="nx-modal-txt">Custo: cerca de US$ 5 a 12. Leva de 30 a 60 minutos.</p><p class="nx-erro" id="nxGerErro" hidden></p>',
+      '<p class="nx-modal-txt">A IA monta o rascunho da semana de ' + esc(periodo(px.ini, px.fim)) + ' agora, em vez de esperar o domingo às 18h. O que sair depois de agora fica para a semana seguinte. O rascunho aparece na fila como "Em revisão" e a equipe recebe o aviso no sino. Nada vai para os alunos antes de agendar ou publicar.</p>'
+      + '<p class="nx-modal-txt">Custo: cerca de US$ 5 a 8. Leva de 30 a 60 minutos.</p><p class="nx-erro" id="nxGerErro" hidden></p>',
       '<button type="button" class="btn btn-ghost" data-nx-fechar>Voltar</button><button type="button" class="btn" data-ger-agora-ir>Gerar agora</button>');
   }
   async function pedirGeracao(corpo, bt){
@@ -1088,8 +1112,8 @@
     var t = S.el.querySelector('[data-nx-txt="titulo"]'); if(t) t.focus();
   }
   async function novaEdicao(){
-    var px = proximaQuinzena(); if(!px) return;
-    var r = await cont().from('news_edicoes').insert({ numero: px.numero, periodo_ini: px.ini, periodo_fim: px.fim, data_edicao: px.fim }).select('numero');
+    var px = proximaSemana(); if(!px) return;
+    var r = await cont().from('news_edicoes').insert({ numero: px.numero, periodo_ini: px.ini, periodo_fim: px.fim, data_edicao: diaSeguinteISO(px.fim) }).select('numero');
     if(r.error){ toast('A edição não foi criada: ' + r.error.message, 'error'); return; }
     toast('Edição nº ' + px.numero + ' criada em rascunho.');
     await carregar(px.numero);
@@ -1252,6 +1276,18 @@
       pedirGeracao({ acao: 'gerar', tipo: 'teste', periodo_ini: ini, periodo_fim: fim }, bg); return;
     }
     if((bg = ev.target.closest('[data-ger-agora-ir]'))){ pedirGeracao({ acao: 'gerar', tipo: 'edicao' }, bg); return; }
+    if(ev.target.closest('[data-nx-agendar]') || ev.target.closest('[data-nx-desagendar]')){
+      var ba = ev.target.closest('[data-nx-agendar]') || ev.target.closest('[data-nx-desagendar]'), marca = !!ev.target.closest('[data-nx-agendar]');
+      var quando = marca ? horaDeAgendar() : null, rot0 = ba.textContent;
+      ba.disabled = true; ba.textContent = marca ? 'Agendando…' : 'Desmarcando…';
+      if(marca && !(await gravarPendentes())){ ba.disabled = false; ba.textContent = rot0; return; }
+      var ra = await sb().schema('conteudo').rpc('news_agendar', { p_numero: S.ed.numero, p_quando: quando ? quando.toISOString() : null });
+      if(ra.error){ ba.disabled = false; ba.textContent = rot0; toast((marca ? 'Não agendou: ' : 'Não desmarcou: ') + ra.error.message, 'error'); return; }
+      fecharModal();
+      toast(marca ? 'Edição nº ' + S.ed.numero + ' agendada: ' + rotuloHora(quando) + '. Sai sozinha, com o aviso no sino.' : 'Agendamento desmarcado. A edição não sai sozinha.');
+      await carregar(S.ed.numero);
+      return;
+    }
     if(ev.target.closest('[data-nx-confirma-pub]')){
       var bt = ev.target.closest('[data-nx-confirma-pub]'); bt.disabled = true; bt.textContent = 'Publicando…';
       if(!(await gravarPendentes())){ bt.disabled = false; bt.textContent = 'Publicar agora'; return; }
@@ -1266,10 +1302,15 @@
   function abrirPublicar(){
     var abertas = S.noticias.filter(function(n){ return !n.fora; }).length;
     var col = colunaVazia(S.ed.coluna) ? 'sem coluna' : 'a coluna do convidado';
-    modal('Publicar a edição nº ' + S.ed.numero, 'The Fortnightly Herald',
+    var ag = S.ed.publicar_em && S.ed.status !== 'publicada', q = horaDeAgendar();
+    modal('Publicar a edição nº ' + S.ed.numero, 'The Peregrine Herald',
       '<p class="nx-modal-txt">A edição vai para os alunos em português, inglês, espanhol e francês, com ' + abertas + ' notícias e ' + col + '. Cada conta ativa recebe o aviso no sino, uma vez só. O link "News" passa a aparecer no alto do app para todos.</p>'
-      + '<p class="nx-modal-txt">Sem conta, a pessoa lê só a manchete; na conta gratuita, a manchete e mais duas notícias, sem a coluna; na conta paga, tudo.</p>',
-      '<button type="button" class="btn btn-ghost" data-nx-fechar>Voltar</button><button type="button" class="btn" data-nx-confirma-pub>Publicar agora</button>');
+      + '<p class="nx-modal-txt">Sem conta, a pessoa lê só a manchete; na conta gratuita, a manchete e mais duas notícias, sem a coluna; na conta paga, tudo.</p>'
+      + (ag ? '<p class="nx-modal-txt"><b>Agendada: ' + esc(rotuloHora(S.ed.publicar_em)) + '.</b> Sai sozinha nessa hora. Dá para desmarcar ou publicar agora.</p>'
+            : '<p class="nx-modal-txt"><b>Agendar:</b> a edição sai sozinha ' + esc(rotuloHora(q)) + ', com o aviso no sino. Até lá, a equipe ainda pode corrigir, e dá para desmarcar.</p>'),
+      '<button type="button" class="btn btn-ghost" data-nx-fechar>Voltar</button>'
+      + (ag ? '<button type="button" class="btn btn-ghost" data-nx-desagendar>Desmarcar</button>' : '<button type="button" class="btn btn-ghost" data-nx-agendar>Agendar: ' + esc(rotuloHora(q)) + '</button>')
+      + '<button type="button" class="btn" data-nx-confirma-pub>Publicar agora</button>');
   }
 
   // ── eventos (um ouvinte por tela) ──
