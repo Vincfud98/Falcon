@@ -317,7 +317,7 @@
     if(px){
       var terminou = px.fim <= hojeISO(), diaPub = diaSeguinteISO(px.fim);
       h += '<li><b>Nº ' + px.numero + '</b> · ' + esc(periodo(px.ini, px.fim)) + '<br>A IA monta o rascunho sozinha no domingo, ' + dataCurta(px.fim) + ', às 18h, com os fatos da semana. A equipe revisa, o superadmin agenda e a edição sai na segunda, ' + dataCurta(diaPub) + ', às 5h30.'
-        + '<br><span class="nx-st">Agendada</span><br><span class="nx-ger-acoes">'
+        + '<br><span class="nx-st">Próxima</span><br><span class="nx-ger-acoes">'
         + (S.super && terminou ? '<button type="button" class="btn btn-sm" data-ger-agora>Gerar agora</button>' : '')
         + '<button type="button" class="btn btn-ghost btn-sm" data-nx-nova-edicao>Começar à mão</button></span></li>';
     }
