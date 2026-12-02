@@ -287,7 +287,7 @@
   }
   function listaHtml(){
     var h = '<div class="nvp-cx"><div class="nvp-topo"><h3>Novidades</h3><button type="button" class="btn" data-nvp="nova">+ Contar uma novidade</button></div>';
-    if(!S.lista.length) h += '<p class="nvp-vazio">Nenhuma novidade ainda. A primeira aparece para os alunos no quadro de abertura, na página Novidades e no botão do alto.</p>';
+    if(!S.lista.length) h += '<p class="nvp-vazio">Nenhuma novidade ainda. A primeira aparece para os alunos no quadro de abertura, na página Novidades e no item Novidades do menu da foto.</p>';
     h += S.lista.map(function(n){
       var st = estado(n), cls = st === 'publicada' ? 'pub' : st === 'agendada' ? 'agd' : 'ras';
       return '<div class="nvp-item' + (S.sel === n.id ? ' is-on' : '') + '" data-nvp-sel="' + n.id + '"><b><span class="nvp-chip ' + esc(n.tipo) + '">' + esc(ROT[n.tipo] || '') + '</span>' + esc(n.titulo) + '</b>'
@@ -360,7 +360,7 @@
     // para ficar tudo em dia
     var caps = S.capitulos;
     h += '<div class="nvp-cx"><h3>Para ficar tudo em dia</h3>'
-      + '<div class="nvp-check"><i class="ok">' + OK_SVG + '</i><div><b>Página Novidades, quadro e botão do alto</b><span class="nvp-ajuda">Entram sozinhos ao publicar.</span></div></div>'
+      + '<div class="nvp-check"><i class="ok">' + OK_SVG + '</i><div><b>Página Novidades, quadro e menu da foto</b><span class="nvp-ajuda">Entram sozinhos ao publicar.</span></div></div>'
       + '<div class="nvp-check"><i class="' + (f.manual && f.manualFeito ? 'ok">' + OK_SVG : 'falta">!') + '</i><div><b>Manual: o capítulo que explica</b><div class="nvp-linha">'
       + '<input type="text" id="nvpManual" list="nvpCaps" value="' + esc(f.manual) + '" placeholder="' + (caps ? 'Escolha ou escreva o título do capítulo' : 'Carregando os capítulos…') + '">'
       + '<datalist id="nvpCaps">' + (caps || []).map(function(c){ return '<option value="' + esc(c) + '">'; }).join('') + '</datalist>'
