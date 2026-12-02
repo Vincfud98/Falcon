@@ -378,7 +378,10 @@
           }).join('') + '</div></div>'
         + fotoHtml(n)
         + '<div class="field"><label>Fonte oficial</label><input type="text" data-nx-fonte="0|nome" value="' + esc(f.nome || '') + '" placeholder="Nome (ex.: Itamaraty)">'
-        + '<input type="url" data-nx-fonte="0|url" value="' + esc(f.url || '') + '" placeholder="https://" style="margin-top:.4rem"></div>'
+        + '<input type="url" data-nx-fonte="0|url" value="' + esc(f.url || '') + '" placeholder="https://" style="margin-top:.4rem">'
+        // a geração anota quando a segunda fonte deu outro dado (a terceira fonte desempatou; o texto usa o dado oficial, atribuído)
+        + (f.divergencia ? '<span class="nx-ajuda nx-erro"><b>Divergência entre as fontes:</b> ' + esc(f.divergencia) + ' O texto usa o dado da fonte oficial, atribuído a ela.</span>' : '')
+        + '</div>'
         + '<div class="field"><label>Segunda fonte (checagem por pares)</label><input type="text" data-nx-fonte="1|nome" value="' + esc(f2.nome || '') + '" placeholder="Agência Brasil, Agência Gov, ONU News…">'
         + '<input type="url" data-nx-fonte="1|url" value="' + esc(f2.url || '') + '" placeholder="https://" style="margin-top:.4rem">'
         // a geração marca a notícia que nenhuma segunda fonte da lista noticiou (vale o documento oficial; a equipe confere)
@@ -810,7 +813,7 @@
 
   // ── Geração automática (pacote 8, SQL 196): a IA monta o rascunho (função news-gerar) ──
   // Só o superadmin pede (custa IA). A geração de teste fica à parte: não vira edição e não aparece para ninguém.
-  var NOME_PASSO = { coleta: 'Coleta nas fontes', escolha: 'Escolha das notícias', conferencia: 'Conferência na segunda fonte', redacao: 'Redação e Para a prova',
+  var NOME_PASSO = { coleta: 'Coleta nas fontes', escolha: 'Escolha das notícias', conferencia: 'Conferência na segunda fonte', desempate: 'Desempate na terceira fonte', redacao: 'Redação e Para a prova',
     extras: 'Treine, flashcards e verbetes', traducao: 'Tradução', fotos: 'Fotos', montar: 'Montagem' };
   var LINGUA_PASSO = { en: 'inglês', es: 'espanhol', fr: 'francês' };
   var ST_GER = { na_fila: ['', 'Na fila'], rodando: ['rev', 'Gerando'], pronta: ['pub', 'Pronta'], falhou: ['', 'Falhou'], cancelada: ['', 'Cancelada'] };
