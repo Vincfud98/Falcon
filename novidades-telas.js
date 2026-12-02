@@ -27,6 +27,8 @@
     '.nvt-tp{font-family:var(--mono);font-size:1.1cqw;letter-spacing:.2em;color:#c8a97e;text-transform:uppercase}',
     '.nvt-vcard b{display:block;font-family:var(--serif-stable);font-weight:500;font-size:2.7cqw;margin:.4cqw 0 .5cqw;color:#f0ece4}',
     '.nvt-vcard p{font-size:1.55cqw;line-height:1.45;color:rgba(240,236,228,.78);margin:0 0 1.1cqw}',
+    '.nvt-pe{display:flex;gap:.8cqw;flex-wrap:wrap}',
+    '.nvt-bt.nvt-g{color:rgba(240,236,228,.7);border-color:rgba(240,236,228,.25)}',
     '.nvt-bt{display:inline-block;font-size:1.15cqw;letter-spacing:.16em;text-transform:uppercase;border:1px solid rgba(200,169,126,.5);padding:.6cqw 1.1cqw;border-radius:.3cqw;color:#c8a97e}',
     '.nvt-ce{display:flex;gap:1cqw;align-items:center;margin-top:1cqw;flex-wrap:wrap}',
     '.nvt-ce span.nvt-cb{width:4.2cqw;height:4.2cqw;border-radius:50%;border:1px solid rgba(200,169,126,.45);display:grid;place-items:center;color:#f0ece4;font-size:1.6cqw}',
@@ -207,7 +209,7 @@
     news: {
       html: function(){
         return '<div class="nvt-nw"><div class="nvt-nw-pag">' + copHTML('pt') + '</div>'
-          + '<div class="nvt-vcard nvt-nw-card"><span class="nvt-tp">Verbete · Termo</span><b>Decisão de capa</b><p>Nas COPs, a decisão política que abre o pacote final e resume o que a conferência concluiu. Não é obrigatória: quando falta consenso, como na COP31, as Partes aprovam só as decisões dos itens da agenda.</p><span class="nvt-bt">Abrir o verbete</span></div>'
+          + '<div class="nvt-vcard nvt-nw-card"><b>Decisão de capa</b><p>Nas COPs, a decisão política que abre o pacote final e resume o que a conferência concluiu. Não é obrigatória: quando falta consenso, como na COP31, as Partes aprovam só as decisões dos itens da agenda.</p><span class="nvt-pe"><span class="nvt-bt nvt-g">Google</span><span class="nvt-bt">Abrir verbete</span></span></div>'
           + '<div class="nvt-nw-box"><span class="nvt-k">Por que importa para o CACD</span><p>As decisões da COP31 tratam da implementação do Acordo de Paris depois da COP30, em Belém. Ligue a transição justa, os indicadores de adaptação e o TFFF ao papel do Brasil.</p>'
           + '<div class="nvt-nw-ed"><span><b>3.13.4</b>Meio ambiente<i>Política Internacional</i></span><span><b>4.7.1</b>O meio ambiente nas relações internacionais<i>Geografia</i></span><span><b>7.18</b>Direito Internacional do Meio Ambiente<i>Direito</i></span></div>'
           + '<div class="nvt-nw-cai">Cai muito em 13 de 23 provas · 49 itens · última em 2026</div>'
@@ -237,7 +239,7 @@
       html: function(){
         return '<div class="nvt-vu"><div class="nvt-vu-sum"><b>HB 01</b><span>1. O cenário europeu</span><span>2. As navegações</span><span>3. Bulas e tratados</span><span class="on">4. A divisão do mundo</span></div>'
           + '<div class="nvt-vu-ler"><div class="nvt-k">História do Brasil · Unidade 1</div><h4>A divisão do mundo e a chegada ao Brasil</h4><p>Assinado em 7 de junho de 1494, o <span class="nvt-gl" data-alvo="t">Tratado de Tordesilhas</span> foi um marco na história da diplomacia e do direito internacional. O acordo substituiu a linha papal por um novo meridiano, a 370 léguas a oeste de Cabo Verde.</p></div></div>'
-          + '<div class="nvt-vcard nvt-vu-card"><span class="nvt-tp">Verbete</span><b>Tratado de Tordesilhas</b><p>Acordo de 1494 em que Portugal e Castela dividiram entre si as terras fora da Europa.</p><span class="nvt-bt" data-alvo="abrir">Abrir o verbete</span></div>'
+          + '<div class="nvt-vcard nvt-vu-card"><b>Tratado de Tordesilhas</b><p>Acordo de 1494 em que Portugal e Castela dividiram entre si as terras fora da Europa.</p><span class="nvt-pe"><span class="nvt-bt nvt-g">Google</span><span class="nvt-bt" data-alvo="abrir">Abrir verbete</span></span></div>'
           + '<div class="nvt-vp"><div class="nvt-vp-in"><div class="nvt-vp-abc"><b>Verbetes</b>' + 'ABCDEFGHIJLMNOPQRSTUVZ'.split('').map(function(l){ return '<span class="' + (l === 'T' ? 'on' : '') + '">' + l + '</span>'; }).join('') + '</div>'
           + '<div class="nvt-vp-olho">Verbete</div><h4>Tratado de Tordesilhas</h4><p class="nvt-vp-linha">Acordo de 1494 em que Portugal e Castela dividiram entre si as terras fora da Europa.</p>'
           + '<div class="nvt-vp-grade"><div><p class="nvt-vp-def">O tratado criou uma linha imaginária a 370 léguas a oeste de Cabo Verde: a leste, Portugal; a oeste, Castela. Moldou a colonização da América do Sul e as primeiras fronteiras do Brasil.</p>'
