@@ -230,7 +230,8 @@
     var custo = (d.redacao || {}).custo_usd;
     var metaTile = '<div class="ne-cx"><span class="ne-lab">Alunos Pro que abriram</span><span class="ne-num">' + (pro ? p + '%' : '0') + '</span>'
       + '<span class="ne-dim">' + num(abriram) + ' de ' + num(pro) + ' alunos Pro hoje</span>'
-      + (pro ? semaforo(p, meta) : '')
+      // sem nenhuma visita contada ainda, o semáforo diria "abaixo da meta" sem ninguém ter tido chance de ser contado
+      + (pro && d.contando_desde ? semaforo(p, meta) : '<span class="ne-dim">A meta é ' + meta + '%.</span>')
       + (S.super ? (S.metaEd
           ? '<div class="ne-meta-ed"><label>Meta <input type="number" min="1" max="100" step="1" value="' + meta + '" data-ne-meta-v aria-label="Meta em porcentagem"> %</label>'
             + '<button type="button" class="btn btn-sm" data-ne-meta-gravar' + (S.metaGravando ? ' disabled' : '') + '>Gravar</button>'
