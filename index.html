@@ -94996,7 +94996,9 @@ const Novidades = (function(){
   const CH_VISTAS = 'falcon_nov_vistas', CH_DESDE = 'falcon_nov_desde', CH_QUADRO = 'falcon_nov_quadro_em';
   const X_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
   const PROX_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
-  const telas = {};        // pacote 3: chave → function(el, { parado, legenda })
+  const telas = {};        // pacote 3: chave → function(el, { parado, legenda }); vêm de novidades-telas.js
+  const TELAS_JS = 'novidades-telas.js?v=1';
+  let telasPromessa = null;
   let dono = null;         // de quem são os dados: o id da conta ou 'v' (visitante)
   let dados = null;        // { quadro, lista, nao_vistas, temAlguma }
   let carregando = null;
@@ -95016,6 +95018,22 @@ const Novidades = (function(){
   function chaveDono(){ const u = usuario(); return u ? String(u.id) : (ehVisitante() ? 'v' : null); }
   function rota(){ return (window.Router && Router.parse) ? Router.parse() : null; }
   function quando(iso){ const t = Date.parse(iso || ''); return isNaN(t) ? 0 : t; }
+  // As telas animadas (pacote 3) moram em novidades-telas.js e só carregam quando alguma novidade usa uma.
+  // Falhou? A novidade aparece sem a tela (só o texto), e a próxima vez tenta de novo.
+  function carregarTelas(itens){
+    const falta = (itens || []).some(function(n){ const m = n && n.midia; return !!(m && m.tipo === 'animacao' && m.chave && !telas[m.chave]); });
+    if(!falta) return Promise.resolve();
+    if(!telasPromessa){
+      telasPromessa = new Promise(function(ok){
+        const sc = document.createElement('script');
+        sc.src = TELAS_JS; sc.async = true;
+        sc.onload = function(){ ok(); };
+        sc.onerror = function(){ telasPromessa = null; sc.remove(); ok(); };
+        document.head.appendChild(sc);
+      });
+    }
+    return telasPromessa;
+  }
 
   // ── o visitante: o que ele viu fica no navegador ──
   function lsGet(k){ try{ return localStorage.getItem(k); }catch(_){ return null; } }
@@ -95154,7 +95172,9 @@ const Novidades = (function(){
           esperando = false; return;
         }
         esperando = false; tentouDe = k;
-        abrirQuadro(montarPaginas(d.quadro, d.lista), { marcar: true });
+        carregarTelas(d.quadro.concat(d.lista)).then(function(){
+          if(chaveDono() === k && !camada) abrirQuadro(montarPaginas(d.quadro, d.lista), { marcar: true });
+        });
       })();
     });
   }
@@ -95354,6 +95374,8 @@ const Novidades = (function(){
     const box = stage.querySelector('#nvPagina'); if(!box) return;
     const k = chaveDono();
     buscarLista().then(function(itens){
+      return itens ? carregarTelas(itens).then(function(){ return itens; }) : itens;
+    }).then(function(itens){
       if(!document.body.contains(box)) return;
       if(itens == null){ box.innerHTML = '<p class="nv-falhou">Não consegui abrir as novidades agora. Tente de novo daqui a pouco.</p>'; return; }
       // o que a pessoa ainda não tinha visto leva o selo "Nova" nesta visita
@@ -95412,8 +95434,10 @@ const Novidades = (function(){
       const item = { id: n.id, tipo: n.tipo, olho: n.olho, titulo: n.titulo, subtitulo: n.subtitulo, texto: n.texto, pontos: n.pontos || [], midia: n.midia || {},
         botao_texto: n.botao_texto, botao_destino: n.botao_destino, onde: n.onde, manual_capitulo: n.manual_capitulo, tour_passo: n.tour_passo,
         data: n.no_ar_desde || (n.publicar_em || new Date().toISOString()).slice(0, 10), publicada_em: n.publicar_em };
-      abrirQuadro(n.onde === 'lista' ? montarPaginas([], [item]) : montarPaginas([item], []), { previa: true });
-      return true;
+      return carregarTelas([item]).then(function(){
+        abrirQuadro(n.onde === 'lista' ? montarPaginas([], [item]) : montarPaginas([item], []), { previa: true });
+        return true;
+      });
     }, function(){ return false; });
   }
 
@@ -95421,6 +95445,7 @@ const Novidades = (function(){
     carregar: carregar, talvez: talvez, pintarTopo: pintarTopo, pintarPontoMenu: pintarPontoMenu,
     montarPagina: montarPagina, abrirQuadro: abrirQuadro, fecharQuadro: fecharQuadro, previa: previaDe,
     registrarTela: function(chave, fn){ if(chave && typeof fn === 'function') telas[chave] = fn; },
+    carregarTelas: carregarTelas, telas: function(){ return Object.keys(telas); },
     aberto: function(){ return !!camada; }
   };
 })();
