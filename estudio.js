@@ -101,7 +101,7 @@
     ferr: null, cor: { caneta: 'ouro', marca: 'yellow' }, larg: { caneta: 1, marca: 1 }, tracos: {},
     rec: 'parado', tempoBase: 0, tempoDesde: 0, marcas: [],
     secoes: [], secAtual: '', unidPronta: false,
-    real: { cam: null, tela: null }, permissao: '', bloqueio: { cam: '', mic: '' }, camInfo: '', profFoto: '', net: null, ptt: false, pdfCarregando: false, luz: null, estouroAte: 0, estourando: false, vozVista: false,
+    real: { cam: null, tela: null }, permissao: '', pedindo: '', bloqueio: { cam: '', mic: '' }, camInfo: '', profFoto: '', net: null, ptt: false, pdfCarregando: false, luz: null, estouroAte: 0, estourando: false, vozVista: false,
   };
   const PREF_EVENTO = ['conteudo', 'cena', 'ladoCam', 'split', 'ajustes', 'forma', 'terco', 'logo', 'nomeTxt', 'cargoTxt', 'zoomUnid', 'temaUnid', 'slides', 'slide', 'notas'];
   const PREF_APARELHO = ['qualidade', 'fps', 'audio', 'contagem', 'espelho', 'enq', 'dev', 'desfoque'];
@@ -889,6 +889,13 @@
     // pede os dois juntos (uma pergunta só do Chrome); se falhar, cada um sozinho: o que der certo funciona, e o que
     // falhar diz por quê (Chrome, sistema do computador, outro programa usando, aparelho que não existe)
     let st = null, eCam = null, eMic = null;
+    // enquanto o Chrome pergunta (o balão logo abaixo da barra de endereço), o estúdio diz o que fazer em vez de só "Ligando"
+    S.pedindo = '';
+    try{
+      const pc = (await navigator.permissions.query({ name: 'camera' })).state, pm = (await navigator.permissions.query({ name: 'microphone' })).state;
+      S.pedindo = pc === 'prompt' && pm === 'prompt' ? 'a câmera e o microfone' : pc === 'prompt' ? 'a câmera' : pm === 'prompt' ? 'o microfone' : '';
+    }catch(_){}
+    if(S.pedindo){ renderDispositivos(); if(S.aba === 'antes') renderPainel(); }
     try{ st = await pedir(true, true); }
     catch(e){
       let v = null, a = null;
@@ -898,6 +905,7 @@
       if(!v && !eCam) eCam = e;
       if(!a && !eMic) eMic = e;
     }
+    S.pedindo = '';
     S.bloqueio = { cam: eCam ? await motivo(eCam, 'camera') : '', mic: eMic ? await motivo(eMic, 'microphone') : '' };
     S.permissao = st ? 'ok' : (S.bloqueio.cam === 'sem' && S.bloqueio.mic === 'sem') ? 'sem' : 'negada';
     S.camInfo = '';
@@ -1672,7 +1680,7 @@
   function estadoCam(){
     const b = S.bloqueio || {}, temCam = !!(S.real.cam && S.real.cam.getVideoTracks().length);
     const cena = montarCena().cena, noQuadro = temCam && S.camOn && cena !== 'apresentacao' && cena !== 'vazio';
-    const txt = !temCam ? (S.permissao === 'sem' || b.cam === 'sem' ? 'Não achei câmera' : b.cam ? 'Câmera não liberada' : 'Ligando a câmera…')
+    const txt = !temCam ? (S.permissao === 'sem' || b.cam === 'sem' ? 'Não achei câmera' : b.cam ? 'Câmera não liberada' : S.pedindo ? 'Esperando você permitir' : 'Ligando a câmera…')
       : !S.camOn ? 'Câmera desligada' : !noQuadro ? 'Fora do quadro nesta cena' : (cena === 'so-camera' ? 'Em destaque' : 'No quadro') + (Desfoque.saida() ? ' · fundo desfocado' : '');
     return { temCam: temCam, noQuadro: noQuadro, txt: txt };
   }
@@ -1688,6 +1696,7 @@
       : S.profFoto ? '<img src="' + esc(S.profFoto) + '" alt="">' : '<span class="ini">' + esc(ini) + '</span>';
     let h = '<div class="fonte cam-card' + (noQuadro ? ' on' : '') + '"><span class="mini">' + mini + '</span><span class="txt"><b>' + esc(nome) + '</b><span id="camEstado">' + esc(estado) + '</span></span>'
       + (temCam ? '<button class="olho' + (S.camOn ? ' on' : '') + '" type="button" data-acao="minhaCam" title="' + (S.camOn ? 'Desligar a câmera (sai do quadro)' : 'Ligar a câmera') + '" aria-label="' + (S.camOn ? 'Desligar a câmera' : 'Ligar a câmera') + '">' + (S.camOn ? IC.olho : IC.olhoOff) + '</button>' : '') + '</div>';
+    if(S.pedindo) h += '<div class="caixa ouro"><h4>O Chrome está perguntando</h4><p>Logo abaixo da barra de endereço, à esquerda, o Chrome pergunta se a Falcon pode usar ' + esc(S.pedindo) + '. Clique em Permitir. Se o balão sumiu, clique no ícone da câmera na barra de endereço.</p></div>';
     h += avisoBloqueio();
     if(S.real.cam){
       const bloq = gravando() ? ' disabled' : '';
@@ -1744,7 +1753,7 @@
     L.push(capOk && nav.tipo ? ['ok', 'Navegador pronto para gravar' + (window.RestrictionTarget ? '' : ' (o que ficar por cima do quadro também entra na gravação)') + ', em ' + (nav.ext === 'mp4' ? 'MP4' : 'WebM') + '.'] : ['er', 'Este navegador não grava o quadro. Use o Google Chrome ou o Microsoft Edge no computador.']);
     const bl = S.bloqueio || {}, porque = function(m){ return m === 'sem' ? 'não achei no computador' : m === 'ocupada' ? 'outro programa está usando' : 'não está liberado: veja na coluna da esquerda como liberar'; };
     if(S.permissao === 'negada' || S.permissao === 'sem') L.push(['er', S.permissao === 'sem' ? 'Não achei câmera nem microfone neste computador.' : 'A câmera e o microfone não estão liberados: veja na coluna da esquerda como liberar.']);
-    else if(!S.real.cam) L.push(['es', 'Ligando a câmera e o microfone…']);
+    else if(!S.real.cam) L.push(['es', S.pedindo ? 'Esperando você permitir ' + S.pedindo + ': clique em Permitir, no balão do Chrome logo abaixo da barra de endereço.' : 'Ligando a câmera e o microfone…']);
     else {
       L.push(S.real.cam.getVideoTracks().length ? ['ok', 'Câmera ligada' + (S.camInfo ? ': ' + S.camInfo : '') + '.'] : ['at', 'Sem câmera (' + porque(bl.cam).replace(/^não está liberado/, 'não está liberada') + '): dá para gravar só a apresentação.']);
       if(!S.real.cam.getAudioTracks().length) L.push(['er', 'Sem microfone (' + porque(bl.mic) + '): a gravação sai muda.']);
