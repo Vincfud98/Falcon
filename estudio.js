@@ -203,6 +203,7 @@
     let _metaT = {};
     function salvarMeta(a, ja){
       if(!ja){ clearTimeout(_metaT[a.meta.chave]); _metaT[a.meta.chave] = setTimeout(function(){ salvarMeta(a, true); }, 1500); return Promise.resolve(); }
+      a.meta.visto = Date.now();   // sinal de vida: outra aba do estúdio não retoma um envio que esta aba ainda faz
       return Base.put('gravacoes', Object.assign({}, a.meta)).catch(function(){});
     }
     async function cabecalhos(extra){ return Object.assign({ Authorization: 'Bearer ' + await token(), apikey: SUPABASE_KEY, 'Tus-Resumable': '1.0.0' }, extra || {}); }
@@ -298,7 +299,10 @@
       aviso();
     }
     return {
-      ouvir: function(fn, pronto, limite){ ouvinte = fn; aoPronto = pronto; aoLimite = limite; },
+      ouvir: function(fn, pronto, limite){
+        ouvinte = fn; aoPronto = pronto; aoLimite = limite;
+        setInterval(function(){ A.forEach(function(a){ if(!a.meta.pronto && !a.meta.erro) salvarMeta(a, true); }); }, 20000);
+      },
       // começa uma gravação nova (o upload é criado já; se falhar, tenta de novo a cada pedaço)
       comecar: async function(meta){
         const a = { meta: Object.assign({ total: 0, enviados: 0, fim: false, pronto: false, uploadUrl: null }, meta), idx: [], mem: new Map(), tent: 0, msg: '' };
@@ -357,7 +361,8 @@
       ocupado: function(){ return Array.from(A.values()).some(function(a){ return !a.meta.pronto && !a.meta.erro; }); },
       // as gravações deste computador que não terminaram de subir (a aba fechou, a internet caiu, o computador desligou)
       retomar: async function(uid){
-        const metas = (await Base.todos('gravacoes').catch(function(){ return []; })).filter(function(m){ return m.uid === uid && !A.has(m.chave); });
+        // (sem sinal de vida há mais de 1 minuto: a aba que gravava ou enviava fechou)
+        const metas = (await Base.todos('gravacoes').catch(function(){ return []; })).filter(function(m){ return m.uid === uid && !A.has(m.chave) && !(m.visto && Date.now() - m.visto < 60000); });
         for(const m of metas){
           const pecas = (await Base.pedacos(m.chave).catch(function(){ return []; })).sort(function(x, y){ return x.seq - y.seq; });
           const a = { meta: m, idx: [], mem: new Map(), tent: 0, msg: '' };
@@ -1647,6 +1652,7 @@
     try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function(){}); }catch(_){}
     try{ if(navigator.storage && navigator.storage.estimate){ const e = await navigator.storage.estimate(); S.espacoLivre = Math.max(0, (e.quota || 0) - (e.usage || 0)); } }catch(_){}
     Envio.retomar(S.uid).then(renderEnvio);
+    setTimeout(function(){ Envio.retomar(S.uid).then(renderEnvio); }, 70000);   // a aba anterior acabou de fechar: o sinal de vida dela vence em 1 minuto
     ligarCamera();
     if(navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', listarDispositivos);
   }
