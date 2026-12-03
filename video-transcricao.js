@@ -91,7 +91,8 @@
     }).join(' ');
   }
 
-  // o fundo de verdade atrás do bloco (no visual "Corrido" o bloco é transparente): o vídeo grudado precisa dele
+  // o fundo de verdade do bloco (no visual "Em cartões" é o do cartão; no "Corrido" o bloco é transparente e vale o
+  // de trás): o vídeo grudado precisa dele
   function fundoDe(el){
     for(let n = el; n && n.nodeType === 1; n = n.parentElement){
       const c = getComputedStyle(n).backgroundColor;
@@ -121,7 +122,7 @@
       +   '<div class="vb-trans-lista" tabindex="0">'
       +     ps.map(function(p, i){
               return '<p class="vb-trans-p" data-vt-i="' + i + '">'
-                + '<button type="button" class="vb-trans-t" data-vt-t="' + Math.floor(p.ini) + '" aria-label="Levar o vídeo até ' + fmt(p.ini) + '">' + fmt(p.ini) + '</button>'
+                + '<button type="button" class="vb-trans-t" data-vt-t="' + p.ini + '" aria-label="Levar o vídeo até ' + fmt(p.ini) + '">' + fmt(p.ini) + '</button>'
                 + '<span class="vb-trans-x">' + frases(p) + '</span>'
                 + (comTutor ? '<button type="button" class="vb-trans-tutor" data-vt-tutor="' + Math.floor(p.ini) + '" data-tip="Perguntar ao tutor sobre este trecho" aria-label="Perguntar ao tutor sobre este trecho">' + emb + '</button>' : '')
                 + '</p>';
@@ -190,7 +191,7 @@
         const sobra = window.innerHeight - topo - layout.offsetHeight;
         sim = sobra >= 320;
         if(sim){
-          sec.style.setProperty('--vt-fundo', fundoDe(sec.parentElement) || 'var(--bg)');
+          sec.style.setProperty('--vt-fundo', fundoDe(sec) || 'var(--bg)');
           lista.style.maxHeight = Math.max(200, Math.min(520, sobra - 150)) + 'px';
         }
       }
@@ -246,7 +247,7 @@
     lista.addEventListener('click', function(e){
       const tb = e.target.closest('[data-vt-t]');
       if(tb){
-        const t = Number(tb.getAttribute('data-vt-t')) || 0;
+        const t = Number(tb.getAttribute('data-vt-t')) || 0;   // o segundo exato (com décimo), para cair dentro do trecho
         if(window.TutorMidia) window.TutorMidia.tocarEm(sec, t);
         else { const pl = player(); if(pl) pl.ir(t); }
         return;
@@ -256,7 +257,7 @@
       if(fr){
         const sel = window.getSelection ? window.getSelection() : null;
         if(sel && !sel.isCollapsed) return;
-        const t = Math.floor(Number(fr.getAttribute('data-vt-a')) || 0);
+        const t = Number(fr.getAttribute('data-vt-a')) || 0;   // o segundo exato da frase (arredondar para baixo caía na anterior)
         if(window.TutorMidia) window.TutorMidia.tocarEm(sec, t);
         else { const pl = player(); if(pl) pl.ir(t); }
         return;
