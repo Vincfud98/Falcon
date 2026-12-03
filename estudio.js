@@ -1168,7 +1168,7 @@
   })();
 
   // ═══════════════════════════ GRAVAR ═══════════════════════════
-  const Grav = { aba: null, guarda: null, faixa: false, rec: null, chave: null, gravId: null, seq: 0, mime: '', ext: '', w: 0, h: 0, relogio: null, modo: '' };
+  const Grav = { aba: null, guarda: null, faixa: false, rec: null, chave: null, gravId: null, seq: 0, mime: '', ext: '', w: 0, h: 0, relogio: null, modo: '', vigiaPag: null, pag: null };
   function escolherMime(){
     const L = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
     const t = L.find(function(x){ return window.MediaRecorder && MediaRecorder.isTypeSupported(x); }) || '';
@@ -1269,7 +1269,7 @@
       if(rec.onstop) rec.onstop();
     };
     try{
-      w = new Worker('estudio-gravador.js?v=1');
+      w = new Worker('estudio-gravador.js?v=2');
       const pv = new window.MediaStreamTrackProcessor({ track: vt, maxBufferSize: 4 });
       let canal = null;
       if(somNo){
@@ -1279,13 +1279,19 @@
         ouvido.port.postMessage({ porta: canal.port1 }, [canal.port1]);
         somNo.connect(ouvido);
       }
-      const resposta = new Promise(function(ok){ responder = ok; setTimeout(function(){ ok({ tipo: 'falhou', msg: 'a faixa não respondeu' }); }, 8000); });
+      // a faixa só diz "pronto" quando o compressor de vídeo já devolveu imagem (até 3 s o do Mac + 3 s o do processador)
+      const resposta = new Promise(function(ok){ responder = ok; setTimeout(function(){ ok({ tipo: 'falhou', msg: 'a faixa não respondeu' }); }, 12000); });
       w.onmessage = function(ev){
         const m = ev.data || {};
         if(m.tipo === 'pronto' || m.tipo === 'falhou') responder(m);
         else if(m.tipo === 'dados'){ const b = new Blob([m.buf], { type: 'video/mp4' }); if(rec.state !== 'inactive' && rec.ondataavailable && !fila.length) rec.ondataavailable({ data: b }); else fila.push(b); }
         else if(m.tipo === 'erro'){ console.warn('[estúdio] gravador', m.msg); if(rec.onerror) rec.onerror({ error: { message: m.msg } }); }
-        else if(m.tipo === 'fim'){ rec.estat = m.estat; console.info('[estúdio] gravação: ' + JSON.stringify(m.estat)); fechar(); }
+        else if(m.tipo === 'fim'){
+          rec.estat = m.estat;
+          const x = m.estat || {};
+          console.info('[estúdio] gravação: ' + JSON.stringify({ compressor: x.compressor, aquecimentoMs: x.aquecimentoMs, quadros: x.quadros, repetidos: x.repetidos, descartados: x.descartados, maiorBuracoMs: x.maiorBuracoMs, segundosAbaixoDe20: x.segundosAbaixoDe20, faixaPreta: x.faixaPreta, erro: x.erro }));
+          fechar();
+        }
       };
       w.onerror = function(e){
         responder({ tipo: 'falhou', msg: (e && e.message) || 'a faixa parou' });
@@ -1296,6 +1302,7 @@
         [pv.readable].concat(canal ? [canal.port2] : []));
       const r = await resposta;
       if(r.tipo !== 'pronto'){ console.warn('[estúdio] gravador numa faixa separada não abriu; vai o do Chrome:', r.msg); largar(); return null; }
+      rec.compressor = r.compressor || '';
     }catch(e){ console.warn('[estúdio] gravador numa faixa separada não abriu; vai o do Chrome:', e); largar(); return null; }
     const despejar = function(){ while(fila.length && rec.ondataavailable) rec.ondataavailable({ data: fila.shift() }); };
     rec.start = function(){ if(rec.state !== 'inactive' || fechado) return; rec.state = 'recording'; despejar(); w.postMessage({ tipo: 'comecar' }); };
@@ -1370,13 +1377,20 @@
     Grav.aba = aba;
     const vt = aba.getVideoTracks()[0], semSomAba = !aba.getAudioTracks().length;
     vt.addEventListener('ended', function(){ if(gravando() && Grav.aba === aba) parar('O Chrome parou de gravar a aba (alguém clicou em "Parar de compartilhar"). O que foi gravado até aqui está salvo.'); });
-    if(S.contagem) await contagem();
     const q = QUAL[S.qualidade];
     const somTrack = Mixer.iniciar(aba);
     const desistir = function(msg){ pararGuarda(); Mixer.parar(); aba.getTracks().forEach(function(t){ t.stop(); }); Grav.aba = null; S.rec = 'parado'; renderTopo(); renderBarra(); toast(msg, true); };
     // 1º o gravador numa faixa separada (a página ocupada não tira imagem do vídeo); se este Chrome não tiver o que ela
-    // precisa, o gravador do próprio Chrome com o guarda (o jeito de antes)
-    let rec = await criarGravadorFaixa(vt, Mixer.no(), q), guarda = null;
+    // precisa, o gravador do próprio Chrome com o guarda (o jeito de antes). Ele se prepara DURANTE a contagem e só fica
+    // pronto quando o compressor de vídeo já devolveu imagem: a gravação nunca começa congelada (03/12: no teste do
+    // dono, o compressor levou 16 s para soltar a 1ª imagem e o começo saiu parado, só com a voz).
+    S.rec = 'contando'; renderTopo(); renderBarra();
+    let preparado = false;
+    const pRec = criarGravadorFaixa(vt, Mixer.no(), q).then(function(r){ preparado = true; return r; });
+    if(S.contagem) await contagem();
+    if(!preparado) $('#prog').insertAdjacentHTML('beforeend', '<div class="contagem prep">Preparando o gravador…</div>');
+    let rec = await pRec, guarda = null;
+    const avisoPrep = $('#prog .contagem.prep'); if(avisoPrep) avisoPrep.remove();
     if(rec) m = { tipo: 'video/mp4', base: 'video/mp4', ext: 'mp4' };
     else {
       guarda = criarGuarda(vt, q.w, q.h);
@@ -1406,6 +1420,7 @@
     Grav.rec = rec;
     S.rec = 'gravando'; S.tempoBase = 0; S.tempoDesde = performance.now(); S.marcas = []; S.tracosNaGravacao = true;
     Relogio.gravacao('comecou');
+    vigiarPagina();
     if(S.conteudo === 'unidade' && S.secAtual) marcarSecao();
     else if(S.conteudo === 'slides' && nSlides()) marcarSlide();
     clearInterval(Grav.relogio);
@@ -1421,6 +1436,25 @@
     else if(S.rec === 'pausado'){ S.tempoDesde = performance.now(); S.rec = 'gravando'; try{ Grav.rec.resume(); }catch(_){} Relogio.gravacao('retomou'); }
     marcarGravando();
     renderTopo(); renderBarra();
+  }
+  // A CAIXA-PRETA (SQL 209): como a gravação saiu, guardado junto dela, para o próximo teste dizer onde a imagem cai.
+  // A página mede só as próprias travas (o maior tempo sem conseguir rodar nada); o resto vem da faixa do gravador.
+  function vigiarPagina(){
+    clearInterval(Grav.vigiaPag);
+    const P = Grav.pag = { maiorTravaMs: 0, travasAcimaDe200ms: 0 };
+    let ult = performance.now();
+    Grav.vigiaPag = setInterval(function(){
+      const n = performance.now(), trava = n - ult - 100; ult = n;
+      if(S.rec === 'pausado') return;
+      if(trava > P.maiorTravaMs) P.maiorTravaMs = Math.round(trava);
+      if(trava > 200) P.travasAcimaDe200ms++;
+    }, 100);
+  }
+  function caixaPreta(rec){
+    clearInterval(Grav.vigiaPag); Grav.vigiaPag = null;
+    const ch = (navigator.userAgent.match(/Chrome\/(\d+)/) || [])[1] || '';
+    return Object.assign({ versao: 2, gravador: rec && rec.faixa ? 'faixa' : (Grav.guarda ? 'chrome+guarda' : 'chrome'), qualidade: S.qualidade, qps: S.fps,
+      captura: Grav.modo || '', desfoque: !!S.desfoque, chrome: ch, pagina: Grav.pag || null }, rec && rec.estat ? { faixa: rec.estat } : {});
   }
   // gravando: a moldura de FORA do quadro fica vermelha e pulsa (em pausa, âmbar e parada) e os botões de mexer nas
   // camadas somem; nada disso fica dentro do quadro, então nada disso entra na gravação
@@ -1449,6 +1483,7 @@
   async function finalizar(chave){
     if(_finalizado[chave]) return; _finalizado[chave] = true;
     const dur = Math.round(S.tempoBase), gravId = Grav.gravId;
+    const diag = caixaPreta(Grav.rec);
     Grav.rec = null;
     pararGuarda();
     if(Grav.aba){ Grav.aba.getTracks().forEach(function(t){ t.stop(); }); Grav.aba = null; }
@@ -1459,6 +1494,7 @@
     if(!info && Envio.apagada(chave)){ toast('Esta gravação foi apagada no painel enquanto gravava. Ela parou, e nada dela ficou no servidor.', true); return; }
     if(!info){ toast('A gravação saiu vazia e não foi guardada.', true); await conteudo().from('estudio_gravacoes').delete().eq('id', gravId); return; }
     await conteudo().from('estudio_gravacoes').update({ situacao: info.pronto ? 'pronta' : 'enviando', duracao_seg: dur, tamanho: info.total, capitulos: caps }).eq('id', gravId);
+    conteudo().from('estudio_gravacoes').update({ diagnostico: diag }).eq('id', gravId).then(function(r){ if(r.error) console.warn('[estúdio] caixa-preta não foi guardada:', r.error.message); });
     if(_motivoParada) toast(_motivoParada, true);
     abrirSalvar(chave, gravId, dur);
   }

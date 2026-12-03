@@ -1,18 +1,24 @@
-/* Estúdio · gravador numa faixa separada (Worker), 03/12/2026.
+/* Estúdio · gravador numa faixa separada (Worker), 03/12/2026 (v2 às 16h).
    Por que existe: o gravador do Chrome (MediaRecorder) recebe cada imagem pelo fio principal da página, o mesmo que
-   roda a unidade, os painéis, o desfoque e o teleprompter. Quando esse fio fica ocupado por um instante, as imagens se
-   acumulam e o Chrome joga fora as que passam de umas poucas na fila: o vídeo "trava". Aqui a imagem sai da captura
-   direto para esta faixa, que codifica o vídeo (H.264, pelo chip do computador) e o som (AAC) e monta o MP4
-   fragmentado; a página não toca nas imagens.
+   roda a unidade, os painéis e o teleprompter. Aqui a imagem sai da captura direto para esta faixa, que comprime o
+   vídeo (H.264) e o som (AAC) e monta o MP4 fragmentado; a página não toca nas imagens.
+   v2 (teste real do dono, 03/12): a v1 redesenhava cada imagem numa tela intermediária (OffscreenCanvas) antes de
+   comprimir. No Chrome de verdade, com a página ocupada, esse redesenho travava esta faixa até 133 ms por imagem; no
+   estúdio cheio (câmera, captura, unidade, caneta) virava buracos de segundos e o compressor ficava sem imagem. Agora a
+   imagem da captura vai DIRETO ao compressor, que a entrega sempre no tamanho escolhido (ele mesmo ajusta; testado
+   com 1700 a 3200 de largura). A tela intermediária só entra quando o quadro fica mais de 1 s noutra forma (faixa preta).
+   E o compressor é aquecido ANTES de a gravação valer (durante a contagem): no teste, o do Mac levou 16 s para soltar a
+   1ª imagem e o começo saiu congelado. Se o do Mac não responde em 3 s, entra o do processador.
    Conversa com a página (estudio.js):
      página → aqui: { tipo: 'preparar', video, somPorta, W, H, fps, vbps, codec, abps, sr, canais }
                     (video = ReadableStream da captura; somPorta = MessagePort ligada ao AudioWorklet da mistura do som,
                     que manda blocos { quadro, n, dados } direto do fio do áudio para cá, sem passar pela página)
                     { tipo: 'comecar' } · { tipo: 'pausar' } · { tipo: 'retomar' } · { tipo: 'parar' }
-     aqui → página: { tipo: 'pronto' } · { tipo: 'falhou', msg } (antes de começar: a página grava do jeito antigo)
+     aqui → página: { tipo: 'pronto', compressor } (o compressor já devolveu imagem) · { tipo: 'falhou', msg } (antes de
+                    começar: a página grava do jeito antigo)
                     { tipo: 'dados', buf } (pedaços do MP4, sempre em ordem, um atrás do outro)
                     { tipo: 'erro', msg } (durante: a página para e guarda o que já foi gravado)
-                    { tipo: 'fim', estat } (depois do último pedaço)
+                    { tipo: 'fim', estat } (depois do último pedaço; estat = a caixa-preta da gravação, SQL 209)
    O som não vem pelo MediaStreamTrackProcessor: medido em 03/12, o do som entrega pelo fio da página, e com ela
    ocupada os pedaços chegavam amontoados e com horas erradas (o som da gravação sumia).
    Relógio: tudo vira o relógio desta faixa (performance.now, em microssegundos). Cada fonte traz o próprio relógio
@@ -28,16 +34,22 @@ importScripts('vendor/mp4-muxer-5.2.2.js');
 const TOL_SOM = 30000;          // µs: até aqui, o som encaixa direto (tremidinha normal do relógio)
 const CHAVE_A_CADA = 2000000;   // µs: uma imagem-chave a cada 2 s (dá para pular no vídeo; pedaços de ~2 s)
 const PARADO_MS = 500;          // sem imagem nova há mais que isso (quadro parado): repete a última
-const FILA_MAX = 6;             // imagens esperando o codificador: passou disso, a imagem sai (nunca acontece no normal)
+const FILA_MAX = 6;             // imagens esperando o compressor: passou disso, a imagem sai (e conta na caixa-preta)
+const AQUECER_MS = 3000;        // o compressor tem isso para devolver a 1ª imagem; senão, troca (Mac → processador → desiste)
+const FORA_MS = 1000;           // quadro noutra forma: até aqui repete a última imagem boa; depois, faixa preta
 
 let cfg = null, rdV = null, porta = null, cv = null, g = null, mux = null, encV = null, encA = null;
-let estado = 'novo';            // novo → pronto → gravando ⇄ pausado → parando → fim
+let estado = 'novo';            // novo → aquecendo → pronto → gravando ⇄ pausado → parando → fim
 let T0 = 0, pausaAcum = 0, pausaDesde = 0;
 let offV = -Infinity, offA = -Infinity, offAJan = -Infinity, offAAnt = -Infinity, offAIni = 0;
-let ultVOut = -1, ultChave = -Infinity, ultQuadroMs = 0, forcarChave = true, temImagem = false;
+let ultVOut = -1, ultChave = -Infinity, ultQuadroMs = 0, forcarChave = true, ultimoBom = null, ultReal = -1;
 let aProx = null, somRealinhar = false, foraDesde = 0, emitidos = 0, relogio = 0, terminando = null;
-const E = { quadros: 0, repetidos: 0, descartados: 0, foraDeForma: 0, somMs: 0, silencioMs: 0, cortadoMs: 0, maiorEsperaMs: 0, erro: '' };
-let ultChegada = 0;
+let compressor = '', confV = null, aqIni = 0, aqIni0 = 0, aquecido = false, cfgDec = null, muxComDec = false;
+let prontoOk = null, prontoFalha = null, ultChegada = 0;
+// a caixa-preta (vai para conteudo.estudio_gravacoes.diagnostico, SQL 209)
+const E = { compressor: '', aquecimentoMs: 0, trocouParaProcessador: false, quadros: 0, repetidos: 0, descartados: 0,
+  foraDeForma: 0, faixaPreta: 0, maiorEsperaMs: 0, maiorBuracoMs: 0, qps: [], descartadosPorSeg: {}, tamanhos: {},
+  somMs: 0, silencioMs: 0, cortadoMs: 0, erro: '' };
 
 const agoraUs = function(){ return performance.now() * 1000; };
 function avisar(m, transf){ try{ postMessage(m, transf || []); }catch(_){} }
@@ -48,18 +60,22 @@ function falhaGrave(msg){
 
 onmessage = function(ev){
   const m = ev.data || {};
-  if(m.tipo === 'preparar') preparar(m).then(function(){ avisar({ tipo: 'pronto' }); }, function(e){ avisar({ tipo: 'falhou', msg: String((e && e.message) || e) }); });
+  if(m.tipo === 'preparar') preparar(m).then(function(){ avisar({ tipo: 'pronto', compressor: compressor }); }, function(e){ largarTudo(); avisar({ tipo: 'falhou', msg: String((e && e.message) || e) }); });
   else if(m.tipo === 'comecar') comecar();
   else if(m.tipo === 'pausar'){ if(estado === 'gravando'){ estado = 'pausado'; pausaDesde = agoraUs(); } }
-  else if(m.tipo === 'retomar'){ if(estado === 'pausado'){ pausaAcum += agoraUs() - pausaDesde; estado = 'gravando'; forcarChave = true; somRealinhar = true; } }
+  else if(m.tipo === 'retomar'){ if(estado === 'pausado'){ pausaAcum += agoraUs() - pausaDesde; estado = 'gravando'; forcarChave = true; somRealinhar = true; ultChegada = 0; } }
   else if(m.tipo === 'parar') terminar();
 };
 
 async function preparar(m){
   cfg = m;
-  const cv0 = { codec: m.codec, width: m.W, height: m.H, bitrate: m.vbps, framerate: m.fps, latencyMode: 'quality', bitrateMode: 'variable', avc: { format: 'avc' } };
-  let confV = Object.assign({ hardwareAcceleration: 'prefer-hardware' }, cv0);
-  if(!(await VideoEncoder.isConfigSupported(confV)).supported){ confV = cv0; if(!(await VideoEncoder.isConfigSupported(confV)).supported) throw new Error('vídeo ' + m.codec + ' não suportado'); }
+  const base = { codec: m.codec, width: m.W, height: m.H, bitrate: m.vbps, framerate: m.fps, latencyMode: 'quality', bitrateMode: 'variable', avc: { format: 'avc' } };
+  const tenta = async function(hw){ const c = Object.assign({ hardwareAcceleration: hw }, base); try{ return (await VideoEncoder.isConfigSupported(c)).supported ? c : null; }catch(_){ return null; } };
+  const doMac = await tenta('prefer-hardware'), doProc = await tenta('prefer-software');
+  let semPref = null;
+  if(!doMac && !doProc){ try{ semPref = (await VideoEncoder.isConfigSupported(base)).supported ? base : null; }catch(_){} }
+  if(!doMac && !doProc && !semPref) throw new Error('vídeo ' + m.codec + ' não suportado');
+  cfg.confProc = doProc;
   const temSom = !!m.somPorta;
   const confA = temSom ? { codec: 'mp4a.40.2', sampleRate: m.sr, numberOfChannels: m.canais, bitrate: m.abps } : null;
   if(temSom && !(await AudioEncoder.isConfigSupported(confA)).supported) throw new Error('som AAC não suportado');
@@ -71,11 +87,6 @@ async function preparar(m){
     // acerta o atraso de partida do codificador de som. ('cross-track-offset' falha quando a 1ª imagem chega antes do 1º som.)
     fastStart: 'fragmented', minFragmentDuration: 1, firstTimestampBehavior: 'offset',
   });
-  encV = new VideoEncoder({
-    output: function(ch, meta){ try{ mux.addVideoChunk(ch, meta); }catch(e){ falhaGrave('montagem do vídeo: ' + e.message); } },
-    error: function(e){ falhaGrave('codificador de vídeo: ' + ((e && e.message) || e)); },
-  });
-  encV.configure(confV);
   if(temSom){
     encA = new AudioEncoder({
       output: function(ch, meta){ try{ mux.addAudioChunk(ch, meta); }catch(e){ falhaGrave('montagem do som: ' + e.message); } },
@@ -88,7 +99,65 @@ async function preparar(m){
   rdV = m.video.getReader();
   cv = new OffscreenCanvas(m.W, m.H); g = cv.getContext('2d', { alpha: false });
   g.fillStyle = '#000'; g.fillRect(0, 0, m.W, m.H);
-  estado = 'pronto';
+  // AQUECER: a imagem da captura já corre (o quadro com a contagem); o compressor recebe algumas, com horas negativas
+  // (nunca entram no arquivo), até devolver a 1ª. Só então a gravação pode começar.
+  const espera = new Promise(function(ok, falha){ prontoOk = ok; prontoFalha = falha; });
+  estado = 'aquecendo'; aqIni0 = performance.now();
+  abrirCompressor(doMac || doProc || semPref, doMac ? 'mac' : doProc ? 'processador' : 'padrão');
+  lerVideo();
+  relogio = setInterval(vigiar, 100);
+  await espera;
+  if(estado === 'aquecendo') estado = 'pronto';
+}
+function abrirCompressor(conf, nome){
+  confV = conf; compressor = nome; E.compressor = nome; aqIni = performance.now(); aquecido = false;
+  const enc = new VideoEncoder({
+    output: function(ch, meta){ if(enc === encV) saidaVideo(ch, meta); },
+    error: function(e){
+      if(enc !== encV) return;
+      const msg = (e && e.message) || String(e);
+      if(estado === 'aquecendo') trocarOuDesistir('o compressor (' + nome + ') falhou: ' + msg);
+      else falhaGrave('compressor de vídeo: ' + msg);
+    },
+  });
+  encV = enc;
+  try{ enc.configure(conf); }catch(e){ trocarOuDesistir('o compressor (' + nome + ') não abriu: ' + e.message); }
+}
+// o do Mac não respondeu: tenta o do processador; se esse também não, a página grava do jeito antigo
+function trocarOuDesistir(motivo){
+  if(estado !== 'aquecendo') return;
+  const velho = encV; encV = null;
+  try{ if(velho && velho.state !== 'closed') velho.close(); }catch(_){}
+  if(compressor === 'mac' && cfg.confProc){ E.trocouParaProcessador = true; abrirCompressor(cfg.confProc, 'processador'); return; }
+  if(prontoFalha) prontoFalha(new Error(motivo));
+}
+function saidaVideo(ch, meta){
+  if(meta && meta.decoderConfig) cfgDec = meta.decoderConfig;
+  if(ch.timestamp < 0){   // imagem do aquecimento: só prova que o compressor está respondendo
+    if(!aquecido && estado === 'aquecendo'){ aquecido = true; E.aquecimentoMs = Math.round(performance.now() - aqIni0); if(prontoOk) prontoOk(); }
+    return;
+  }
+  // a 1ª imagem do arquivo leva a configuração do compressor (ela saiu numa imagem do aquecimento, que não entra)
+  if(!muxComDec){ muxComDec = true; if(!(meta && meta.decoderConfig) && cfgDec) meta = Object.assign({}, meta, { decoderConfig: cfgDec }); }
+  try{ mux.addVideoChunk(ch, meta); }catch(e){ falhaGrave('montagem do vídeo: ' + e.message); }
+}
+function aquecer(){
+  const t = performance.now() - aqIni;
+  if(!aquecido && t > AQUECER_MS){ trocarOuDesistir('o compressor de vídeo não respondeu em ' + (AQUECER_MS / 1000) + ' s'); return; }
+  if(aquecido || !encV || encV.state !== 'configured' || encV.encodeQueueSize > 1) return;
+  // a última imagem da captura; se nenhuma chegou ainda (quadro parado), uma tela preta
+  let fonte = ultimoBom, tela = null;
+  if(!fonte){ if(t < 800) return; tela = new VideoFrame(cv, { timestamp: 0 }); fonte = tela; }
+  const o = new VideoFrame(fonte, { timestamp: Math.round(-600e6 + (performance.now() - aqIni0) * 1000), duration: Math.round(1e6 / cfg.fps) });
+  try{ encV.encode(o, { keyFrame: true }); }catch(_){}
+  o.close(); if(tela) tela.close();
+}
+function largarTudo(){
+  clearInterval(relogio);
+  try{ if(rdV) rdV.cancel(); }catch(_){}
+  try{ if(encV && encV.state !== 'closed') encV.close(); }catch(_){}
+  try{ if(encA && encA.state !== 'closed') encA.close(); }catch(_){}
+  if(ultimoBom){ try{ ultimoBom.close(); }catch(_){} ultimoBom = null; }
 }
 
 function aoDados(data, pos){
@@ -100,13 +169,13 @@ function aoDados(data, pos){
 
 function comecar(){
   if(estado !== 'pronto') return;
-  T0 = agoraUs(); estado = 'gravando'; ultQuadroMs = performance.now();
-  lerVideo();
-  relogio = setInterval(vigiar, 200);
+  T0 = agoraUs(); estado = 'gravando'; ultQuadroMs = performance.now(); forcarChave = true;
+  ultChegada = 0; E.maiorEsperaMs = 0;
 }
 
 // ── imagem ──
 const fora = function(us){ return us - T0 - pausaAcum; };   // relógio desta faixa → linha do tempo do arquivo
+function guardarUltimo(f){ if(ultimoBom && ultimoBom !== f){ try{ ultimoBom.close(); }catch(_){} } ultimoBom = f; }
 async function lerVideo(){
   const forma = cfg.W / cfg.H;
   try{
@@ -114,48 +183,69 @@ async function lerVideo(){
       const x = await rdV.read();
       if(x.done) break;
       const f = x.value, chegou = agoraUs();
+      if(estado === 'parando' || estado === 'fim'){ f.close(); break; }
+      offV = Math.max(offV, f.timestamp - chegou);
+      const fw = f.displayWidth, fh = f.displayHeight;
+      const boa = fw && fh && Math.abs((fw / fh) / forma - 1) <= 0.02;
+      if(estado !== 'gravando'){   // aquecendo, pronto ou em pausa: só guarda a última imagem boa
+        if(boa) guardarUltimo(f); else f.close();
+        continue;
+      }
       if(ultChegada) E.maiorEsperaMs = Math.max(E.maiorEsperaMs, (chegou - ultChegada) / 1000);
       ultChegada = chegou;
-      offV = Math.max(offV, f.timestamp - chegou);
-      if(estado !== 'gravando'){ f.close(); if(estado === 'parando' || estado === 'fim') break; continue; }
+      const tam = fw + 'x' + fh;
+      if(E.tamanhos[tam] !== undefined || Object.keys(E.tamanhos).length < 12) E.tamanhos[tam] = (E.tamanhos[tam] || 0) + 1;
       const out = fora(f.timestamp - offV);
-      const fw = f.displayWidth, fh = f.displayHeight;
-      // O GUARDA: o vídeo sai sempre no tamanho escolhido. Imagem noutra forma (o quadro saiu um pouco da tela ou
-      // está mudando de tamanho): até 1 s, segura a última imagem boa; passou disso, entra inteira com faixas pretas.
-      if(fw && fh && Math.abs((fw / fh) / forma - 1) <= 0.02){ foraDesde = 0; g.drawImage(f, 0, 0, cfg.W, cfg.H); }
-      else {
-        E.foraDeForma++;
-        if(!foraDesde) foraDesde = performance.now();
-        if(performance.now() - foraDesde < 1000 || !fw || !fh){ f.close(); continue; }
-        const e = Math.min(cfg.W / fw, cfg.H / fh), w = fw * e, h = fh * e;
-        g.fillRect(0, 0, cfg.W, cfg.H); g.drawImage(f, (cfg.W - w) / 2, (cfg.H - h) / 2, w, h);
+      // O GUARDA: o vídeo sai sempre no tamanho escolhido. Na forma certa, a imagem vai direto ao compressor (ele ajusta o
+      // tamanho). Noutra forma (o quadro saiu um pouco da tela ou está mudando de tamanho): até 1 s, o vigia repete a
+      // última imagem boa; passou disso, a imagem entra inteira com faixas pretas (só aqui ela é redesenhada).
+      if(boa){
+        foraDesde = 0; guardarUltimo(f);
+        if(out >= 0) codificar(f, out, false);
+        continue;
       }
+      E.foraDeForma++;
+      if(!foraDesde) foraDesde = performance.now();
+      if(performance.now() - foraDesde < FORA_MS || !fw || !fh){ f.close(); continue; }
+      const e = Math.min(cfg.W / fw, cfg.H / fh), w = fw * e, h = fh * e;
+      g.fillRect(0, 0, cfg.W, cfg.H); g.drawImage(f, (cfg.W - w) / 2, (cfg.H - h) / 2, w, h);
       f.close();
-      temImagem = true;
-      if(out < 0) continue;
-      codificar(out, false);
+      const v = new VideoFrame(cv, { timestamp: 0 });
+      guardarUltimo(v); E.faixaPreta++;
+      if(out >= 0) codificar(v, out, false);
     }
   }catch(e){ if(estado === 'gravando' || estado === 'pausado') falhaGrave('a captura parou: ' + ((e && e.message) || e)); }
   if(estado === 'gravando' || estado === 'pausado') terminar();   // a captura acabou (o Chrome parou de compartilhar)
 }
-function codificar(out, repetido){
+function codificar(fonte, out, repetido){
   if(!encV || encV.state !== 'configured') return;
-  if(encV.encodeQueueSize > FILA_MAX){ E.descartados++; return; }
+  if(encV.encodeQueueSize > FILA_MAX){
+    E.descartados++; const s = Math.max(0, Math.floor(out / 1e6)); E.descartadosPorSeg[s] = (E.descartadosPorSeg[s] || 0) + 1;
+    return;
+  }
   if(ultVOut < 0) out = 0;                     // a 1ª imagem abre o vídeo no 0 (fica na tela até a 2ª)
   else if(out <= ultVOut) out = ultVOut + 1000;
   const chave = forcarChave || out - ultChave >= CHAVE_A_CADA;
   // a duração vale só para a última imagem: as outras duram até a próxima (o MP4 calcula pelas horas de cada uma)
-  const o = new VideoFrame(cv, { timestamp: Math.round(out), duration: Math.round(1e6 / cfg.fps) });
-  try{ encV.encode(o, { keyFrame: chave }); }catch(e){ o.close(); falhaGrave('codificador de vídeo: ' + e.message); return; }
+  let o;
+  try{ o = new VideoFrame(fonte, { timestamp: Math.round(out), duration: Math.round(1e6 / cfg.fps) }); }
+  catch(e){ falhaGrave('imagem: ' + e.message); return; }
+  try{ encV.encode(o, { keyFrame: chave }); }catch(e){ o.close(); falhaGrave('compressor de vídeo: ' + e.message); return; }
   o.close();
   ultVOut = out; if(chave){ ultChave = out; forcarChave = false; }
   ultQuadroMs = performance.now();
-  if(repetido) E.repetidos++; else E.quadros++;
+  if(repetido){ E.repetidos++; return; }
+  E.quadros++;
+  const s = Math.floor(out / 1e6); while(E.qps.length <= s) E.qps.push(0); E.qps[s]++;
+  if(ultReal >= 0) E.maiorBuracoMs = Math.max(E.maiorBuracoMs, Math.round((out - ultReal) / 1000));
+  ultReal = out;
 }
-// a cada 200 ms: quadro parado (nenhuma imagem nova) repete a última; som que não chega vira silêncio
+// a cada 100 ms: aquecendo, alimenta o compressor; gravando, quadro parado (nenhuma imagem nova) repete a última, e
+// som que não chega vira silêncio
 function vigiar(){
+  if(estado === 'aquecendo'){ aquecer(); return; }
   if(estado !== 'gravando') return;
-  if(temImagem && performance.now() - ultQuadroMs > PARADO_MS) codificar(fora(agoraUs()), true);
+  if(ultimoBom && performance.now() - ultQuadroMs > PARADO_MS) codificar(ultimoBom, fora(agoraUs()), true);
   if(encA && ultVOut > 0){
     if(aProx === null && ultVOut > 2000000) aProx = 0;
     if(aProx !== null && ultVOut - aProx > 1500000) silencio(ultVOut - 300000 - aProx);
@@ -215,8 +305,12 @@ function terminar(){
     try{ if(mux && (E.quadros + E.repetidos) > 0) mux.finalize(); }catch(e){ if(!E.erro) E.erro = 'fechar o arquivo: ' + e.message; }
     try{ if(encV) encV.close(); }catch(_){}
     try{ if(encA) encA.close(); }catch(_){}
+    if(ultimoBom){ try{ ultimoBom.close(); }catch(_){} ultimoBom = null; }
     estado = 'fim';
     E.bytes = emitidos;
+    E.segundosAbaixoDe20 = E.qps.filter(function(n, i){ return n < 20 && i < E.qps.length - 1; }).length;
+    E.maiorEsperaMs = Math.round(E.maiorEsperaMs);
+    ['somMs', 'silencioMs', 'cortadoMs'].forEach(function(k){ E[k] = Math.round(E[k]); });
     avisar({ tipo: 'fim', estat: E });
   })();
   return terminando;
