@@ -13,11 +13,10 @@
      abriu (tutor-imagens.js, tipo "unidade").
    Aqui: o botão, o clique e os chips da figura anexada. Expõe window.TutorMidia.
    ═══════════════════════════════════════════════════════════════════════════════ */
-/* global _UBQ_LOGO_SVG */
 (function(){
   'use strict';
   const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  const emb = () => (typeof _UBQ_LOGO_SVG === 'string' ? _UBQ_LOGO_SVG : '');
+  const emb = () => (typeof window._UBQ_LOGO_SVG === 'string' ? window._UBQ_LOGO_SVG : '');   // o símbolo do tutor (index.html)
   const ROT = { F: 'Perguntar ao tutor sobre esta imagem', Q: 'Perguntar ao tutor sobre este quadro' };
 
   // ref: { k: 'F' (imagem) | 'Q' (quadro), b: id do bloco no banco, i: foto da galeria (ou nada) }
@@ -85,12 +84,27 @@
     });
     return frag;
   }
-  // o que fica no histórico do tutor (texto) para as próximas perguntas saberem o que foi anexado
+  // O histórico que volta ao tutor é só texto: sem estas notas, na pergunta seguinte ele não sabe que viu a imagem e
+  // chega a dizer que descreveu "de memória" (teste de 02/12). As notas casam com a regra do tutor-chat 5.8.1.
+  // Pergunta do aluno: o que ele anexou.
   function prefixoHistorico(anexos){
     const its = (Array.isArray(anexos) ? anexos : []).map(deAnexo).filter(Boolean);
-    return its.map(function(it){ return '[O aluno anexou ' + (it.k === 'Q' ? 'o Quadro ' : 'a Figura ') + it.n + (it.legenda ? ': ' + it.legenda : '') + ']\n'; }).join('');
+    return its.map(function(it){
+      return it.k === 'Q'
+        ? '[O aluno anexou o Quadro ' + it.n + (it.legenda ? ': ' + it.legenda : '') + '. Você leu o código dele nesta pergunta.]\n'
+        : '[O aluno anexou a Figura ' + it.n + (it.legenda ? ': ' + it.legenda : '') + '. Você viu a imagem nesta pergunta.]\n';
+    }).join('');
+  }
+  // Resposta do tutor: o que ele abriu (a lista de imagens da resposta, tipo "unidade").
+  function notaAbertas(lista){
+    return (Array.isArray(lista) ? lista : []).filter(function(g){ return g && g.tipo === 'unidade' && g.fig && Number(g.fig.n) > 0; }).map(function(g){
+      const f = g.fig, leg = String(f.legenda || '');
+      return f.k === 'Q'
+        ? '[Você leu o Quadro ' + f.n + ' da unidade' + (leg ? ': ' + leg : '') + '.]\n'
+        : '[Você abriu a Figura ' + f.n + ' da unidade' + (leg ? ': ' + leg : '') + ' e viu a imagem antes de responder.]\n';
+    }).join('');
   }
   const ehAnexoMidia = a => !!deAnexo(a);
 
-  window.TutorMidia = { botao, botaoGrande, pendenteHtml, msgEl, prefixoHistorico, ehAnexoMidia, deAnexo };
+  window.TutorMidia = { botao, botaoGrande, pendenteHtml, msgEl, prefixoHistorico, notaAbertas, ehAnexoMidia, deAnexo };
 })();
