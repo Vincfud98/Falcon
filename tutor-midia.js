@@ -9,6 +9,9 @@
      Assim a pergunta solta ("não entendi o gráfico X") também funciona.
    · O botão "Perguntar ao tutor" no canto da imagem e na imagem ampliada abre o
      tutor com a figura anexada: a imagem vai junto da pergunta.
+   · Quadros interativos (blocos de HTML, pacote 2): [Quadro N] no texto; o tutor
+     lê o código com ler_quadro; o botão fica no cabeçalho do quadro (ao lado de
+     Expandir) e na barra do quadro em tela cheia.
    · Na resposta, "Abri a Figura N da unidade" marca o ponto em que o tutor a
      abriu (tutor-imagens.js, tipo "unidade").
    Aqui: o botão, o clique e os chips da figura anexada. Expõe window.TutorMidia.
@@ -39,7 +42,12 @@
     const dica = (o && o.dica) ? ' data-tip="' + ROT[r.k] + '"' : '';
     return '<button type="button" class="tm-ask"' + attrs(r) + dica + '>' + emb() + '<span>Perguntar ao tutor</span></button>';
   }
-  // na imagem ampliada
+  // no cabeçalho do quadro (ao lado de Expandir): no Corrido fica só o símbolo, com a dica
+  function botaoCabecalho(ref){
+    const r = refValida(ref); if(!r || !naUnidade()) return '';
+    return '<button type="button" class="icon-btn block-action-btn tm-ask-cab"' + attrs(r) + ' data-tip="' + ROT[r.k] + '">' + emb() + '<span>Perguntar ao tutor</span></button>';
+  }
+  // na imagem ampliada e no quadro em tela cheia
   function botaoGrande(ref){
     const r = refValida(ref); if(!r || !naUnidade()) return '';
     return '<button type="button" class="tm-ask-grande"' + attrs(r) + '>' + emb() + '<span>' + ROT[r.k] + '</span></button>';
@@ -54,6 +62,9 @@
     if(!r) return;
     try{ if(btn.closest('.gallery-detail') && window.GalleryDetail) window.GalleryDetail.close(); }catch(_){ }
     try{ if(btn.closest('.src-lightbox') && window.SourceModals) window.SourceModals.close(); }catch(_){ }
+    // quadro em tela cheia: volta ao tamanho normal para o tutor aparecer ao lado
+    const art = btn.closest('.artefact-block.is-expandido');
+    if(art){ const x = art.querySelector('.artefact-barra-x'); if(x) x.click(); }
     if(window.TutorIA && typeof window.TutorIA.perguntarMidia === 'function') window.TutorIA.perguntarMidia(r);
   }, true);
 
@@ -106,5 +117,5 @@
   }
   const ehAnexoMidia = a => !!deAnexo(a);
 
-  window.TutorMidia = { botao, botaoGrande, pendenteHtml, msgEl, prefixoHistorico, notaAbertas, ehAnexoMidia, deAnexo };
+  window.TutorMidia = { botao, botaoCabecalho, botaoGrande, pendenteHtml, msgEl, prefixoHistorico, notaAbertas, ehAnexoMidia, deAnexo };
 })();
