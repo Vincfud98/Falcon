@@ -15,7 +15,8 @@
      só o comanda); o Quadro usa QuadroTutor.setModo. A Internet fica fora (Fontes).
    · Figura da unidade (02/12/2026, tutor-chat v5.8): o evento "imagem" com tipo "unidade" traz a figura ou o
      quadro da unidade que o tutor abriu ({ k, n, legenda, url }); vira a miniatura "Abri a Figura N da unidade"
-     no ponto da resposta em que ele abriu (e volta com o histórico, coluna imagens).
+     no ponto da resposta em que ele abriu (e volta com o histórico, coluna imagens). No vídeo (k "V",
+     tutor-chat 5.9): "Li a transcrição do Vídeo N da unidade".
    Expõe window.TutorImagens.
    ═══════════════════════════════════════════════════════════════════════════════ */
 (function(){
@@ -50,7 +51,7 @@
     // figura ou quadro da unidade que o tutor abriu para responder (tutor-chat v5.8): a miniatura marca o ponto
     if(ev.tipo === 'unidade'){
       const f = ev.fig;
-      if(!f || (f.k !== 'F' && f.k !== 'Q') || !(Number(f.n) > 0)) return;
+      if(!f || (f.k !== 'F' && f.k !== 'Q' && f.k !== 'V') || !(Number(f.n) > 0)) return;
       st.lista.push({ n, pos: Math.max(0, Number(ev.pos) || 0), tipo: 'unidade', termos: [], fotos: [], fig: { k: f.k, n: Number(f.n), legenda: String(f.legenda || ''), url: f.k === 'F' ? String(f.url || '') : '' } });
       return;
     }
@@ -99,12 +100,14 @@
   function noUnidade(g){
     const f = g.fig, el = document.createElement('figure');
     el.className = 'ti-unid';
-    const nome = (f.k === 'Q' ? 'Quadro ' : 'Figura ') + f.n;
+    const nome = (f.k === 'Q' ? 'Quadro ' : f.k === 'V' ? 'Vídeo ' : 'Figura ') + f.n;
     const leg = limpaTitulo(f.legenda);
+    const icV = (window.TutorMidia && window.TutorMidia.IC_VIDEO) || ICO_QUADRO;
     const mini = (f.k === 'F' && f.url)
       ? '<button type="button" class="ti-unid-mini" data-lightbox data-lightbox-src="' + esc(f.url) + '" data-lightbox-cap="' + esc(nome + (leg ? ' · ' + leg : '')) + '" aria-label="Ampliar a ' + esc(nome) + '"><img src="' + esc(f.url) + '" alt="" decoding="async" referrerpolicy="no-referrer"></button>'
-      : '<span class="ti-unid-mini ti-unid-ico">' + ICO_QUADRO + '</span>';
-    el.innerHTML = mini + '<figcaption><span class="ti-unid-l">' + (f.k === 'Q' ? 'Li o ' : 'Abri a ') + esc(nome) + ' da unidade</span>' + (leg ? '<span class="ti-unid-t">' + esc(leg) + '</span>' : '') + '</figcaption>';
+      : '<span class="ti-unid-mini ti-unid-ico' + (f.k === 'V' ? ' ti-unid-vid' : '') + '">' + (f.k === 'V' ? icV : ICO_QUADRO) + '</span>';
+    const rot = f.k === 'V' ? 'Li a transcrição do ' : f.k === 'Q' ? 'Li o ' : 'Abri a ';
+    el.innerHTML = mini + '<figcaption><span class="ti-unid-l">' + rot + esc(nome) + ' da unidade</span>' + (leg ? '<span class="ti-unid-t">' + esc(leg) + '</span>' : '') + '</figcaption>';
     return el;
   }
   function no(st, g, largo){
