@@ -5,7 +5,7 @@
      (conteudo.video_transcricoes, SQL 207; a equipe busca no painel, aba
      Transcrições). O app lê pela função conteudo.transcricao_do_bloco, que só
      devolve para quem pode ver o vídeo.
-   · Embaixo do vídeo: a barra "Transcrição do vídeo" (recolhida). Aberta: busca
+   · Embaixo do vídeo: a aba "Transcrição" (recolhida). Aberta: busca
      na fala do professor, os trechos com o minuto (clique leva o vídeo até ali),
      o trecho que está tocando aceso (Acompanhar o vídeo) e, em cada trecho, o
      símbolo do tutor para perguntar sobre ele.
@@ -13,20 +13,20 @@
    · Os trechos juntam as linhas da legenda em pedaços de ~25 a 50 s, terminando
      em fim de frase (a mesma conta do tutor-chat 5.9, para os minutos baterem).
    · 03/12 (pedido do dono: "a transcrição ir avançando junto do vídeo"):
-     - dentro do trecho aceso, a frase que o professor está falando agora fica
-       acesa (cada linha da legenda, 3 a 5 s); clicar numa frase leva o vídeo até ela;
-     - botão "Ler a transcrição" na coluna do vídeo (abre a barra e leva até ela);
-     - com a barra aberta, no computador, o vídeo fica grudado no alto da tela
-       enquanto o aluno rola até a transcrição (só no arranjo "lado" e quando
-       sobra espaço para ler embaixo).
-   Expõe window.VideoTranscricao = { html, botao, montar, paragrafos }.
+     dentro do trecho aceso, a frase que o professor está falando agora fica
+     acesa (cada linha da legenda, 3 a 5 s); clicar numa frase leva o vídeo até ela.
+   · 04/12 (maquete v3 aprovada, "abas discretas"): sai o quadro grande, o link
+     em itálico "Ler a transcrição" e o vídeo grudado no alto. Fica a aba fina
+     "Transcrição · N min" embaixo do vídeo, sempre recolhida ao abrir a página;
+     aberta, Acompanhar e Procurar na linha da aba e a lista curta rolando por
+     dentro. Os comentários embaixo não mudam.
+   Expõe window.VideoTranscricao = { html, montar, paragrafos }.
    ═══════════════════════════════════════════════════════════════════════════════ */
 (function(){
   'use strict';
   const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const semAcento = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   const fmt = s => (window.TutorMidia ? window.TutorMidia.fmt(s) : String(Math.floor(s / 60)) + ':' + String(Math.floor(s % 60)).padStart(2, '0'));
-  const IC_TEXTO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 10h16M4 14h10M4 18h7"/></svg>';
   const IC_SETA = '<svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>';
   const IC_BUSCA = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>';
 
@@ -65,14 +65,6 @@
     return '<div class="vb-trans" data-vt-bloco="' + esc(block.id) + '" hidden></div>';
   }
 
-  // "Ler a transcrição" na coluna do vídeo: escondido até a transcrição chegar (montar o mostra)
-  function botao(block, ctx){
-    if(!html(block, ctx)) return '';
-    return '<div class="vb-ver-trans" data-vt-ver="' + esc(block.id) + '" hidden><button type="button" class="vb-transcription-btn">' + IC_TEXTO + 'Ler a transcrição</button></div>';
-  }
-
-  function origemTxt(o){ return o === 'vimeo_auto' ? 'legenda automática do Vimeo' : o === 'ia' ? 'transcrição automática' : 'legenda do Vimeo'; }
-
   function montar(stageEl, block){
     const id = String(block && block.id || '').replace(/"/g, '');
     const box = stageEl && block ? stageEl.querySelector('.vb-trans[data-vt-bloco="' + id + '"]') : null;
@@ -80,7 +72,7 @@
     box.__vt = true;
     ler(String(block.id)).then(function(d){
       if(!d || !box.isConnected) return;
-      pintar(box, block, d, stageEl.querySelector('.vb-ver-trans[data-vt-ver="' + id + '"]'));
+      pintar(box, block, d);
     });
   }
 
@@ -91,33 +83,28 @@
     }).join(' ');
   }
 
-  // o fundo de verdade do bloco (no visual "Em cartões" é o do cartão; no "Corrido" o bloco é transparente e vale o
-  // de trás): o vídeo grudado precisa dele
-  function fundoDe(el){
-    for(let n = el; n && n.nodeType === 1; n = n.parentElement){
-      const c = getComputedStyle(n).backgroundColor;
-      if(c && c !== 'transparent' && !/rgba\([^)]*,\s*0\)$/.test(c)) return c;
-    }
-    return '';
-  }
-
-  function pintar(box, block, d, verEl){
+  // 04/12 (maquete v3, "abas discretas"): a aba fina embaixo do vídeo, SEMPRE recolhida quando a página abre (nada
+  // guardado entre visitas). Aberta: Acompanhar e Procurar na linha da aba e a lista curta, rolando por dentro.
+  function pintar(box, block, d){
     const ps = paragrafos(d.trechos);
     if(!ps.length) return;
-    const min = d.duracao_seg ? Math.max(1, Math.round(d.duracao_seg / 60)) + ' min · ' : '';
+    const min = d.duracao_seg ? Math.max(1, Math.round(d.duracao_seg / 60)) + ' min' : '';
     const comTutor = !!(window.TutorMidia && window.TutorIA && /\/u\/[^?\/]+/.test(String(location.hash || '')));
     const emb = typeof window._UBQ_LOGO_SVG === 'string' ? window._UBQ_LOGO_SVG : '';
+    const idLista = 'vt-lista-' + esc(block.id);
     box.innerHTML =
-      '<button type="button" class="vb-trans-barra" aria-expanded="false">'
-      + '<span class="vb-trans-ic">' + IC_TEXTO + '</span>'
-      + '<span class="vb-trans-resumo"><strong>Transcrição do vídeo</strong><span>' + esc(min + origemTxt(d.origem)) + '</span></span>'
-      + '<span class="vb-trans-abrir"><span data-vt-rot>Ler</span>' + IC_SETA + '</span>'
-      + '</button>'
-      + '<div class="vb-trans-corpo" hidden>'
-      +   '<div class="vb-trans-ferr">'
+      '<div class="vb-trans-abas">'
+      +   '<button type="button" class="vb-trans-aba" aria-expanded="false" aria-controls="' + idLista + '">Transcrição' + (min ? ' <span>· ' + esc(min) + '</span>' : '') + IC_SETA + '</button>'
+      +   '<span class="vb-trans-esp"></span>'
+      +   '<span class="vb-trans-ctl" hidden>'
+      +     '<label class="vb-trans-seguir" title="A lista anda junto com o vídeo"><input type="checkbox" checked><span class="vb-trans-trk" aria-hidden="true"></span>Acompanhar</label>'
+      +     '<button type="button" class="vb-trans-icb" aria-pressed="false" aria-label="Procurar na transcrição" title="Procurar">' + IC_BUSCA + '</button>'
+      +   '</span>'
+      + '</div>'
+      + '<div class="vb-trans-corpo" id="' + idLista + '" hidden>'
+      +   '<div class="vb-trans-ferr" hidden>'
       +     '<label class="vb-trans-busca">' + IC_BUSCA + '<input type="search" placeholder="Procurar na fala do professor" aria-label="Procurar na transcrição"></label>'
       +     '<span class="vb-trans-n" aria-live="polite"></span>'
-      +     '<label class="vb-trans-seguir"><input type="checkbox" checked> Acompanhar o vídeo</label>'
       +   '</div>'
       +   '<div class="vb-trans-lista" tabindex="0">'
       +     ps.map(function(p, i){
@@ -128,15 +115,16 @@
                 + '</p>';
             }).join('')
       +   '</div>'
-      +   '<p class="vb-trans-aviso">' + (d.origem === 'vimeo_enviada' ? 'Legenda enviada ao Vimeo.' : 'Gerada automaticamente a partir do áudio: nomes, termos estrangeiros e números podem sair com erro.') + '</p>'
+      +   '<p class="vb-trans-aviso">' + (d.origem === 'vimeo_enviada' ? 'Legenda enviada ao Vimeo.' : 'Feita automaticamente a partir do áudio: nomes e números podem sair com erro.') + '</p>'
       + '</div>';
     box.hidden = false;
-    if(verEl) verEl.hidden = false;
 
     const sec = box.closest('.video-block');
-    const layout = sec ? sec.querySelector('.vb-layout') : null;
-    const barra = box.querySelector('.vb-trans-barra');
+    const aba = box.querySelector('.vb-trans-aba');
+    const ctl = box.querySelector('.vb-trans-ctl');
     const corpo = box.querySelector('.vb-trans-corpo');
+    const ferr = box.querySelector('.vb-trans-ferr');
+    const procurar = box.querySelector('.vb-trans-icb');
     const lista = box.querySelector('.vb-trans-lista');
     const busca = box.querySelector('.vb-trans-busca input');
     const nEl = box.querySelector('.vb-trans-n');
@@ -146,109 +134,83 @@
     let timer = null, agora = -1, mexeu = 0, falaEl = null;
 
     function player(){ return sec ? (window.TutorMidia ? window.TutorMidia.player(sec) : (window.VideoTempo ? window.VideoTempo.ligar(sec.querySelector('.vb-frame')) : null)) : null; }
-    function acompanhar(){
-      if(timer){ clearInterval(timer); timer = null; }
-      if(corpo.hidden || !seguir.checked) return;
-      timer = setInterval(function(){
-        if(!box.isConnected){ clearInterval(timer); timer = null; return; }
-        const pl = player(); const t = pl ? pl.tempo() : null;
-        if(t == null) return;
-        let i = -1;
-        for(let k = 0; k < ps.length; k++){ if(ps[k].ini <= t + 0.3) i = k; else break; }
-        // a frase que está sendo falada, dentro do trecho
-        let fala = null;
-        if(i >= 0 && pEls[i]){
-          const ls = pEls[i].querySelectorAll('.vb-trans-l');
-          for(let k = 0; k < ls.length; k++){ if(Number(ls[k].getAttribute('data-vt-a')) <= t + 0.2) fala = ls[k]; else break; }
-        }
-        if(fala !== falaEl){
-          if(falaEl) falaEl.classList.remove('is-fala');
-          falaEl = fala;
-          if(falaEl) falaEl.classList.add('is-fala');
-        }
-        if(i === agora) return;
+    // o trecho e a frase que estão tocando; com "Acompanhar", a lista rola sozinha (só a lista, nunca a página)
+    function passo(rolar){
+      if(!box.isConnected){ clearInterval(timer); timer = null; return; }
+      const pl = player(); const t = pl ? pl.tempo() : null;
+      if(t == null) return;
+      let i = -1;
+      for(let k = 0; k < ps.length; k++){ if(ps[k].ini <= t + 0.3) i = k; else break; }
+      let fala = null;
+      if(i >= 0 && pEls[i]){
+        const ls = pEls[i].querySelectorAll('.vb-trans-l');
+        for(let k = 0; k < ls.length; k++){ if(Number(ls[k].getAttribute('data-vt-a')) <= t + 0.2) fala = ls[k]; else break; }
+      }
+      if(fala !== falaEl){
+        if(falaEl) falaEl.classList.remove('is-fala');
+        falaEl = fala;
+        if(falaEl) falaEl.classList.add('is-fala');
+      }
+      if(i !== agora){
         if(agora >= 0 && pEls[agora]) pEls[agora].classList.remove('is-agora');
         agora = i;
-        const el = pEls[i];
-        if(!el) return;
-        el.classList.add('is-agora');
-        // rola só a lista (nunca a página) e não briga com quem está rolando a lista
-        if(Date.now() - mexeu > 4000 && !el.hidden){
-          const alvo = el.offsetTop - lista.offsetTop - lista.clientHeight / 3;
-          lista.scrollTo({ top: Math.max(0, alvo), behavior: 'smooth' });
-        }
-      }, 400);
-    }
-
-    // vídeo grudado no alto enquanto a barra está aberta: só no computador, no arranjo "lado" (o "destaque" é alto
-    // demais) e quando sobram pelo menos 320 px para ler embaixo; a lista encolhe para caber no que sobra
-    const TELA = window.matchMedia ? window.matchMedia('(min-width: 1000px) and (min-height: 640px) and (hover: hover)') : null;
-    function gruda(){
-      if(!sec || !layout) return;
-      let sim = !corpo.hidden && !!(TELA && TELA.matches) && !sec.classList.contains('vb-destaque');
-      if(sim){
-        const topo = parseFloat(getComputedStyle(layout).top) || 0;
-        const sobra = window.innerHeight - topo - layout.offsetHeight;
-        sim = sobra >= 320;
-        if(sim){
-          sec.style.setProperty('--vt-fundo', fundoDe(sec) || 'var(--bg)');
-          lista.style.maxHeight = Math.max(200, Math.min(520, sobra - 150)) + 'px';
-        }
+        if(pEls[i]) pEls[i].classList.add('is-agora');
+        else return;
+      } else if(!rolar) return;
+      const el = pEls[i];
+      if(el && seguir.checked && Date.now() - mexeu > 4000 && !el.hidden){
+        const alvo = el.offsetTop - lista.offsetTop - lista.clientHeight / 3;
+        lista.scrollTo({ top: Math.max(0, alvo), behavior: rolar ? 'auto' : 'smooth' });
       }
-      sec.classList.toggle('vt-gruda', sim);
-      if(!sim) lista.style.maxHeight = '';
     }
-    let tGruda = null;
-    window.addEventListener('resize', function(){ clearTimeout(tGruda); tGruda = setTimeout(function(){ if(box.isConnected) gruda(); }, 200); });
+    function acompanhar(){
+      if(timer){ clearInterval(timer); timer = null; }
+      if(corpo.hidden) return;
+      passo(true);
+      timer = setInterval(function(){ passo(false); }, 400);
+    }
 
+    function abrirBusca(sim){
+      ferr.hidden = !sim;
+      procurar.setAttribute('aria-pressed', sim ? 'true' : 'false');
+      if(sim){ try{ busca.focus(); }catch(_){ } }
+      else if(busca.value){ busca.value = ''; filtrar(); }
+    }
     function abrir(sim){
       corpo.hidden = !sim;
-      barra.setAttribute('aria-expanded', sim ? 'true' : 'false');
-      box.querySelector('[data-vt-rot]').textContent = sim ? 'Recolher' : 'Ler';
-      box.classList.toggle('is-aberta', sim);
-      if(sec) sec.classList.add('vt-mede');   // mede o topo do grudado antes de decidir
-      gruda();
-      if(sec) sec.classList.remove('vt-mede');
+      ctl.hidden = !sim;
+      aba.setAttribute('aria-expanded', sim ? 'true' : 'false');
+      if(!sim) abrirBusca(false);
       acompanhar();
+      // a lista inteira à vista, sem pular a página: só rola se ela abriu abaixo da tela
+      if(sim){ try{ box.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }catch(_){ } }
     }
-    barra.addEventListener('click', function(){ abrir(corpo.hidden); });
-    // "Ler a transcrição" (coluna do vídeo): abre a barra e leva a tela até o vídeo com a transcrição embaixo
-    if(verEl) verEl.querySelector('button').addEventListener('click', function(){
-      if(corpo.hidden) abrir(true);
-      // grudado: a barra da transcrição fica logo abaixo do vídeo (o vídeo gruda no alto e a página anda até ela);
-      // sem grudar: a barra vai para o alto (scroll-margin-top no CSS desconta a linha de cima)
-      try{
-        if(sec && sec.classList.contains('vt-gruda')){
-          const topo = parseFloat(getComputedStyle(layout).top) || 0;
-          window.scrollBy({ top: box.getBoundingClientRect().top - (topo + layout.offsetHeight + 8), behavior: 'smooth' });
-        } else box.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }catch(_){ }
-      setTimeout(function(){ try{ lista.focus({ preventScroll: true }); }catch(_){ } }, 450);
-    });
-    seguir.addEventListener('change', acompanhar);
+    aba.addEventListener('click', function(){ abrir(corpo.hidden); });
+    procurar.addEventListener('click', function(){ abrirBusca(ferr.hidden); });
+    seguir.addEventListener('change', function(){ if(seguir.checked){ mexeu = 0; passo(true); } });
     lista.addEventListener('wheel', function(){ mexeu = Date.now(); }, { passive: true });
     lista.addEventListener('touchmove', function(){ mexeu = Date.now(); }, { passive: true });
 
     // busca: mostra só os trechos com todas as palavras (sem acento, sem maiúscula) e acende as palavras
+    function filtrar(){
+      const q = semAcento(busca.value).trim();
+      const pal = q.split(/\s+/).filter(function(w){ return w.length >= 2; });
+      let n = 0;
+      pEls.forEach(function(el, i){
+        const x = el.querySelector('.vb-trans-x');
+        const ok = !pal.length || pal.every(function(w){ return textos[i].indexOf(w) >= 0; });
+        el.hidden = !ok;
+        if(ok) n++;
+        x.innerHTML = frases(ps[i], ok ? pal : null);
+      });
+      nEl.textContent = pal.length ? (n === 1 ? '1 trecho' : n + ' trechos') : '';
+      falaEl = null;   // a lista foi redesenhada: a frase acesa volta no próximo passo
+      mexeu = pal.length ? Date.now() + 600000 : 0;   // buscando: a lista não corre sozinha
+      if(!pal.length) passo(true);
+    }
     let tBusca = null;
-    busca.addEventListener('input', function(){
-      clearTimeout(tBusca);
-      tBusca = setTimeout(function(){
-        const q = semAcento(busca.value).trim();
-        const pal = q.split(/\s+/).filter(function(w){ return w.length >= 2; });
-        let n = 0;
-        pEls.forEach(function(el, i){
-          const x = el.querySelector('.vb-trans-x');
-          const ok = !pal.length || pal.every(function(w){ return textos[i].indexOf(w) >= 0; });
-          el.hidden = !ok;
-          if(ok) n++;
-          x.innerHTML = frases(ps[i], ok ? pal : null);
-        });
-        nEl.textContent = pal.length ? (n === 1 ? '1 trecho' : n + ' trechos') : '';
-        falaEl = null;   // a lista foi redesenhada: a frase acesa volta no próximo passo
-        mexeu = pal.length ? Date.now() + 600000 : 0;   // buscando: a lista não corre sozinha
-      }, 180);
-    });
+    busca.addEventListener('input', function(){ clearTimeout(tBusca); tBusca = setTimeout(filtrar, 180); });
+    busca.addEventListener('keydown', function(e){ if(e.key === 'Escape'){ e.preventDefault(); abrirBusca(false); try{ procurar.focus(); }catch(_){ } } });
 
     lista.addEventListener('click', function(e){
       const tb = e.target.closest('[data-vt-t]');
@@ -292,5 +254,5 @@
     return out + (dentro ? '</mark>' : '');
   }
 
-  window.VideoTranscricao = { html: html, botao: botao, montar: montar, paragrafos: paragrafos };
+  window.VideoTranscricao = { html: html, montar: montar, paragrafos: paragrafos };
 })();
