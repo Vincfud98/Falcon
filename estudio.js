@@ -94,7 +94,7 @@
     // do aparelho (localStorage)
     qualidade: '1080p', fps: 30, audio: { eco: true, ruido: true, ganho: true, musica: false }, contagem: true, espelho: true, desfoque: false,
     enq: { x: 50, y: 50, z: 1 }, dev: { cam: '', mic: '' },
-    tp: { aberto: false, rodando: false, pos: 0, vel: 1, tam: 1, voz: false, espelho: false, secao: false, x: null, y: null, texto: '' },
+    tp: { aberto: false, rodando: false, pos: 0, vel: 1, tam: 1, voz: false, espelho: false, secao: false, porSlide: false, x: null, y: null, texto: '' },
     // da sessão
     telaTipo: 'aba', telaAudio: true, mic: true, camOn: true, aba: 'antes', ampliado: false,
     sel: 'cam', zTopo: 10, enquadrando: false,
@@ -133,6 +133,7 @@
     _salvarT = setTimeout(function(){
       const estado = {}; PREF_EVENTO.forEach(function(k){ estado[k] = S[k]; });
       estado.tpTexto = S.tp.texto;
+      estado.tpPorSlide = !!S.tp.porSlide;
       conteudo().from('estudio_eventos').update({ estado: estado }).eq('id', S.ev.id).then(function(r){ if(r.error) console.warn('[estúdio] estado', r.error.message); });
     }, 1200);
   }
@@ -1178,7 +1179,7 @@
     Grav.relogio = setInterval(renderTopo, 500);
     marcarGravando();
     renderTopo(); renderBarra(); renderPainel(); renderFontes(); renderDispositivos();
-    toast('Gravando' + (Grav.modo === 'recorte' ? ' (o que ficar por cima do quadro, como o teleprompter, também entra: deixe-o fora do quadro)' : '') + '.'
+    toast('Gravando' + (Grav.modo === 'recorte' ? (tpJan ? ' (o que ficar por cima do quadro também entra)' : ' (o que ficar por cima do quadro, como o teleprompter, também entra: deixe-o fora do quadro)') : '') + '.'
       + (semSomAba ? ' Atenção: o Chrome não mandou o som desta aba, então o som da unidade (vídeos e áudios) não entra. Para entrar, pare, clique em Gravar de novo e deixe ligada a opção de compartilhar o áudio da guia.' : ''), semSomAba);
   }
   function pausar(){
@@ -1258,47 +1259,96 @@
   }
 
   // ═══════════════════════════ TELEPROMPTER ═══════════════════════════
-  // o roteiro, só você vê: fica logo abaixo da câmera do computador, por cima do estúdio, e não entra na gravação
-  let tpUlt = 0, tpArr = null;
+  // O roteiro, só você vê. Abre numa janelinha à parte (Document Picture-in-Picture), que fica por cima de todas as
+  // janelas: o professor a arrasta para logo abaixo da câmera, mesmo acima da barra do Chrome, e ela nunca entra na
+  // gravação (a gravação é só esta aba). Sem essa janela no navegador, o teleprompter fica por cima da página.
+  // Com os slides no quadro e "Nota de cada slide" ligado, ele mostra só a nota do slide no ar e troca junto com o slide.
+  let tpUlt = 0, tpArr = null, tpJan = null, tpAvisou = false;
+  function tpRaiz(){ return tpJan ? tpJan.document.getElementById('tp') : $('#tp'); }
+  function tpTxtEl(){ const r = tpRaiz(); return r ? r.querySelector('#tpTxt') : null; }
+  function tpPorSlide(){ return !!S.tp.porSlide && S.conteudo === 'slides' && nSlides() > 0; }
+  function tpMostrar(depois){
+    S.tp.aberto = true;
+    const pronto = function(){ renderTP(); renderBarra(); if(depois) depois(); };
+    if(tpJan || !window.documentPictureInPicture){ pronto(); return; }
+    // precisa de um clique do professor (todos os caminhos até aqui são cliques ou teclas)
+    window.documentPictureInPicture.requestWindow({ width: 620, height: 250 }).then(function(w){
+      montarTPJanela(w);
+      pronto();
+      if(!tpAvisou){ tpAvisou = true; toast('O teleprompter abriu numa janelinha por cima de tudo. Arraste-a pela barra de cima para logo abaixo da câmera. Ela nunca entra na gravação.'); }
+    }, function(e){
+      console.warn('[estúdio] janela do teleprompter', e);
+      pronto();   // sem a janela, fica por cima da página
+    });
+  }
+  function montarTPJanela(w){
+    const d = w.document;
+    d.title = 'Teleprompter';
+    d.documentElement.setAttribute('data-theme', document.documentElement.getAttribute('data-theme') || 'dark');
+    document.querySelectorAll('link[rel="stylesheet"], style').forEach(function(n){ const c = n.cloneNode(true); if(n.tagName === 'LINK') c.href = n.href; d.head.appendChild(c); });
+    d.body.className = 'tp-pip';
+    d.body.innerHTML = '<div class="tp" id="tp"></div>';
+    d.addEventListener('click', function(e){ const b = e.target.closest('[data-tp]'); if(b) tpAcao(b.dataset.tp); });
+    // as teclas do estúdio (setas, P, M, R…) valem com o foco na janelinha
+    w.addEventListener('keydown', teclas, true);
+    w.addEventListener('keyup', teclaSolta, true);
+    w.addEventListener('pagehide', function(){
+      if(tpJan !== w) return;
+      tpJan = null; S.tp.aberto = false; S.tp.rodando = false;
+      renderTP(); renderBarra();
+    });
+    tpJan = w;
+    $('#tp').hidden = true;
+  }
+  function fecharTPJanela(){ if(!tpJan) return; const w = tpJan; tpJan = null; try{ w.close(); }catch(_){} }
   function renderTP(){
-    const t = S.tp, el = $('#tp');
-    if(!t.aberto){ el.hidden = true; return; }
+    const t = S.tp, pag = $('#tp');
+    if(!t.aberto){ pag.hidden = true; fecharTPJanela(); return; }
+    let el = pag;
+    if(tpJan){ pag.hidden = true; el = tpRaiz(); }
+    else {
+      el.classList.toggle('livre', t.x != null);
+      el.style.left = t.x != null ? t.x + 'px' : ''; el.style.top = t.y != null ? t.y + 'px' : '';
+    }
     el.hidden = false;
-    el.classList.toggle('livre', t.x != null);
-    el.style.left = t.x != null ? t.x + 'px' : ''; el.style.top = t.y != null ? t.y + 'px' : '';
-    const linhas = String(t.texto || '').split('\n').filter(function(l){ return l.trim(); });
-    el.innerHTML = '<div class="tp-cab" data-tp-arrasta="1"><span class="lab">Teleprompter · só você vê</span><span class="tp-acs">'
+    const porSlide = tpPorSlide();
+    const linhas = String(porSlide ? (S.notas || {})['sl:' + slUsa() + ':' + S.slide] || '' : t.texto || '').split('\n').filter(function(l){ return l.trim(); });
+    const vazio = porSlide ? '<p class="tp-vazio">Este slide não tem nota. Escreva na aba Notas, à direita.</p>' : '<p>Clique em Editar e escreva o seu roteiro. Uma ideia por linha.</p>';
+    el.innerHTML = '<div class="tp-cab"' + (tpJan ? '' : ' data-tp-arrasta="1"') + '><span class="lab">' + (porSlide ? 'Nota do slide ' + (S.slide + 1) + ' de ' + nSlides() : 'Teleprompter · só você vê') + '</span><span class="tp-acs">'
       + '<button type="button" data-tp="menos" title="Mais devagar" aria-label="Mais devagar">−</button><span class="tp-vel">' + num(t.vel, 1) + 'x</span><button type="button" data-tp="mais" title="Mais rápido" aria-label="Mais rápido">+</button>'
       + '<button type="button" data-tp="letraMenos" title="Letra menor">A−</button><button type="button" data-tp="letraMais" title="Letra maior">A+</button>'
       + '<button type="button" data-tp="voz" class="' + (t.voz ? 'on' : '') + '" title="Rola enquanto você fala e para quando você para">Seguir a voz</button>'
       + '<button type="button" data-tp="editar">Editar</button><button type="button" data-tp="fechar" aria-label="Fechar o teleprompter">' + IC.x + '</button></span></div>'
-      + '<div class="tp-vis"><div class="tp-txt" id="tpTxt" style="font-size:' + (1.5 * t.tam) + 'rem">' + (linhas.length ? linhas.map(function(l){ return '<p>' + esc(l) + '</p>'; }).join('') : '<p>Clique em Editar e escreva o seu roteiro. Uma ideia por linha.</p>') + '</div><i class="tp-marca"></i></div>'
+      + '<div class="tp-vis"><div class="tp-txt" id="tpTxt" style="font-size:' + (1.5 * t.tam) + 'rem">' + (linhas.length ? linhas.map(function(l){ return '<p>' + esc(l) + '</p>'; }).join('') : vazio) + '</div><i class="tp-marca"></i></div>'
       + '<button class="tp-play" type="button" data-tp="play">' + (t.rodando ? IC.pausa + 'Pausar' : IC.play + (t.pos > 0 ? 'Continuar' : 'Começar')) + '</button>';
     tpPos();
   }
-  function tpPos(){ const t = S.tp, x = $('#tpTxt'); if(x) x.style.transform = 'translateY(' + (-t.pos) + 'px)' + (t.espelho ? ' scaleX(-1)' : ''); }
+  function tpPos(){ const t = S.tp, x = tpTxtEl(); if(x) x.style.transform = 'translateY(' + (-t.pos) + 'px)' + (t.espelho ? ' scaleX(-1)' : ''); }
   function tpLaco(agora){
     const t = S.tp, dt = Math.min(0.1, (agora - (tpUlt || agora)) / 1000); tpUlt = agora;
     if(t.aberto && t.rodando && (!t.voz || nivelMic() > 18)){
       t.pos += t.vel * 26 * dt * t.tam;
-      const x = $('#tpTxt');
-      if(x && t.pos > x.scrollHeight - 90){ t.pos = Math.max(0, x.scrollHeight - 90); t.rodando = false; renderTP(); }
+      const x = tpTxtEl();
+      // no fim do texto, para; com a nota de cada slide, só espera ali: a nota do próximo slide já começa andando
+      if(x && t.pos > x.scrollHeight - 90){ t.pos = Math.max(0, x.scrollHeight - 90); if(!tpPorSlide()){ t.rodando = false; renderTP(); } }
       tpPos();
     }
     requestAnimationFrame(tpLaco);
   }
   // "Acompanhar a seção": ao trocar de seção, o texto pula para o trecho que começa com "Seção N" ou com o título dela
   function tpSecao(){
-    const t = S.tp; if(!t.secao || !t.aberto) return;
+    const t = S.tp; if(!t.aberto) return;
+    if(tpPorSlide()){ t.pos = 0; renderTP(); return; }   // a nota do slide novo, do começo
+    if(!t.secao) return;
     const it = itemAtual(); if(!it || it.i < 0) return;
     const tit = (it.nome === 'Slide' ? tituloSlide(it.i) : (S.secoes[it.i].titulo || '')).toLowerCase();
     const rot = new RegExp('^' + it.nome.toLowerCase() + ' ' + (it.i + 1) + '(?!\\d)');
-    const alvo = $$('#tpTxt p').find(function(p){ const tx = p.textContent.trim().toLowerCase(); return rot.test(tx) || (tit && tx.indexOf(tit) === 0); });
+    const alvo = Array.from(tpRaiz().querySelectorAll('#tpTxt p')).find(function(p){ const tx = p.textContent.trim().toLowerCase(); return rot.test(tx) || (tit && tx.indexOf(tit) === 0); });
     if(alvo){ t.pos = Math.max(0, alvo.offsetTop - 50); tpPos(); }
   }
   function tpAcao(k){
     const t = S.tp;
-    if(k === 'abrir') t.aberto = true;
+    if(k === 'abrir'){ tpMostrar(); return; }
     else if(k === 'fechar'){ t.aberto = false; t.rodando = false; }
     else if(k === 'play') t.rodando = !t.rodando;
     else if(k === 'menos') t.vel = Math.max(0.4, +(t.vel - 0.2).toFixed(1));
@@ -1312,6 +1362,7 @@
   function abrirTPEditor(){
     const t = S.tp;
     janela('<span class="lab">Teleprompter</span><h2>O seu roteiro</h2><p class="sub">Só você vê, e ele nunca entra na gravação. Uma ideia por linha deixa a leitura mais natural. Fica guardado neste evento.</p>'
+      + (S.conteudo === 'slides' ? '<div class="tog' + (t.porSlide ? ' on' : '') + '" data-tp-tog="porSlide"><span>Nota de cada slide<small>Com os slides no quadro, o teleprompter mostra só a nota do slide no ar (escrita na aba Notas) e troca junto com o slide. Desligado, mostra o roteiro abaixo.</small></span><span class="tg"></span></div>' : '')
       + '<div class="field"><label for="tpTexto">Texto</label><textarea class="inp" id="tpTexto" style="min-height:220px">' + esc(t.texto) + '</textarea></div>'
       + '<div class="sl-acs" style="margin-bottom:.8rem"><button class="btn btn-sm" type="button" data-acao="tpNotasEd">Usar as notas desta aula</button>'
       + (S.conteudo === 'slides' && nSlides() ? '<button class="btn btn-sm" type="button" data-acao="tpSecoes">Pôr os títulos dos slides</button>' : S.secoes.length ? '<button class="btn btn-sm" type="button" data-acao="tpSecoes">Pôr os títulos das seções</button>' : '') + '</div>'
@@ -1574,7 +1625,7 @@
       + '<li><b>Escolha o que mostrar.</b> Na coluna da esquerda: a unidade da Falcon (como o aluno vê), os seus slides (um PDF ou slides escritos aqui), uma tela do seu computador, ou só você.</li>'
       + '<li><b>Ligue a câmera e o microfone.</b> O Chrome pergunta uma vez: clique em Permitir. Na coluna da direita, a Checagem diz se o som, a luz e a internet estão bons.</li>'
       + '<li><b>Monte a cena.</b> Embaixo do quadro, escolha a cena (teclas 1 a 5). Arraste a câmera, puxe um canto para o tamanho e use Enquadrar para mostrar mais de um lado. Nas configurações (a engrenagem, no alto) dá para desfocar o fundo.</li>'
-      + '<li><b>Prepare o roteiro.</b> Em Notas, escreva o que vai falar em cada seção ou slide. "Levar as notas para o teleprompter" põe tudo no teleprompter, que acompanha a seção. Notas e teleprompter nunca entram na gravação.</li>'
+      + '<li><b>Prepare o roteiro.</b> Em Notas, escreva o que vai falar em cada seção ou slide. Com slides, "Mostrar a nota de cada slide no teleprompter" faz o texto trocar junto com o slide; com a unidade, "Levar as notas para o teleprompter" põe tudo nele, e ele acompanha a seção. O teleprompter abre numa janelinha por cima de tudo: arraste-a para logo abaixo da câmera. Notas e teleprompter nunca entram na gravação.</li>'
       + '<li><b>Grave.</b> Clique em Gravar (ou tecla R). O Chrome pergunta se pode gravar esta aba: escolha Permitir. Depois da contagem 3, 2, 1, tudo o que está no quadro "No ar" é gravado.</li>'
       + '<li><b>Durante a gravação.</b> As setas trocam de seção ou de slide, e cada troca vira um capítulo. P pausa; M marca um momento; O marca um erro para cortar depois; A, D, T e B são o apontador, a caneta, o marca-texto e a borracha. Com o microfone desligado, segure a barra de espaço para falar.</li>'
       + '<li><b>Pare e salve.</b> Clique em "Parar e salvar", dê um título e confira os capítulos. A gravação sobe para a Falcon enquanto você grava; se a internet cair, ela fica guardada no computador e termina de subir depois.</li>'
@@ -1905,8 +1956,8 @@
         + ((S.conteudo === 'unidade' && !S.unidade) || (S.conteudo === 'slides' && !nSlides()) ? '<p class="dica">Escolha ' + (S.conteudo === 'slides' ? 'os slides' : 'a unidade') + ' primeiro: cada ' + (S.conteudo === 'slides' ? 'slide' : 'seção') + ' tem a sua nota.</p>'
           : '<textarea class="inp nota-tp" id="notaTxt" data-chave="' + esc(ch) + '" placeholder="O que falar ' + (S.conteudo === 'slides' ? 'neste slide' : S.conteudo === 'unidade' ? 'nesta seção' : 'nesta aula') + ': a pergunta para abrir, o exemplo, o que cai na prova…">' + esc(N[ch] || '') + '</textarea>')
         + '<p class="dica">As notas ' + (S.conteudo === 'slides' ? 'acompanham o slide no ar' : S.conteudo === 'unidade' ? 'acompanham a seção no ar' : 'valem para a aula toda') + ' e nunca entram na gravação.' + (lista.length ? ' ' + com + ' de ' + lista.length + (S.conteudo === 'slides' ? ' slides' : ' seções') + ' com nota.' : '') + '</p>'
-        + '<button class="btn btn-sm" type="button" data-acao="tpNotas" style="width:100%">Levar as notas para o teleprompter</button>'
-        + '<p class="dica" style="margin-top:.5rem">O teleprompter corre logo abaixo da câmera do computador, para você ler olhando quase para a lente.</p>';
+        + '<button class="btn btn-sm" type="button" data-acao="tpNotas" style="width:100%">' + (S.conteudo === 'slides' ? 'Mostrar a nota de cada slide no teleprompter' : 'Levar as notas para o teleprompter') + '</button>'
+        + '<p class="dica" style="margin-top:.5rem">' + (S.conteudo === 'slides' ? 'O teleprompter mostra a nota do slide no ar e troca junto com o slide. ' : '') + 'Ele abre numa janelinha por cima de tudo: arraste-a para logo abaixo da câmera, para ler olhando quase para a lente.</p>';
     } else if(S.aba === 'secoes'){
       if(S.conteudo !== 'unidade' || !S.unidade) h += '<p class="dica">Com a unidade no quadro, as seções dela aparecem aqui: clique para ir a uma.</p>';
       else if(!S.secoes.length) h += '<p class="dica">' + (S.unidPronta ? 'Esta unidade não tem seções.' : 'Abrindo a unidade…') + '</p>';
@@ -2095,12 +2146,18 @@
           _slEd = [{ k: S.materia || '', h: S.unidade.titulo || '', li: [] }].concat(S.secoes.map(function(x, i){ return { k: 'Seção ' + (i + 1), h: x.titulo || '', li: [] }; }));
           pintarEditorSlides();
         }
+        else if(ac === 'tpNotas' && S.conteudo === 'slides'){
+          if(!nSlides()){ toast('Escolha os slides primeiro, na coluna da esquerda.'); return; }
+          S.tp.porSlide = true; S.tp.pos = 0;
+          tpMostrar(); salvarEvento();
+          toast('O teleprompter mostra a nota do slide no ar e troca junto com o slide.');
+        }
         else if(ac === 'tpNotas'){
           const txt = notasRoteiro();
           if(!txt){ toast('Escreva alguma nota primeiro.'); return; }
           if(S.tp.texto.trim() && S.tp.texto !== txt && !a.dataset.conf){ a.dataset.conf = '1'; a.textContent = 'O teleprompter já tem um roteiro: clique de novo para trocar'; setTimeout(function(){ if(a.isConnected){ delete a.dataset.conf; a.textContent = 'Levar as notas para o teleprompter'; } }, 5000); return; }
-          S.tp.texto = txt; S.tp.pos = 0; S.tp.secao = true; S.tp.aberto = true;
-          renderTP(); renderBarra(); tpSecao(); salvarEvento();
+          S.tp.texto = txt; S.tp.pos = 0; S.tp.secao = true;
+          tpMostrar(tpSecao); salvarEvento();
           toast('As notas estão no teleprompter, acompanhando ' + (S.conteudo === 'slides' ? 'o slide.' : S.conteudo === 'unidade' ? 'a seção.' : 'a aula.'));
           if(a.isConnected){ delete a.dataset.conf; a.textContent = 'Levar as notas para o teleprompter'; }
         }
@@ -2116,7 +2173,7 @@
           const L = S.conteudo === 'slides' && nSlides() ? Array.from({ length: nSlides() }, function(_, i){ return 'Slide ' + (i + 1) + (tituloSlide(i) ? ' · ' + tituloSlide(i) : '') + ':'; }) : S.secoes.map(function(s, i){ return 'Seção ' + (i + 1) + ' · ' + s.titulo + ':'; });
           x.value = L.join('\n') + (x.value.trim() ? '\n' + x.value : '');
         }
-        else if(ac === 'tpSalvar'){ S.tp.texto = $('#tpTexto').value; S.tp.pos = 0; S.tp.aberto = true; fechar(); renderTP(); renderBarra(); salvarEvento(); }
+        else if(ac === 'tpSalvar'){ S.tp.texto = $('#tpTexto').value; S.tp.pos = 0; fechar(); tpMostrar(); salvarEvento(); }
         else if(ac === 'editarNome') abrirNome();
         else if(ac === 'nomeSalvar'){ S.nomeTxt = ($('#nmNome').value || '').trim(); S.cargoTxt = ($('#nmCargo').value || '').trim(); fechar(); aplicar(false); salvarEvento(); }
         else if(ac === 'zoomMenos' || ac === 'zoomMais'){ S.zoomUnid = clamp(zoomUnid() * (ac === 'zoomMais' ? 1.1 : 1 / 1.1), 0.4, 2); ajustarUnid(); salvarEvento(); }
@@ -2132,7 +2189,7 @@
       if(t.closest('[data-enq-centro]')){ S.enq = { x: 50, y: 50, z: 1 }; aplicarEnq(); return; }
       if(t.closest('[data-enq-ok]')){ sairEnq(); renderBarra(); return; }
       const tb = t.closest('[data-tp]'); if(tb){ tpAcao(tb.dataset.tp); return; }
-      const tt = t.closest('[data-tp-tog]'); if(tt){ const k = tt.dataset.tpTog; S.tp[k] = !S.tp[k]; tt.classList.toggle('on'); tpPos(); gravarAparelho(); return; }
+      const tt = t.closest('[data-tp-tog]'); if(tt){ const k = tt.dataset.tpTog; S.tp[k] = !S.tp[k]; tt.classList.toggle('on'); if(k === 'porSlide'){ S.tp.pos = 0; renderTP(); salvarEvento(); } else { tpPos(); gravarAparelho(); } return; }
       const f = t.closest('[data-conteudo]');
       if(f){
         const v = f.dataset.conteudo || null;
@@ -2141,6 +2198,7 @@
         if(v === 'unidade' && !S.unidades) unidadesDaMateria().then(function(){ renderFontes(); });
         if(v === 'slides') carregarPdfSalvo();
         aplicar(true); renderFontes(); renderCenas(); renderPainel(); renderBarra(); salvarEvento();
+        if(S.tp.aberto && S.tp.porSlide){ S.tp.pos = 0; renderTP(); }
         if(v === 'tela' && !S.real.tela) telaReal();
         return;
       }
@@ -2205,7 +2263,7 @@
     document.addEventListener('input', function(e){
       if(e.target.dataset.marca != null){ const m = S.marcas[Number(e.target.dataset.marca)]; if(m) m.titulo = e.target.value; }
       if(e.target.id === 'tamSel'){ escalarSel(Number(e.target.value) / 100); aplicar(false); }
-      if(e.target.id === 'notaTxt'){ S.notas[e.target.dataset.chave] = e.target.value; salvarEvento(); }
+      if(e.target.id === 'notaTxt'){ S.notas[e.target.dataset.chave] = e.target.value; salvarEvento(); if(S.tp.aberto && tpPorSlide()) renderTP(); }
       if(e.target.dataset.slCampo && _slEd){ const x = _slEd[Number(e.target.dataset.i)]; if(x){ const c = e.target.dataset.slCampo; x[c] = c === 'li' ? e.target.value.split('\n') : e.target.value; } }
     });
     document.addEventListener('change', function(e){ if(e.target.id === 'tamSel'){ renderCenas(); salvarEvento(); } });
@@ -2236,7 +2294,8 @@
     if(k === ' '){
       // com o microfone desligado, segurar o espaço fala; nunca rola a página nem aperta o botão em foco
       if(!S.mic && S.real.cam && S.real.cam.getAudioTracks().length){
-        if(document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.blur();
+        const dc = (alvo && alvo.ownerDocument) || document;
+        if(dc.activeElement && dc.activeElement.tagName === 'BUTTON') dc.activeElement.blur();
         if(!e.repeat) falarSegurando(true);
         e.preventDefault();
       }
@@ -2286,6 +2345,7 @@
     if(est.conteudo === undefined) S.conteudo = S.ev.abre_com === 'tela' ? 'tela' : S.ev.abre_com === 'camera' ? null : 'unidade';
     if(S.conteudo === 'tela') S.conteudo = 'tela';
     S.tp.texto = est.tpTexto || '';
+    S.tp.porSlide = !!est.tpPorSlide;
     if(!S.slides || typeof S.slides !== 'object') S.slides = { usar: '', pdf: null, lista: [] };
     if(!Array.isArray(S.slides.lista)) S.slides.lista = [];
     if(!S.notas || typeof S.notas !== 'object' || Array.isArray(S.notas)) S.notas = {};
