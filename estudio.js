@@ -96,7 +96,7 @@
     ferr: null, cor: { caneta: 'ouro', marca: 'yellow' }, larg: { caneta: 1, marca: 1 }, tracos: {},
     rec: 'parado', tempoBase: 0, tempoDesde: 0, marcas: [],
     secoes: [], secAtual: '', unidPronta: false,
-    real: { cam: null, tela: null }, permissao: '', camInfo: '', luz: null, nivelMax: 0, vozVista: false,
+    real: { cam: null, tela: null }, permissao: '', camInfo: '', luz: null, estouroAte: 0, estourando: false, vozVista: false,
   };
   const PREF_EVENTO = ['conteudo', 'cena', 'ladoCam', 'split', 'ajustes', 'forma', 'terco', 'logo', 'nomeTxt', 'cargoTxt', 'zoomUnid', 'temaUnid'];
   const PREF_APARELHO = ['qualidade', 'fps', 'audio', 'contagem', 'espelho', 'enq', 'dev'];
@@ -832,7 +832,7 @@
 
   // ═══════════════════════════ CÂMERA, MICROFONE, TELA E SOM ═══════════════════════════
   let ctxAudio = null, analisador = null, fonteMic = null;
-  const buf = new Uint8Array(128);
+  const buf = new Uint8Array(128), bufOnda = new Uint8Array(256);   // frequências (o volume do medidor) e a onda (o estouro)
   function audio(){
     if(!ctxAudio){ const C = window.AudioContext || window.webkitAudioContext; ctxAudio = new C(); }
     if(ctxAudio.state === 'suspended') ctxAudio.resume().catch(function(){});
@@ -1274,7 +1274,7 @@
       L.push(S.real.cam.getVideoTracks().length ? ['ok', 'Câmera ligada' + (S.camInfo ? ': ' + S.camInfo : '') + '.'] : ['at', 'Sem câmera: dá para gravar só a apresentação.']);
       if(!S.real.cam.getAudioTracks().length) L.push(['er', 'Sem microfone: a gravação sai muda.']);
       else if(!S.mic) L.push(['at', 'O microfone está desligado (botão no canto de baixo).']);
-      else if(S.nivelMax > 230) L.push(['at', 'O som está estourando: afaste o microfone ou baixe o volume dele.']);
+      else if(S.estourando) L.push(['at', 'O som está estourando: afaste o microfone ou baixe o volume dele.']);
       else if(S.vozVista) L.push(['ok', 'Microfone com volume bom.']);
       else L.push(['es', 'Fale alguma coisa: o medidor, no canto de baixo, tem que se mexer.']);
       if(S.luz === 'contraluz') L.push(['at', 'Luz vindo de trás: vire-se para a janela ou acenda uma luz na sua frente.']);
@@ -1355,9 +1355,12 @@
       const bars = $$('#medidor span'); if(!bars.length) return;
       const nv = nivelMic(), n = nv / 140;
       if(analisador && S.mic){
-        analisador.getByteFrequencyData(buf);
-        const pico = Math.max.apply(null, Array.from(buf));
-        S.nivelMax = Math.max(S.nivelMax * 0.995, pico);
+        // estouro: a onda do som batendo no teto (amostras a 98% ou mais do máximo); o aviso fica 5 s depois do último
+        analisador.getByteTimeDomainData(bufOnda);
+        let pico = 0; for(let i = 0; i < bufOnda.length; i++){ const d = Math.abs(bufOnda[i] - 128); if(d > pico) pico = d; }
+        if(pico >= 126) S.estouroAte = performance.now() + 5000;
+        const est = performance.now() < S.estouroAte;
+        if(est !== S.estourando){ S.estourando = est; if(S.aba === 'antes') renderPainel(); }
         if(nv > 22 && !S.vozVista){ S.vozVista = true; if(S.aba === 'antes') renderPainel(); }
       }
       bars.forEach(function(b, i){ const v = Math.max(0.08, Math.min(1, n * (1.3 - i * 0.09))); b.style.height = (v * 100) + '%'; b.style.background = i > 5 && v > 0.8 ? 'var(--amber)' : 'var(--green)'; });

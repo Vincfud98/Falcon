@@ -204,7 +204,7 @@
   }
 
   function secaoGravacoes(c, T, gvs){
-    let h = '<section class="est-sec"><div class="est-sec-h"><h2>Gravações</h2><span class="est-n">' + gvs.length + '</span></div>';
+    let h = '<section class="est-sec"><div class="est-sec-h"><h2>' + (c.modo === 'professor' ? 'Minhas gravações' : 'Gravações') + '</h2><span class="est-n">' + gvs.length + '</span></div>';
     if(!gvs.length) return h + '<div class="table-wrap"><div class="est-vazio"><b>Nenhuma gravação ainda</b>Cada gravação feita no estúdio aparece aqui, com os capítulos. Ela sobe para a Falcon enquanto você grava.</div></div></section>';
     const ler = !!c.somenteLeitura;
     h += '<div class="table-wrap"><table><thead><tr><th>Gravação</th><th>Situação</th><th>Duração</th><th>Tamanho</th>' + (T.modo === 'equipe' ? '<th>Professor</th>' : '') + '<th></th></tr></thead><tbody>';
