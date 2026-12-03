@@ -8,8 +8,9 @@
 //
 // No Kommo:
 //   1. acha o contato pelo telefone (ou cria);
-//   2. usa o lead aberto dele no funil "Alunos e leads" (ou cria um na etapa
-//      "Falcon · Disparo automático"), com a Kátia como responsável;
+//   2. usa o lead que a pessoa já tem (qualquer funil, aberto ou fechado,
+//      preferindo um aberto). Só cria lead novo na etapa "Falcon · Disparo
+//      automático" se ela não tiver nenhum. Nunca duplica;
 //   3. grava o texto no campo do lead "Mensagem Falcon" + nota + tag;
 //   4. roda o Salesbot, que envia o campo pelo WhatsApp Lite da Kátia.
 //   A resposta da pessoa cai no chat desse lead, com a Kátia.
@@ -75,12 +76,32 @@ Deno.serve(async (req) => {
     const fone = "+" + d.phone;                          // 55DDDNÚMERO
     const final = d.phone.slice(-8);                     // casa com ou sem o 9 extra
 
-    // 1. Contato
-    const busca = await api("GET", `/api/v4/contacts?query=${final}&with=leads&limit=10`).catch(() => ({}));
-    const contatos = busca?._embedded?.contacts || [];
-    const achado = contatos.find((ct: any) =>
+    // 1. Contatos com esse telefone (pode haver mais de um contato repetido no Kommo)
+    const busca = await api("GET", `/api/v4/contacts?query=${final}&with=leads&limit=50`).catch(() => ({}));
+    const contatos = (busca?._embedded?.contacts || []).filter((ct: any) =>
       (ct.custom_fields_values || []).some((f: any) => f.field_code === "PHONE" &&
         (f.values || []).some((v: any) => String(v.value).replace(/\D/g, "").endsWith(final))));
+
+    // 2. Nunca duplicar: se a pessoa já tem QUALQUER lead (qualquer funil, aberto ou
+    //    fechado), usa esse. Prefere um aberto; senão, o mais recente.
+    const donoDoLead: Record<number, number> = {};
+    for (const ct of contatos) for (const l of ct._embedded?.leads || []) donoDoLead[l.id] = ct.id;
+    const ids = Object.keys(donoDoLead).map(Number);
+    let leads: any[] = [];
+    for (let i = 0; i < ids.length; i += 50) {
+      const ls = await api("GET", `/api/v4/leads?limit=50&${ids.slice(i, i + 50).map((x) => `filter[id][]=${x}`).join("&")}`);
+      leads = leads.concat(ls?._embedded?.leads || []);
+    }
+    const aberto = (l: any) => l.status_id !== 142 && l.status_id !== 143 && !l.closed_at;
+    leads.sort((a, b) =>
+      Number(aberto(b)) - Number(aberto(a)) ||
+      Number(b.pipeline_id === c.kommo_pipeline_id) - Number(a.pipeline_id === c.kommo_pipeline_id) ||
+      (b.updated_at || 0) - (a.updated_at || 0));
+    if (leads[0]) {
+      leadId = leads[0].id;
+      contatoId = donoDoLead[leadId!];
+    }
+    const achado = contatos.find((ct: any) => ct.id === contatoId) || contatos[0];
     if (achado) {
       contatoId = achado.id;
     } else {
@@ -92,16 +113,7 @@ Deno.serve(async (req) => {
       contatoId = novo._embedded.contacts[0].id;
     }
 
-    // 2. Lead aberto no funil (reaproveita) ou novo na etapa de disparo
-    if (achado) {
-      const ids = (achado._embedded?.leads || []).map((l: any) => l.id);
-      if (ids.length) {
-        const ls = await api("GET", `/api/v4/leads?${ids.map((i: number) => `filter[id][]=${i}`).join("&")}`);
-        const aberto = (ls?._embedded?.leads || []).find((l: any) =>
-          l.pipeline_id === c.kommo_pipeline_id && l.status_id !== 142 && l.status_id !== 143 && !l.closed_at);
-        if (aberto) leadId = aberto.id;
-      }
-    }
+    // Só cria lead novo (na etapa de disparo) se a pessoa não tiver nenhum.
     const campos = [{ field_id: c.kommo_campo_msg_id, values: [{ value: d.mensagem }] }];
     const tags = [{ name: "falcon-disparo" }, { name: "falcon-" + d.regra.replace(/_/g, "-") }];
     if (leadId) {
