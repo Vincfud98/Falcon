@@ -95,6 +95,7 @@
     qualidade: '1080p', fps: 30, audio: { eco: true, ruido: true, ganho: true, musica: false }, contagem: true, espelho: true, desfoque: false,
     enq: { x: 50, y: 50, z: 1 }, dev: { cam: '', mic: '' },
     tp: { aberto: false, rodando: false, pos: 0, vel: 1, tam: 1, voz: false, espelho: false, secao: false, porSlide: false, x: null, y: null, texto: '' },
+    rel: null,   // o relógio (timer ou cronômetro), do evento: ver Relogio
     // da sessão
     telaTipo: 'aba', telaAudio: true, mic: true, camOn: true, aba: 'antes', ampliado: false,
     sel: 'cam', zTopo: 10, enquadrando: false,
@@ -103,7 +104,7 @@
     secoes: [], secAtual: '', unidPronta: false,
     real: { cam: null, tela: null }, permissao: '', pedindo: '', bloqueio: { cam: '', mic: '' }, camInfo: '', profFoto: '', net: null, ptt: false, pdfCarregando: false, luz: null, estouroAte: 0, estourando: false, vozVista: false,
   };
-  const PREF_EVENTO = ['conteudo', 'cena', 'ladoCam', 'split', 'ajustes', 'forma', 'terco', 'logo', 'nomeTxt', 'cargoTxt', 'zoomUnid', 'temaUnid', 'slides', 'slide', 'notas'];
+  const PREF_EVENTO = ['conteudo', 'cena', 'ladoCam', 'split', 'ajustes', 'forma', 'terco', 'logo', 'nomeTxt', 'cargoTxt', 'zoomUnid', 'temaUnid', 'slides', 'slide', 'notas', 'rel'];
   const PREF_APARELHO = ['qualidade', 'fps', 'audio', 'contagem', 'espelho', 'enq', 'dev', 'desfoque'];
   const tempo = function(){ return S.tempoBase + (S.rec === 'gravando' ? (performance.now() - S.tempoDesde) / 1000 : 0); };
   const gravando = function(){ return S.rec === 'gravando' || S.rec === 'pausado'; };
@@ -203,7 +204,8 @@
   // ═══════════════════════════ ENVIO EM PARTES (TUS) ═══════════════════════════
   const Envio = (function(){
     const A = new Map();   // chave → { meta, idx: [{seq, ini, tam}], mem: Map(seq → Blob), rodando, parar, tent, msg, emUso }
-    let ouvinte = function(){}, aoPronto = function(){}, aoLimite = function(){};
+    let ouvinte = function(){}, aoPronto = function(){}, aoLimite = function(){}, aoApagada = function(){};
+    const apagadas = new Set();   // gravações apagadas no painel enquanto este estúdio ainda enviava
     function aviso(){ try{ ouvinte(); }catch(_){} }
     async function token(){ const r = await sb.auth.getSession(); return (r.data && r.data.session) ? r.data.session.access_token : ''; }
     const b64 = function(s){ return btoa(unescape(encodeURIComponent(s))); };
@@ -273,6 +275,8 @@
               if(final && m.enviados >= m.total) m.pronto = true;
               await salvarMeta(a, true); aviso();
               if(m.pronto){ await concluir(a); break; }
+              // de tempos em tempos: a gravação ainda existe? (apagada no painel: para de enviar e apaga o que subiu)
+              if(Date.now() - (a.conferido || 0) > 30000){ a.conferido = Date.now(); if(await apagadaNoPainel(a)){ await desistir(a); break; } }
               continue;
             }
             if(r.status === 409){ await sincronizar(a); continue; }
@@ -291,10 +295,24 @@
       a.meta.erro = msg; a.msg = msg; await salvarMeta(a, true); aviso();
       await conteudo().from('estudio_gravacoes').update({ situacao: 'erro', erro: msg }).eq('id', a.meta.gravId);
     }
+    async function apagadaNoPainel(a){
+      const r = await conteudo().from('estudio_gravacoes').select('id').eq('id', a.meta.gravId).maybeSingle();
+      return !r.error && !r.data;
+    }
+    // apagada no painel: o envio para, e o que já tinha subido sai do servidor (nada fica ocupando espaço)
+    async function desistir(a){
+      const m = a.meta;
+      a.parar = true; apagadas.add(m.chave);
+      if(m.uploadUrl && !m.pronto){ try{ await fetch(m.uploadUrl, { method: 'DELETE', headers: await cabecalhos() }); }catch(_){} }
+      if(m.pronto) await sb.storage.from(BALDE).remove([m.caminho]).catch(function(){});
+      await limpar(a);
+      try{ aoApagada(m); }catch(_){}
+    }
     async function concluir(a){
       const m = a.meta;
-      let r = await conteudo().from('estudio_gravacoes').update({ situacao: 'pronta', tamanho: m.total, erro: null }).eq('id', m.gravId);
-      if(r.error){ await espera(3000); r = await conteudo().from('estudio_gravacoes').update({ situacao: 'pronta', tamanho: m.total, erro: null }).eq('id', m.gravId); }
+      let r = await conteudo().from('estudio_gravacoes').update({ situacao: 'pronta', tamanho: m.total, erro: null }).eq('id', m.gravId).select('id');
+      if(r.error){ await espera(3000); r = await conteudo().from('estudio_gravacoes').update({ situacao: 'pronta', tamanho: m.total, erro: null }).eq('id', m.gravId).select('id'); }
+      if(!r.error && Array.isArray(r.data) && !r.data.length){ await desistir(a); return; }   // apagada no painel no meio do envio
       aviso();
       try{ aoPronto(m); }catch(_){}
       if(!a.emUso) await limpar(a);
@@ -306,8 +324,8 @@
       aviso();
     }
     return {
-      ouvir: function(fn, pronto, limite){
-        ouvinte = fn; aoPronto = pronto; aoLimite = limite;
+      ouvir: function(fn, pronto, limite, apagada){
+        ouvinte = fn; aoPronto = pronto; aoLimite = limite; aoApagada = apagada || aoApagada;
         setInterval(function(){ A.forEach(function(a){ if(!a.meta.pronto && !a.meta.erro) salvarMeta(a, true); }); }, 20000);
       },
       // começa uma gravação nova (o upload é criado já; se falhar, tenta de novo a cada pedaço)
@@ -363,6 +381,7 @@
           await limpar(a);
         }
       },
+      apagada: function(chave){ return apagadas.has(chave); },
       info: function(chave){ const a = A.get(chave); return a ? { total: a.meta.total, enviados: a.meta.enviados, fim: a.meta.fim, pronto: a.meta.pronto, erro: a.meta.erro, msg: a.msg, titulo: a.meta.titulo, gravId: a.meta.gravId } : null; },
       lista: function(){ return Array.from(A.values()).map(function(a){ return Object.assign({ chave: a.meta.chave }, Envio.info(a.meta.chave)); }); },
       ocupado: function(){ return Array.from(A.values()).some(function(a){ return !a.meta.pronto && !a.meta.erro; }); },
@@ -1006,18 +1025,21 @@
     }
   }
   // o som da gravação: microfone + tela compartilhada + som da própria aba (um vídeo tocando na unidade, por exemplo)
+  // (as fontes entram numa soma; a soma vai para a faixa de som do gravador do Chrome, a reserva, e para o "ouvido" do
+  // gravador numa faixa separada)
   const Mixer = (function(){
-    let destino = null, ligados = new Map(), micAtual = null;
+    let destino = null, soma = null, ligados = new Map(), micAtual = null;
     function por(st){
-      if(!destino || !st || ligados.has(st)) return;
+      if(!soma || !st || ligados.has(st)) return;
       const at = st.getAudioTracks().filter(function(t){ return t.readyState === 'live'; });
       if(!at.length) return;
-      const f = audio().createMediaStreamSource(new MediaStream(at)); f.connect(destino); ligados.set(st, f);
+      const f = audio().createMediaStreamSource(new MediaStream(at)); f.connect(soma); ligados.set(st, f);
     }
     function tirar(st){ const f = ligados.get(st); if(f){ try{ f.disconnect(); }catch(_){} ligados.delete(st); } }
     return {
       iniciar: function(aba){
         destino = audio().createMediaStreamDestination();
+        soma = audio().createGain(); soma.connect(destino);
         ligados = new Map();
         if(micAtual) por(new MediaStream([micAtual]));
         por(S.real.tela);
@@ -1031,12 +1053,122 @@
         const st = new MediaStream([track]); st._mic = true; por(st);
       },
       por: por, tirar: tirar,
-      parar: function(){ ligados.forEach(function(f){ try{ f.disconnect(); }catch(_){} }); ligados = new Map(); destino = null; },
+      no: function(){ return soma; },
+      parar: function(){ ligados.forEach(function(f){ try{ f.disconnect(); }catch(_){} }); ligados = new Map(); try{ if(soma) soma.disconnect(); }catch(_){} soma = null; destino = null; },
+    };
+  })();
+
+  // ═══════════════════════════ RELÓGIO (timer ou cronômetro, só para quem grava) ═══════════════════════════
+  // Fica no alto do estúdio e na janelinha do teleprompter, os dois fora do quadro: nunca entra no vídeo. Cronômetro
+  // sobe de 0:00; timer desce da duração escolhida, fica âmbar no último minuto e, no zero, vermelho, contando o tempo
+  // extra (+1:20). Sem som (entraria na gravação). Começa quando você manda (Iniciar, Pausar, Zerar) ou junto com a
+  // gravação (começa depois do 3, 2, 1, pausa com Pausar, para com Parar; cada gravação começa do zero). Fica guardado
+  // no evento (estado.rel) com a hora do computador: recarregar a página não perde a conta.
+  const Relogio = (function(){
+    const PADRAO = { ligado: false, tipo: 'crono', min: 30, modo: 'livre', rodando: false, desde: 0, acum: 0 };
+    const DURACOES = [5, 10, 15, 20, 30, 45, 60];
+    let ultTxt = '', ultCls = '';
+    const R = function(){ return S.rel; };
+    function decorrido(){ const r = R(); return (r.acum || 0) + (r.rodando ? Math.max(0, Date.now() - r.desde) : 0); }
+    function leitura(){
+      const r = R(), ms = decorrido();
+      if(r.tipo !== 'timer') return { txt: fmt(ms / 1000), cls: '' };
+      const resta = r.min * 60000 - ms;
+      if(resta > 0) return { txt: fmt(Math.ceil(resta / 1000)), cls: resta <= 60000 ? 'ambar' : '' };
+      return { txt: '+' + fmt(Math.floor(-resta / 1000)), cls: 'verm' };
+    }
+    function rotulo(){ const r = R(); return (r.tipo === 'timer' ? 'Timer de ' + r.min + ' min' : 'Cronômetro') + (r.modo === 'gravacao' ? ', junto com a gravação' : '') + ' · só você vê'; }
+    // o número (a cada 1/4 de segundo: só o texto e a cor mudam)
+    function tique(){
+      const r = R(); if(!r || !r.ligado) return;
+      const l = leitura();
+      if(l.txt === ultTxt && l.cls === ultCls) return;
+      ultTxt = l.txt; ultCls = l.cls;
+      const t = $('#relTxt'); if(t) t.textContent = l.txt;
+      const el = $('#relogio'); if(el){ el.classList.toggle('ambar', l.cls === 'ambar'); el.classList.toggle('verm', l.cls === 'verm'); }
+      const raiz = tpRaiz(), tp = raiz && raiz.querySelector('[data-relogio]');
+      if(tp){ tp.textContent = l.txt; tp.className = 'tp-rel ' + l.cls; }
+    }
+    // a pílula no alto: o número, Iniciar/Pausar e Zerar (junto com a gravação, quem manda é a gravação)
+    function pintar(){
+      const r = R(), el = $('#relogio'), bt = $('#relBt');
+      if(bt) bt.classList.toggle('on', !!r.ligado);
+      if(!el) return;
+      el.hidden = !r.ligado;
+      ultTxt = ''; ultCls = '';
+      if(r.ligado){
+        el.classList.toggle('rodando', !!r.rodando);
+        $('#relTempo').title = rotulo() + '. Clique para mudar.';
+        const livre = r.modo !== 'gravacao';
+        $('#relPlay').hidden = !livre; $('#relZerar').hidden = !livre;
+        $('#relPlay').innerHTML = r.rodando ? IC.pausa : IC.play;
+        $('#relPlay').setAttribute('aria-label', r.rodando ? 'Pausar o relógio' : 'Iniciar o relógio');
+        $('#relPlay').title = r.rodando ? 'Pausar o relógio' : (decorrido() > 0 ? 'Continuar' : 'Iniciar');
+      }
+      tique();
+    }
+    function mudou(){ pintar(); if(S.tp.aberto) renderTP(); salvarEvento(); }
+    function abrir(){
+      const r = R();
+      if(!r.ligado){ r.ligado = true; mudou(); }
+      const b = function(grupo, v, txt, on){ return '<button type="button" class="' + (on ? 'on' : '') + '" data-v="' + v + '">' + txt + '</button>'; };
+      const outro = DURACOES.indexOf(r.min) < 0;
+      janela('<span class="lab">Relógio · só você vê</span><h2>Timer ou cronômetro</h2><p class="sub">Fica no alto do estúdio e na janelinha do teleprompter. Nunca entra no vídeo.</p>'
+        + '<div class="field"><label>Tipo</label><div class="seg" data-grupo="relTipo">' + b('relTipo', 'crono', 'Cronômetro · sobe', r.tipo !== 'timer') + b('relTipo', 'timer', 'Timer · desce', r.tipo === 'timer') + '</div></div>'
+        + (r.tipo === 'timer' ? '<div class="field"><label>Duração</label><div class="seg" data-grupo="relMin">' + DURACOES.map(function(m){ return b('relMin', m, m + ' min', r.min === m); }).join('') + '</div>'
+          + '<div class="rel-outro"><label for="relOutro">Outra duração</label><input class="inp" id="relOutro" type="number" min="1" max="600" step="1" inputmode="numeric" value="' + (outro ? r.min : '') + '" placeholder="minutos"><span>min</span></div>'
+          + '<p class="dica">No último minuto, o relógio fica âmbar; no zero, vermelho, e passa a contar o tempo extra.</p></div>' : '')
+        + '<div class="field"><label>Quando começa</label><div class="seg" data-grupo="relModo">' + b('relModo', 'livre', 'Quando eu mandar', r.modo !== 'gravacao') + b('relModo', 'gravacao', 'Junto com a gravação', r.modo === 'gravacao') + '</div>'
+        + '<p class="dica">' + (r.modo === 'gravacao' ? 'Começa quando a gravação começa (depois do 3, 2, 1), pausa com Pausar e para com Parar. Cada gravação nova começa do zero.' : 'Iniciar, Pausar e Zerar quando quiser, gravando ou não.') + '</p></div>'
+        + '<div class="jan-pe"><button class="btn" type="button" data-acao="relDesligar">Desligar o relógio</button><span class="esp"></span>'
+        + (r.modo !== 'gravacao' ? '<button class="btn" type="button" data-acao="relZerar">Zerar</button><button class="btn btn-primary" type="button" data-acao="relPlay">' + (r.rodando ? 'Pausar' : (decorrido() > 0 ? 'Continuar' : 'Iniciar')) + '</button>' : '<button class="btn btn-primary" type="button" data-fechar="1">Pronto</button>') + '</div>');
+    }
+    const aberto = function(){ return !!$('#janelas [data-grupo="relTipo"]'); };
+    function play(){ const r = R(); if(r.rodando){ r.acum = decorrido(); r.rodando = false; } else { r.desde = Date.now(); r.rodando = true; } mudou(); if(aberto()) abrir(); }
+    function zerar(){ const r = R(); r.acum = 0; r.rodando = false; r.desde = 0; mudou(); if(aberto()) abrir(); }
+    return {
+      // ao abrir o estúdio: o que veio do evento, conferido (junto com a gravação, nada está gravando agora)
+      carregar: function(){
+        const r = Object.assign({}, PADRAO, (S.rel && typeof S.rel === 'object') ? S.rel : {});
+        if(r.tipo !== 'timer') r.tipo = 'crono';
+        if(r.modo !== 'gravacao') r.modo = 'livre';
+        r.min = Math.min(600, Math.max(1, Math.round(Number(r.min) || 30)));
+        r.acum = Math.max(0, Number(r.acum) || 0); r.desde = Number(r.desde) || 0; r.rodando = !!r.rodando && r.desde > 0; r.ligado = !!r.ligado;
+        if(r.modo === 'gravacao'){ r.rodando = false; r.acum = 0; }
+        S.rel = r;
+        pintar();
+        setInterval(tique, 250);
+      },
+      abrir: abrir, play: play, zerar: zerar,
+      desligar: function(){ const r = R(); r.ligado = false; r.rodando = false; r.acum = 0; r.desde = 0; mudou(); fechar(); },
+      grupo: function(g, v){
+        const r = R();
+        if(g === 'relTipo') r.tipo = v === 'timer' ? 'timer' : 'crono';
+        else if(g === 'relMin') r.min = Number(v) || 30;
+        else if(g === 'relModo'){
+          const antes = r.modo;
+          r.modo = v === 'gravacao' ? 'gravacao' : 'livre';
+          // trocou quem manda: o relógio recomeça do zero (passou a andar junto com a gravação no meio de uma: pega o tempo dela)
+          if(r.modo !== antes){ r.acum = 0; r.desde = Date.now(); r.rodando = false; }
+          if(r.modo === 'gravacao' && gravando()){ r.acum = tempo() * 1000; r.rodando = S.rec === 'gravando'; }
+        }
+        mudou(); abrir();
+      },
+      minutos: function(v){ const n = Math.round(Number(v)); if(!(n >= 1)) return; R().min = Math.min(600, n); mudou(); $$('#janelas [data-grupo="relMin"] button').forEach(function(x){ x.classList.toggle('on', Number(x.dataset.v) === R().min); }); },
+      gravacao: function(o){
+        const r = R(); if(!r || !r.ligado || r.modo !== 'gravacao') return;
+        if(o === 'comecou'){ r.acum = 0; r.desde = Date.now(); r.rodando = true; }
+        else if(o === 'retomou'){ if(!r.rodando){ r.desde = Date.now(); r.rodando = true; } }
+        else if(o === 'pausou' || o === 'parou'){ if(r.rodando){ r.acum = decorrido(); r.rodando = false; } }
+        mudou();
+      },
+      htmlTP: function(){ return R() && R().ligado ? '<span class="tp-rel" data-relogio></span>' : ''; },
+      pintarTP: function(){ ultTxt = ''; tique(); },
     };
   })();
 
   // ═══════════════════════════ GRAVAR ═══════════════════════════
-  const Grav = { aba: null, guarda: null, rec: null, chave: null, gravId: null, seq: 0, mime: '', ext: '', w: 0, h: 0, relogio: null, modo: '' };
+  const Grav = { aba: null, guarda: null, faixa: false, rec: null, chave: null, gravId: null, seq: 0, mime: '', ext: '', w: 0, h: 0, relogio: null, modo: '' };
   function escolherMime(){
     const L = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
     const t = L.find(function(x){ return window.MediaRecorder && MediaRecorder.isTypeSupported(x); }) || '';
@@ -1080,7 +1212,102 @@
     try{ await vt.applyConstraints({ width: { max: q.w }, height: { max: q.h }, frameRate: { max: S.fps } }); }catch(_){}
     return st;
   }
-  // O GUARDA: toda imagem da captura sai no mesmo tamanho (o da qualidade escolhida) antes de chegar ao gravador.
+  // O GRAVADOR NUMA FAIXA SEPARADA (estudio-gravador.js, 03/12): o gravador do Chrome recebe cada imagem pelo fio
+  // principal da página, o mesmo da unidade, dos painéis, do desfoque e do teleprompter; com esse fio ocupado por um
+  // instante, o Chrome jogava imagens fora e o vídeo travava. Aqui a imagem e o som vão da captura direto para um Worker,
+  // que codifica (H.264 + AAC) e monta o MP4 em pedaços. Devolve um objeto com a mesma cara do MediaRecorder (start,
+  // pause, resume, stop, state, ondataavailable, onstop, onerror), ou null se este Chrome não tiver o que ela precisa.
+  function codecH264(w, h, fps){
+    // o nível do H.264 pelo tamanho e pela velocidade da imagem (blocos de 16 x 16 por quadro e por segundo)
+    const qb = Math.ceil(w / 16) * Math.ceil(h / 16), qs = qb * fps;
+    const N = [['1f', 3600, 108000], ['20', 5120, 216000], ['28', 8192, 245760], ['2a', 8704, 522240], ['32', 22080, 589824], ['33', 36864, 983040], ['34', 36864, 2073600]];
+    const n = N.find(function(x){ return qb <= x[1] && qs <= x[2]; }) || N[N.length - 1];
+    return 'avc1.6400' + n[0];
+  }
+  // O "ouvido" da gravação: um AudioWorklet pega a soma do som no próprio fio do áudio e manda blocos de 2048 amostras
+  // direto para a faixa do gravador, por uma MessagePort, sem passar pela página. (O MediaStreamTrackProcessor do som
+  // entrega pelo fio da página: com ela ocupada, o som da gravação sumia. Medido em 03/12.)
+  const OUVIDO = [
+    'class EstudioOuvido extends AudioWorkletProcessor {',
+    '  constructor(){ super(); this.porta = null; this.buf = null; this.n = 0; this.ini = 0; this.vivo = true;',
+    '    this.port.onmessage = (e) => { const d = e.data || {}; if(d.porta) this.porta = d.porta; if(d.parar){ this.vivo = false; try{ if(this.porta) this.porta.close(); }catch(_){} this.porta = null; } }; }',
+    '  process(entradas){',
+    '    if(!this.porta) return this.vivo;',
+    '    const I = entradas[0] || [], B = 2048, t = (I[0] && I[0].length) || 128;',
+    '    if(!this.buf){ this.buf = new Float32Array(2 * B); this.n = 0; this.ini = currentFrame; }',
+    '    for(let c = 0; c < 2; c++){ const x = I[Math.min(c, I.length - 1)]; if(x) this.buf.set(x.subarray(0, Math.min(t, B - this.n)), c * B + this.n); }',
+    '    this.n += t;',
+    '    if(this.n >= B){ this.porta.postMessage({ quadro: this.ini, n: B, dados: this.buf }, [this.buf.buffer]); this.buf = null; }',
+    '    return this.vivo;',
+    '  }',
+    '}',
+    "registerProcessor('estudio-ouvido', EstudioOuvido);",
+  ].join('\n');
+  let _ouvidoP = null;
+  function carregarOuvido(){
+    if(!_ouvidoP){
+      const url = URL.createObjectURL(new Blob([OUVIDO], { type: 'text/javascript' }));
+      _ouvidoP = audio().audioWorklet.addModule(url).finally(function(){ URL.revokeObjectURL(url); });
+      _ouvidoP.catch(function(){ _ouvidoP = null; });
+    }
+    return _ouvidoP;
+  }
+  async function criarGravadorFaixa(vt, somNo, q){
+    if(!(window.Worker && window.MediaStreamTrackProcessor && window.VideoEncoder && window.AudioEncoder && window.OffscreenCanvas && window.VideoFrame && window.AudioData && window.AudioWorkletNode)) return null;
+    let w = null, ouvido = null;
+    const largar = function(){
+      try{ if(w) w.terminate(); }catch(_){} w = null;
+      if(ouvido){ try{ ouvido.port.postMessage({ parar: true }); }catch(_){} try{ if(somNo) somNo.disconnect(ouvido); }catch(_){} ouvido = null; }
+    };
+    const rec = { state: 'inactive', mimeType: 'video/mp4', faixa: true, ondataavailable: null, onstop: null, onerror: null, estat: null };
+    let fechado = false, prazo = 0, responder = null;
+    const fila = [];   // o começo do arquivo (o cabeçalho) sai antes do start(): fica aqui até o gravador ter para onde mandar
+    const fechar = function(){
+      if(fechado) return; fechado = true; clearTimeout(prazo);
+      while(fila.length && rec.ondataavailable) rec.ondataavailable({ data: fila.shift() });
+      rec.state = 'inactive'; largar();
+      if(rec.onstop) rec.onstop();
+    };
+    try{
+      w = new Worker('estudio-gravador.js?v=1');
+      const pv = new window.MediaStreamTrackProcessor({ track: vt, maxBufferSize: 4 });
+      let canal = null;
+      if(somNo){
+        await carregarOuvido();
+        ouvido = new AudioWorkletNode(audio(), 'estudio-ouvido', { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
+        canal = new MessageChannel();
+        ouvido.port.postMessage({ porta: canal.port1 }, [canal.port1]);
+        somNo.connect(ouvido);
+      }
+      const resposta = new Promise(function(ok){ responder = ok; setTimeout(function(){ ok({ tipo: 'falhou', msg: 'a faixa não respondeu' }); }, 8000); });
+      w.onmessage = function(ev){
+        const m = ev.data || {};
+        if(m.tipo === 'pronto' || m.tipo === 'falhou') responder(m);
+        else if(m.tipo === 'dados'){ const b = new Blob([m.buf], { type: 'video/mp4' }); if(rec.state !== 'inactive' && rec.ondataavailable && !fila.length) rec.ondataavailable({ data: b }); else fila.push(b); }
+        else if(m.tipo === 'erro'){ console.warn('[estúdio] gravador', m.msg); if(rec.onerror) rec.onerror({ error: { message: m.msg } }); }
+        else if(m.tipo === 'fim'){ rec.estat = m.estat; console.info('[estúdio] gravação: ' + JSON.stringify(m.estat)); fechar(); }
+      };
+      w.onerror = function(e){
+        responder({ tipo: 'falhou', msg: (e && e.message) || 'a faixa parou' });
+        if(rec.state !== 'inactive'){ if(rec.onerror) rec.onerror({ error: { message: 'a faixa do gravador parou' } }); fechar(); }
+      };
+      const sr = audio().sampleRate;
+      w.postMessage({ tipo: 'preparar', video: pv.readable, somPorta: canal ? canal.port2 : null, W: q.w, H: q.h, fps: S.fps, vbps: q.vbps, codec: codecH264(q.w, q.h, S.fps), abps: 128000, sr: sr, canais: 2 },
+        [pv.readable].concat(canal ? [canal.port2] : []));
+      const r = await resposta;
+      if(r.tipo !== 'pronto'){ console.warn('[estúdio] gravador numa faixa separada não abriu; vai o do Chrome:', r.msg); largar(); return null; }
+    }catch(e){ console.warn('[estúdio] gravador numa faixa separada não abriu; vai o do Chrome:', e); largar(); return null; }
+    const despejar = function(){ while(fila.length && rec.ondataavailable) rec.ondataavailable({ data: fila.shift() }); };
+    rec.start = function(){ if(rec.state !== 'inactive' || fechado) return; rec.state = 'recording'; despejar(); w.postMessage({ tipo: 'comecar' }); };
+    rec.pause = function(){ if(rec.state === 'recording'){ rec.state = 'paused'; w.postMessage({ tipo: 'pausar' }); } };
+    rec.resume = function(){ if(rec.state === 'paused'){ rec.state = 'recording'; w.postMessage({ tipo: 'retomar' }); } };
+    // parar: a faixa esvazia os codificadores, fecha o arquivo e manda o último pedaço; se não responder em 20 s,
+    // fecha assim mesmo (o que já chegou fica)
+    rec.stop = function(){ if(fechado || rec.state === 'inactive') return; rec.state = 'inactive'; w.postMessage({ tipo: 'parar' }); prazo = setTimeout(fechar, 20000); };
+    rec.abandonar = function(){ fechado = true; rec.state = 'inactive'; largar(); };   // antes de começar (o banco recusou)
+    return rec;
+  }
+  // O GUARDA (reserva, só quando a faixa separada não abre): toda imagem da captura sai no mesmo tamanho (o da qualidade escolhida) antes de chegar ao gravador.
   // Sem ele, qualquer mudança de tamanho do quadro na tela (a coluna rolando, Ampliar, a janela, o zoom) fazia o Chrome
   // recriar o codificador no meio do arquivo, e o MP4 guarda só os parâmetros do primeiro: o vídeo parava de tocar no
   // Mac e a imagem saía deslocada. Toda imagem é redesenhada, mesmo as que já chegam no tamanho certo: misturar imagens
@@ -1129,7 +1356,7 @@
   async function gravar(){
     if(S.rec === 'contando') return;
     if(gravando()){ parar(); return; }
-    const m = escolherMime();
+    let m = escolherMime();
     if(!m.tipo || !navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia){ toast('Este navegador não grava o quadro. Use o Google Chrome ou o Microsoft Edge no computador.', true); return; }
     if(montarCena().cena === 'vazio'){ toast('O quadro está vazio: ligue a câmera ou escolha o que mostrar.', true); return; }
     usarFerr(S.ferr === 'laser' ? 'laser' : S.ferr);
@@ -1146,33 +1373,39 @@
     if(S.contagem) await contagem();
     const q = QUAL[S.qualidade];
     const somTrack = Mixer.iniciar(aba);
+    const desistir = function(msg){ pararGuarda(); Mixer.parar(); aba.getTracks().forEach(function(t){ t.stop(); }); Grav.aba = null; S.rec = 'parado'; renderTopo(); renderBarra(); toast(msg, true); };
+    // 1º o gravador numa faixa separada (a página ocupada não tira imagem do vídeo); se este Chrome não tiver o que ela
+    // precisa, o gravador do próprio Chrome com o guarda (o jeito de antes)
+    let rec = await criarGravadorFaixa(vt, Mixer.no(), q), guarda = null;
+    if(rec) m = { tipo: 'video/mp4', base: 'video/mp4', ext: 'mp4' };
+    else {
+      guarda = criarGuarda(vt, q.w, q.h);
+      try{ rec = new MediaRecorder(new MediaStream([guarda ? guarda.track : vt].concat(somTrack ? [somTrack] : [])), { mimeType: m.tipo, videoBitsPerSecond: q.vbps, audioBitsPerSecond: 128000 }); }
+      catch(e){ Grav.guarda = guarda; desistir('O gravador do navegador não abriu: ' + e.message); return; }
+    }
+    Grav.guarda = guarda; Grav.faixa = !!rec.faixa;
     const caminho = S.uid + '/' + S.ev.id + '-' + carimbo() + '.' + m.ext;
     const set = vt.getSettings ? vt.getSettings() : {};
     const pr = $('#prog').getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
-    // o vídeo sai sempre no tamanho escolhido (1080p = 1920 x 1080), pelo guarda; sem ele, no tamanho do quadro na tela
-    const guarda = criarGuarda(vt, q.w, q.h);
-    Grav.guarda = guarda;
-    Grav.w = guarda ? q.w : Math.round(set.width || pr.width * dpr); Grav.h = guarda ? q.h : Math.round(set.height || pr.height * dpr);
+    // o vídeo sai sempre no tamanho escolhido (1080p = 1920 x 1080); só sem faixa e sem guarda, no tamanho do quadro na tela
+    const fixo = Grav.faixa || !!guarda;
+    Grav.w = fixo ? q.w : Math.round(set.width || pr.width * dpr); Grav.h = fixo ? q.h : Math.round(set.height || pr.height * dpr);
     const ins = await conteudo().from('estudio_gravacoes').insert({
       evento_id: S.ev.id, titulo: S.ev.titulo, descricao: S.ev.descricao || null, subject_id: S.ev.subject_id, unit_id: S.unidade ? S.unidade.id : null,
       caminho: caminho, mime: m.base, situacao: 'gravando', largura: Grav.w, altura: Grav.h, criado_por: S.uid,
     }).select('id').single();
-    if(ins.error){
-      pararGuarda(); Mixer.parar(); aba.getTracks().forEach(function(t){ t.stop(); }); Grav.aba = null; S.rec = 'parado'; renderTopo(); renderBarra();
-      toast('Não consegui começar a gravação no banco: ' + ins.error.message, true); return;
-    }
+    if(ins.error){ if(rec.abandonar) rec.abandonar(); desistir('Não consegui começar a gravação no banco: ' + ins.error.message); return; }
     Grav.gravId = ins.data.id; Grav.chave = caminho; Grav.seq = 0; Grav.mime = m.base; Grav.ext = m.ext;
     await Envio.comecar({ chave: caminho, uid: S.uid, gravId: Grav.gravId, caminho: caminho, mime: m.base, titulo: S.ev.titulo, criado: Date.now() });
-    let rec;
-    try{ rec = new MediaRecorder(new MediaStream([guarda ? guarda.track : vt].concat(somTrack ? [somTrack] : [])), { mimeType: m.tipo, videoBitsPerSecond: q.vbps, audioBitsPerSecond: 128000 }); }
-    catch(e){ toast('O gravador do navegador não abriu: ' + e.message, true); await Envio.descartar(caminho); pararGuarda(); Mixer.parar(); aba.getTracks().forEach(function(t){ t.stop(); }); S.rec = 'parado'; renderTopo(); renderBarra(); return; }
     const chave = caminho;
     rec.ondataavailable = function(e){ if(e.data && e.data.size) Envio.pedaco(chave, Grav.seq++, e.data); };
-    rec.onstop = function(){ finalizar(chave); };
+    // parou sozinha (o Chrome parou de compartilhar, a faixa caiu): a tela volta para "parado" antes de salvar
+    rec.onstop = function(){ if(gravando() && Grav.chave === chave) marcarParado(); finalizar(chave); };
     rec.onerror = function(e){ toast('O gravador parou: ' + ((e && e.error && e.error.message) || 'erro'), true); parar(); };
     rec.start(1000);
     Grav.rec = rec;
     S.rec = 'gravando'; S.tempoBase = 0; S.tempoDesde = performance.now(); S.marcas = []; S.tracosNaGravacao = true;
+    Relogio.gravacao('comecou');
     if(S.conteudo === 'unidade' && S.secAtual) marcarSecao();
     else if(S.conteudo === 'slides' && nSlides()) marcarSlide();
     clearInterval(Grav.relogio);
@@ -1184,8 +1417,8 @@
   }
   function pausar(){
     if(!Grav.rec) return;
-    if(S.rec === 'gravando'){ S.tempoBase = tempo(); S.rec = 'pausado'; try{ Grav.rec.pause(); }catch(_){} }
-    else if(S.rec === 'pausado'){ S.tempoDesde = performance.now(); S.rec = 'gravando'; try{ Grav.rec.resume(); }catch(_){} }
+    if(S.rec === 'gravando'){ S.tempoBase = tempo(); S.rec = 'pausado'; try{ Grav.rec.pause(); }catch(_){} Relogio.gravacao('pausou'); }
+    else if(S.rec === 'pausado'){ S.tempoDesde = performance.now(); S.rec = 'gravando'; try{ Grav.rec.resume(); }catch(_){} Relogio.gravacao('retomou'); }
     marcarGravando();
     renderTopo(); renderBarra();
   }
@@ -1198,14 +1431,19 @@
   }
   function pararGuarda(){ if(Grav.guarda){ Grav.guarda.parar(); Grav.guarda = null; } }
   let _motivoParada = '';
+  function marcarParado(){
+    S.tempoBase = tempo(); S.rec = 'parado';
+    clearInterval(Grav.relogio);
+    Relogio.gravacao('parou');
+    marcarGravando();
+    renderTopo(); renderBarra(); renderFontes(); renderDispositivos();
+  }
   function parar(motivo){
     if(!Grav.rec) return;
     _motivoParada = motivo || '';
-    S.tempoBase = tempo(); S.rec = 'parado';
-    clearInterval(Grav.relogio);
-    try{ if(Grav.rec.state !== 'inactive') Grav.rec.stop(); }catch(_){ finalizar(Grav.chave); }
-    marcarGravando();
-    renderTopo(); renderBarra(); renderFontes(); renderDispositivos();
+    const r = Grav.rec;
+    marcarParado();
+    try{ if(r.state !== 'inactive') r.stop(); }catch(_){ finalizar(Grav.chave); }
   }
   let _finalizado = {};
   async function finalizar(chave){
@@ -1218,6 +1456,7 @@
     const caps = S.marcas.map(function(m){ return { t: m.t, titulo: m.titulo, tipo: m.tipo }; });
     await Envio.terminar(chave, { duracao: dur });
     const info = Envio.info(chave);
+    if(!info && Envio.apagada(chave)){ toast('Esta gravação foi apagada no painel enquanto gravava. Ela parou, e nada dela ficou no servidor.', true); return; }
     if(!info){ toast('A gravação saiu vazia e não foi guardada.', true); await conteudo().from('estudio_gravacoes').delete().eq('id', gravId); return; }
     await conteudo().from('estudio_gravacoes').update({ situacao: info.pronto ? 'pronta' : 'enviando', duracao_seg: dur, tamanho: info.total, capitulos: caps }).eq('id', gravId);
     if(_motivoParada) toast(_motivoParada, true);
@@ -1314,7 +1553,7 @@
     const porSlide = tpPorSlide();
     const linhas = String(porSlide ? (S.notas || {})['sl:' + slUsa() + ':' + S.slide] || '' : t.texto || '').split('\n').filter(function(l){ return l.trim(); });
     const vazio = porSlide ? '<p class="tp-vazio">Este slide não tem nota. Escreva na aba Notas, à direita.</p>' : '<p>Clique em Editar e escreva o seu roteiro. Uma ideia por linha.</p>';
-    el.innerHTML = '<div class="tp-cab"' + (tpJan ? '' : ' data-tp-arrasta="1"') + '><span class="lab">' + (porSlide ? 'Nota do slide ' + (S.slide + 1) + ' de ' + nSlides() : 'Teleprompter · só você vê') + '</span><span class="tp-acs">'
+    el.innerHTML = '<div class="tp-cab"' + (tpJan ? '' : ' data-tp-arrasta="1"') + '><span class="lab">' + (porSlide ? 'Nota do slide ' + (S.slide + 1) + ' de ' + nSlides() : 'Teleprompter · só você vê') + '</span>' + Relogio.htmlTP() + '<span class="tp-acs">'
       + '<button type="button" data-tp="menos" title="Mais devagar" aria-label="Mais devagar">−</button><span class="tp-vel">' + num(t.vel, 1) + 'x</span><button type="button" data-tp="mais" title="Mais rápido" aria-label="Mais rápido">+</button>'
       + '<button type="button" data-tp="letraMenos" title="Letra menor">A−</button><button type="button" data-tp="letraMais" title="Letra maior">A+</button>'
       + '<button type="button" data-tp="voz" class="' + (t.voz ? 'on' : '') + '" title="Rola enquanto você fala e para quando você para">Seguir a voz</button>'
@@ -1322,6 +1561,7 @@
       + '<div class="tp-vis"><div class="tp-txt" id="tpTxt" style="font-size:' + (1.5 * t.tam) + 'rem">' + (linhas.length ? linhas.map(function(l){ return '<p>' + esc(l) + '</p>'; }).join('') : vazio) + '</div><i class="tp-marca"></i></div>'
       + '<button class="tp-play" type="button" data-tp="play">' + (t.rodando ? IC.pausa + 'Pausar' : IC.play + (t.pos > 0 ? 'Continuar' : 'Começar')) + '</button>';
     tpPos();
+    Relogio.pintarTP();
   }
   function tpPos(){ const t = S.tp, x = tpTxtEl(); if(x) x.style.transform = 'translateY(' + (-t.pos) + 'px)' + (t.espelho ? ' scaleX(-1)' : ''); }
   function tpLaco(agora){
@@ -2122,6 +2362,10 @@
       if(a){
         const ac = a.dataset.acao;
         if(ac === 'config') abrirConfig();
+        else if(ac === 'relogio') Relogio.abrir();
+        else if(ac === 'relPlay') Relogio.play();
+        else if(ac === 'relZerar') Relogio.zerar();
+        else if(ac === 'relDesligar') Relogio.desligar();
         else if(ac === 'ampliar'){ S.ampliado = !S.ampliado; $('#estudio').classList.toggle('ampliado', S.ampliado); a.classList.toggle('on', S.ampliado); setTimeout(function(){ ajustarUnid(); redesenhar(); }, 50); }
         else if(ac === 'sair') sair();
         else if(ac === 'sairMesmo') sairMesmo();
@@ -2229,6 +2473,7 @@
           aplicar(true); renderCenas(); salvarEvento();
         }
         else if(grupo === 'ferr') usarFerr(v);
+        else if(grupo === 'relTipo' || grupo === 'relMin' || grupo === 'relModo') Relogio.grupo(grupo, v);
         else if(grupo === 'ladoCam'){ S.ladoCam = v; aplicar(true); salvarEvento(); }
         else if(grupo === 'slUsar'){ S.slides.usar = v; S.slide = 0; slVez++; if(v === 'pdf') carregarPdfSalvo(); aplicar(true); renderFontes(); renderBarra(); renderPainel(); salvarEvento(); }
         else if(grupo === 'telaTipo'){ S.telaTipo = v; renderFontes(); }
@@ -2259,6 +2504,7 @@
       else if(id === 'selMic'){ S.dev.mic = e.target.value; gravarAparelho(); trocarAparelho('mic'); }
       else if(id === 'selCamada'){ S.sel = e.target.value; renderCenas(); }
       else if(id === 'slArquivo'){ const f = e.target.files && e.target.files[0]; e.target.value = ''; enviarPdf(f); }
+      else if(id === 'relOutro') Relogio.minutos(e.target.value);
     });
     document.addEventListener('input', function(e){
       if(e.target.dataset.marca != null){ const m = S.marcas[Number(e.target.dataset.marca)]; if(m) m.titulo = e.target.value; }
@@ -2351,6 +2597,7 @@
     if(!S.notas || typeof S.notas !== 'object' || Array.isArray(S.notas)) S.notas = {};
     S.slide = Math.max(0, Number(S.slide) || 0);
     if(!CENAS.some(function(c){ return c.id === S.cena; })) S.cena = 'lado';
+    Relogio.carregar();
     // nome, cargo, matéria e unidade
     const tarefas = [];
     if(S.ev.professor_id != null) tarefas.push(conteudo().from('professors').select('name, role, photo_url').eq('id', S.ev.professor_id).maybeSingle().then(function(r){ if(r.data){ S.profNome = r.data.name || ''; S.profCargo = r.data.role || ''; S.profFoto = r.data.photo_url || ''; } }));
@@ -2372,7 +2619,11 @@
     // o quadro, as colunas e as escutas
     montarQuadro();
     ligarArrastar(); ligarLousa(); ligarTP(); ligarCliques(); ligarMedidores();
-    Envio.ouvir(renderEnvio, function(m){ toast('Gravação enviada: "' + (m.titulo || 'Gravação') + '" já está na lista do painel.'); renderEnvio(); }, function(){ if(S.rec === 'gravando' || S.rec === 'pausado') parar('A gravação chegou perto de 5 GB, o limite de um arquivo, e parou sozinha. Ela está salva; para continuar, grave de novo.'); });
+    Envio.ouvir(renderEnvio, function(m){ toast('Gravação enviada: "' + (m.titulo || 'Gravação') + '" já está na lista do painel.'); renderEnvio(); }, function(){ if(S.rec === 'gravando' || S.rec === 'pausado') parar('A gravação chegou perto de 5 GB, o limite de um arquivo, e parou sozinha. Ela está salva; para continuar, grave de novo.'); },
+      function(m){
+        if(gravando() && Grav.chave === m.chave){ parar(); return; }   // o aviso sai quando ela fecha (finalizar)
+        toast('A gravação "' + (m.titulo || 'Gravação') + '" foi apagada no painel: o envio parou e o que já tinha subido saiu do servidor.'); renderEnvio();
+      });
     carregarUnidade();
     render();
     $('#carregando').hidden = true;
