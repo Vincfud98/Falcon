@@ -36,9 +36,11 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 <script src="aula-player.js?v=9"></script>
 <link rel="stylesheet" href="quadro-tutor.css?v=1">
 <script src="quadro-tutor.js?v=6"></script>
-<link rel="stylesheet" href="tutor-imagens.css?v=4">
+<link rel="stylesheet" href="tutor-imagens.css?v=5">
 <link rel="stylesheet" href="news.css?v=14">
-<script src="tutor-imagens.js?v=4"></script>
+<script src="tutor-imagens.js?v=5"></script>
+<link rel="stylesheet" href="tutor-midia.css?v=1">
+<script src="tutor-midia.js?v=1"></script>
 
 <!-- ═══════════════════════════════════════════════════════════════════
      1 · TOKENS — design system variables (copied from style guide §1)
@@ -24991,6 +24993,8 @@ Blocks.gallery = {
       </section>`;
     }
     // O lugar de cada foto sai do Mosaico.calcular no mount (precisa da largura do bloco).
+    // "Perguntar ao tutor" (na unidade): botão irmão de cada foto, posto no canto dela pelo mosaico
+    const comTutor = !!(ctx && ctx.unitId && window.TutorMidia);
     const items = imgs.map((im,i) =>
       `<button class="mosaic-item" data-gallery-open data-idx="${i}">
         <img src="${Util.attr(_dImg(im.url))}" alt="${Util.attr(im.alt||im.title||im.caption||'')}" loading="lazy">
@@ -24998,7 +25002,7 @@ Blocks.gallery = {
           <span class="mosaic-title">${Util.esc(im.title||im.caption||'')}</span>
           ${im.reference?`<span class="mosaic-ref">${Util.esc(im.reference)}</span>`:''}
         </span>
-      </button>`
+      </button>${(comTutor && im && im.url) ? window.TutorMidia.botao({ k:'F', b:block.id, i:i }, { dica:true }) : ''}`
     ).join('');
     return `<section class="block-wrap gallery-block gallery-mosaic" data-block-id="${Util.attr(block.id)}">
       ${blockHeader(block,'Galeria', Icons.gallery, ctx)}
@@ -25007,19 +25011,22 @@ Blocks.gallery = {
       ${Util.chips(block.topics, block.tags)}
     </section>`;
   },
-  mount(stageEl, block){
+  mount(stageEl, block, ctx){
     const imgs = block.images||[];
     const wrap = stageEl.querySelector('.gallery-mosaic');
     if(!wrap) return;
+    const tutor = (ctx && ctx.unitId) ? { b: block.id } : null;
     wrap.querySelectorAll('[data-gallery-open]').forEach(btn => {
       btn.addEventListener('click', () => {
         const idx = parseInt(btn.getAttribute('data-idx'),10) || 0;
-        GalleryDetail.open(imgs, idx);
+        GalleryDetail.open(imgs, idx, { tutor: tutor });
       });
     });
     const box = wrap.querySelector('.mosaico');
     if(!box) return;
     const itens = Array.from(box.querySelectorAll('.mosaic-item'));
+    const perguntas = {};
+    box.querySelectorAll('.tm-ask[data-tm-i]').forEach(el => { perguntas[el.getAttribute('data-tm-i')] = el; });
     // Formato de cada foto: a medida que o painel grava (im.medida). Sem ela, a foto entra como 3:2 e,
     // quando carrega, o formato verdadeiro entra e o mosaico se refaz.
     const razoes = imgs.map(im => _imgRazaoGravada(im));
@@ -25035,6 +25042,8 @@ Blocks.gallery = {
         if(!el) return;
         el.style.left = p.x.toFixed(2) + 'px'; el.style.top = p.y.toFixed(2) + 'px';
         el.style.width = p.w.toFixed(2) + 'px'; el.style.height = p.h.toFixed(2) + 'px';
+        const pg = perguntas[p.f];
+        if(pg){ pg.style.top = (p.y + 8).toFixed(2) + 'px'; pg.style.right = (W - p.x - p.w + 8).toFixed(2) + 'px'; }
       });
       box.style.height = res.altura.toFixed(2) + 'px';
       box.classList.add('is-pronto');
@@ -25190,13 +25199,14 @@ Blocks.image = {
       <figure class="ib-figure">
         <div class="ib-img-wrap" data-image-open title="Clique para ampliar"${medida}>
           <img class="ib-img" src="${Util.attr(url)}" alt="${Util.attr(altText)}" loading="lazy">
+          ${(ctx && ctx.unitId && window.TutorMidia) ? window.TutorMidia.botao({ k:'F', b:block.id }) : ''}
         </div>
         ${caption ? `<figcaption class="ib-caption">${sanitize(caption)}</figcaption>` : ''}
       </figure>
       ${Util.chips(block.topics, block.tags)}
     </section>`;
   },
-  mount(stageEl, block){
+  mount(stageEl, block, ctx){
     const _rawUrl = block.url || (block.content && block.content.url) || '';
     const url = (window.LearningBlocks && LearningBlocks.driveImageUrl) ? LearningBlocks.driveImageUrl(_rawUrl) : _rawUrl;
     if(!url) return;
@@ -25214,7 +25224,7 @@ Blocks.image = {
     }
     if(wrap && window.SourceModals && typeof SourceModals.openCover === 'function'){
       wrap.addEventListener('click', () => {
-        SourceModals.openCover({ image: url, title: (block.title || '').replace(/<[^>]*>/g,'') });
+        SourceModals.openCover({ image: url, title: (block.title || '').replace(/<[^>]*>/g,''), tutor: (ctx && ctx.unitId) ? { k:'F', b:block.id } : null });
       });
     }
   }
@@ -25406,7 +25416,7 @@ Blocks.statistics = {
 
 /* Fullscreen detail modal for the mosaic gallery block */
 const GalleryDetail = (function(){
-  let _imgs = [], _idx = 0, _el = null, _onKey = null;
+  let _imgs = [], _idx = 0, _el = null, _onKey = null, _tutor = null;   // _tutor: { b } na unidade → botão "Perguntar ao tutor"
   function ensureEl(){
     if(_el) return _el;
     _el = document.createElement('div');
@@ -25424,6 +25434,7 @@ const GalleryDetail = (function(){
           <div class="gd-description"></div>
           <div class="gd-reference"></div>
           <div class="gd-caption"></div>
+          <div class="gd-tutor"></div>
         </div>
       </div>`;
     document.body.appendChild(_el);
@@ -25449,10 +25460,13 @@ const GalleryDetail = (function(){
     _el.querySelector('.gd-description').style.display = im.description ? '' : 'none';
     _el.querySelector('.gd-reference').style.display = im.reference ? '' : 'none';
     capEl.style.display = capEl.textContent ? '' : 'none';
+    const tutEl = _el.querySelector('.gd-tutor');
+    if(tutEl) tutEl.innerHTML = (_tutor && im && im.url && window.TutorMidia) ? window.TutorMidia.botaoGrande({ k:'F', b:_tutor.b, i:_idx }) : '';
   }
-  function open(imgs, idx){
+  function open(imgs, idx, opts){
     if(!imgs || !imgs.length) return;
     _imgs = imgs;
+    _tutor = (opts && opts.tutor) || null;
     ensureEl();
     _el.classList.add('open');
     document.body.classList.add('gallery-detail-open');
@@ -27797,6 +27811,7 @@ const SourceModals = (function(){
       <div class="src-lightbox-inner" onclick="event.stopPropagation()">
         <div class="src-lightbox-figure"><img src="${escapeAttr(img)}" alt="${escapeAttr(title)}"></div>
         ${title ? `<div class="src-lightbox-caption">${escapeHtml(title)}</div>` : ''}
+        ${(item.tutor && window.TutorMidia) ? window.TutorMidia.botaoGrande(item.tutor) : ''}
       </div>
     </div>`;
     document.body.style.overflow = 'hidden';
@@ -56491,7 +56506,42 @@ window.TutorIA = (function(){
     d.querySelectorAll('p,div,li,h1,h2,h3,h4,h5,tr,section,hr,blockquote').forEach(function(el){ el.appendChild(document.createTextNode('\n')); });
     return (d.textContent || '').replace(/ /g, ' ').replace(/[ \t]+/g, ' ').replace(/\n[ \t]+/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   }
-  function _unitTextById(unitId, maxChars){
+  // Imagem e galeria no texto que vai ao tutor: uma linha por figura, "[Figura N] título — legenda", e o catálogo
+  // em `midia`. A legenda junta título e legenda sem repetir (a mesma conta do tutor-chat, midFiguraDoBloco).
+  // Devolve null para os outros blocos (seguem pelo render).
+  function _midiaLegenda(){
+    const v = Array.prototype.map.call(arguments, function(x){ return _htmlToPlain(x == null ? '' : String(x)).replace(/\s+/g, ' ').trim(); }).filter(Boolean);
+    return v.filter(function(x, k){ return v.indexOf(x) === k; }).join(' — ');
+  }
+  function _midiaLinhas(b, midia){
+    if(!b || (b.type !== 'image' && b.type !== 'images' && b.type !== 'gallery')) return null;
+    const bid = Number(b.id);
+    if(!Number.isInteger(bid) || bid < 1) return null;
+    const c = b.content || {};
+    const urlDe = function(raw){ return (window.LearningBlocks && window.LearningBlocks.driveImageUrl) ? window.LearningBlocks.driveImageUrl(raw) : raw; };
+    const linhas = [];
+    const figura = function(i, raw, legenda){
+      const n = midia.filter(function(x){ return x.k === 'F'; }).length + 1;
+      midia.push({ k: 'F', n: n, b: bid, i: i, legenda: legenda.slice(0, 240), url: urlDe(String(raw)) });
+      linhas.push('[Figura ' + n + '] ' + (legenda || 'sem legenda'));
+    };
+    if(b.type === 'gallery'){
+      const imgs = _lbParseList(c.images);
+      const cab = _midiaLegenda(b.title, c.caption);
+      if(cab) linhas.push('Galeria: ' + cab);
+      imgs.forEach(function(im, i){ if(im && im.url) figura(i, im.url, _midiaLegenda(im.title, im.caption)); });
+    } else if(c.url){
+      figura(null, c.url, _midiaLegenda(b.title, c.caption));
+    } else return null;   // imagem sem endereço: segue pelo render (só a legenda)
+    return linhas.join('\n');
+  }
+  // opts.midia (02/12/2026, tutor vê as figuras): um array que recebe o catálogo das figuras da unidade. Com ele,
+  // cada imagem e cada foto de galeria vira a linha "[Figura N] título — legenda" no texto, na ordem da página, e
+  // entra no array como { k:'F', n, b (id do bloco no banco), i (foto da galeria ou null), legenda, url }. O
+  // tutor-chat v5.8 abre a figura pelo N (ver_figura). Sem opts.midia o texto sai como antes.
+  function _unitTextById(unitId, maxChars, opts){
+    const midia = (opts && Array.isArray(opts.midia)) ? opts.midia : null;
+    if(midia) midia.length = 0;
     const u = _unitById(unitId); if(!u) return '';
     // Resolve o id da unidade no STORE (o diagnóstico provou que os blocos vivem
     // sob u._storeId; _unitWithStoreOverride/_groupsFromStore às vezes falha).
@@ -56522,9 +56572,12 @@ window.TutorIA = (function(){
         blocks.forEach(function(b){
           const secIdx = secOrder[String(b.section_id)];
           const sec = (secIdx != null) ? secs[secIdx] : null;
-          let html = '';
-          try { html = renderLearningBlock(b) || ''; } catch(_){ html = ''; }
-          const t = _htmlToPlain(html);
+          let t = midia ? _midiaLinhas(b, midia) : null;
+          if(t === null){
+            let html = '';
+            try { html = renderLearningBlock(b) || ''; } catch(_){ html = ''; }
+            t = _htmlToPlain(html);
+          }
           if(!t) return;
           // Cabeçalho da seção UMA vez (quando muda), não antes de cada bloco —
           // dá uma estrutura limpa pro tutor localizar "seção X / parágrafo Y".
@@ -56536,7 +56589,7 @@ window.TutorIA = (function(){
           chunks.push(t);
         });
         text = chunks.join('\n\n').trim();
-      } catch(_){ text = ''; }
+      } catch(_){ text = ''; if(midia) midia.length = 0; }
     }
     // Fallback: caminho antigo (grupos do override) se nada veio do render.
     if(!text){
@@ -62580,6 +62633,7 @@ window.TutorIA = (function(){
       + '<div class="tutor-ferr" id="tutorFerr"><button type="button" class="tutor-mode-btn" id="tutorModeBtn" data-tip="Alternar modo: Dúvida ou Aprendizado guiado">Dúvida</button>'
       + '<button type="button" class="tutor-mode-btn tutor-banco-btn" id="tutorBancoBtn" data-tip="Trazer questões reais do banco sobre o tema (Ubique e provas passadas)"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg> Questões</button><button type="button" class="tutor-mode-btn tutor-gerar-btn" id="tutorGerarBtn" data-tip="Gerar questões de Certo/Errado sobre o tema e responder aqui"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg> Gerar</button></div>'
       + '<div class="tutor-trecho" id="tutorTrecho" hidden></div>'
+      + '<div class="tutor-trecho tm-pend" id="tutorFigU" hidden></div>'
       + '<div class="ta-fichas" id="tutorFichasU" aria-live="polite"></div>'
       + '<div class="tutor-box"><div id="tutorInput" class="tutor-input is-empty" contenteditable="true" role="textbox" aria-multiline="true" data-ph="Pergunte ao tutor sobre esta unidade…  (use [[ para citar uma unidade)"></div>'
       +   '<div class="tutor-box-row"><div class="tutor-model" id="tutorModelWrap"></div>' + (window.TutorArquivos ? TutorArquivos.botaoHtml('tutorClipU') : '') + '<span class="ubt-cost tutor-cost" id="tutorCost" data-tip="Custo aproximado por resposta, debitado da sua carteira"><span class="ubt-sym">ƒ</span> <span id="tutorCostVal">~</span></span>'
@@ -62727,12 +62781,17 @@ window.TutorIA = (function(){
   const _TRECHO_RE = /^Trecho do meu caderno: "([\s\S]*?)"\n\n([\s\S]*)$/;
   function _addMsgUsuario(raw, anexos){
     const m = _TRECHO_RE.exec(String(raw == null ? '' : raw));
-    const el = _addMsg('user', _md(m ? m[2] : raw) + ((anexos && anexos.length && window.TutorArquivos) ? TutorArquivos.fichasMsg(anexos) : ''));
+    // figura/quadro da unidade (tutor-midia.js) vira a caixinha com a miniatura; o resto são arquivos
+    const lista = Array.isArray(anexos) ? anexos : [];
+    const mid = window.TutorMidia ? lista.filter(window.TutorMidia.ehAnexoMidia) : [];
+    const arqs = mid.length ? lista.filter(function(a){ return mid.indexOf(a) < 0; }) : lista;
+    const el = _addMsg('user', _md(m ? m[2] : raw) + ((arqs.length && window.TutorArquivos) ? window.TutorArquivos.fichasMsg(arqs) : ''));
     if(m && el){
       const t = document.createElement('div'); t.className = 'tutor-q-trecho';
       t.innerHTML = '<span>Trecho do caderno</span>' + _esc(m[1]);
       el.insertBefore(t, el.firstChild);
     }
+    if(mid.length && el){ const f = window.TutorMidia.msgEl(mid); if(f) el.insertBefore(f, el.firstChild); }
     return el;
   }
   // Rodapé da resposta do tutor: "virar nota" (abre o modal de notas) + copiar.
@@ -62811,7 +62870,8 @@ window.TutorIA = (function(){
             return; // chip de chamada — não entra no histórico do Claude
           }
           if(m.role !== 'assistant'){
-            _ctx.msgs.push({ role:m.role, content: raw });
+            const preMid = (m.role === 'user' && window.TutorMidia) ? window.TutorMidia.prefixoHistorico(m.anexos) : '';
+            _ctx.msgs.push({ role:m.role, content: preMid + raw });
             if(m.role === 'user'){
               (Array.isArray(m.anexos) ? m.anexos : []).forEach(function(a){ if(a && a.id && !_anexosConv.some(function(x){ return String(x.id) === String(a.id); })) _anexosConv.push(a); });
               _addMsgUsuario(raw, m.anexos); ultPergunta = raw;
@@ -62920,6 +62980,10 @@ window.TutorIA = (function(){
       celTrecho = _cadTrecho.cel || null;
       _cadTrecho = null; _cadTrechoPintar();
     }
+    // figura da unidade anexada pelo botão "Perguntar ao tutor": vai junto desta pergunta (tutor-chat v5.8)
+    let anexoMidia = null;
+    if(!_cadT && _midiaPend && forced == null && !extra.gerar_ce){ anexoMidia = _midiaPend; _midiaPend = null; _midiaPintar(); }
+    const anexoMidiaMsg = anexoMidia ? [{ tipo: anexoMidia.k === 'Q' ? 'quadro' : 'figura', n: anexoMidia.n, legenda: anexoMidia.legenda, url: anexoMidia.url }] : [];
     // no caderno, as boas-vindas saem quando a conversa começa (a unidade mantém as dela, com os modos)
     if(_cadT){ const bv = document.querySelector('#tutorMsgs > .tutor-welcome'); if(bv) bv.remove(); }
     _sending = true;
@@ -62932,9 +62996,11 @@ window.TutorIA = (function(){
     }
     const sendBtn = document.getElementById('tutorSend'); if(sendBtn) sendBtn.disabled = true;
 
-    if(extra.displayText) _addMsg('user', _md(extra.displayText)); else _addMsgUsuario(text, (_arqU && !extra.gerar_ce) ? _arqU.anexos() : []);
+    if(extra.displayText) _addMsg('user', _md(extra.displayText)); else _addMsgUsuario(text, ((_arqU && !extra.gerar_ce) ? _arqU.anexos() : []).concat(anexoMidiaMsg));
     const historico = _ctx.msgs.slice();
-    _ctx.msgs.push({ role:'user', content:text });
+    // no histórico, a pergunta leva a nota da figura anexada (as próximas perguntas sabem de qual se falava)
+    const histText = (anexoMidiaMsg.length && window.TutorMidia) ? window.TutorMidia.prefixoHistorico(anexoMidiaMsg) + text : text;
+    _ctx.msgs.push({ role:'user', content:histText });
     const botEl = _addMsg('assistant', '<span class="tutor-typing">&#9679;&#9679;&#9679;</span>');
     const botBody = botEl.querySelector('.tutor-bubble');
     _scroll(true);   // ação do aluno → revela a pergunta + o "digitando"; daí o streaming respeita o scroll
@@ -62948,7 +63014,7 @@ window.TutorIA = (function(){
 
     const me = (window.Auth && Auth.getUser) ? Auth.getUser() : null;
     const apelido = (me && (me.nickname || me.displayName || me.name)) || 'aluno';
-    const r = await _pedir({ text: text, botEl: botEl, botBody: botBody, historico: historico, extra: extra, buscaQ: buscaQ, envioQ: _envioQ, unitText: unitTextToSend, apelido: apelido, celTrecho: celTrecho });
+    const r = await _pedir({ text: text, histText: histText, midia: _midiaPedido(anexoMidia, extra), botEl: botEl, botBody: botBody, historico: historico, extra: extra, buscaQ: buscaQ, envioQ: _envioQ, unitText: unitTextToSend, apelido: apelido, celTrecho: celTrecho });
     _fimEnvio(r);
   }
   // Fim de um envio. Pergunta sem resposta (pedido de licença ou erro) sai do histórico da conversa;
@@ -62976,6 +63042,7 @@ window.TutorIA = (function(){
           caderno_aberto: (_cadT && !q.extra.gerar_ce) ? { id: _cadT.key, titulo: _cadT.titulo, texto: _cadTextoParaTutor(_cadT.ed && _cadT.ed.isConnected ? _cadT.ed : _cadEl()) } : undefined,
           news: (!_cadT && _ctx.news && !q.extra.gerar_ce) ? _ctx.news : undefined,   // a edição aberta (tutor-chat 5.7)
           unidade_db: (!_cadT && _ctx.unidadeDb) ? _ctx.unidadeDb : undefined,
+          unidade_midia: q.midia || undefined,   // figuras da unidade (tutor-chat 5.8)
           imagens: (window.TutorImagens && !_cadT && !q.extra.gerar_ce) ? window.TutorImagens.campos().imagens : undefined,
           esforco: window.TutorImagens ? window.TutorImagens.esforco() : undefined })
       });
@@ -63039,7 +63106,7 @@ window.TutorIA = (function(){
           q.botBody.innerHTML = '<span class="tutor-typing">&#9679;&#9679;&#9679;</span>';
           _sending = true;
           const sendBtn = document.getElementById('tutorSend'); if(sendBtn) sendBtn.disabled = true;
-          _ctx.msgs.push({ role:'user', content:q.text });
+          _ctx.msgs.push({ role:'user', content: q.histText || q.text });
           _fimEnvio(await _pedir(q));
         }, _scroll);
         return 'pendente';
@@ -63092,6 +63159,63 @@ window.TutorIA = (function(){
      dele vai em caderno_aberto e o tutor-chat v5.2 cita como [C1]; os outros cadernos e os relatórios seguem a
      licença de sempre. A conversa fica guardada com o caderno (ia.tutor_conversas.caderno, SQL 84). Modos: Tirar
      dúvida agora; Revise comigo e Melhore meu caderno chegam nas próximas fases. */
+  /* ══ FIGURAS DA UNIDADE (02/12/2026, tutor-chat v5.8; tutor-midia.js) ══════════════════════════════════
+     _ctx.midia: o catálogo das figuras da unidade aberta ({ k, n, b, i, legenda, url }), do mesmo passo que marca
+     [Figura N] no texto (_unitTextById). Toda pergunta da unidade leva a lista (unidade_midia), e o tutor abre a
+     figura de que precisar; o botão "Perguntar ao tutor" da imagem anexa a figura (_midiaPend) à próxima pergunta. */
+  let _midiaPend = null;   // a figura anexada pelo botão, até o envio (ou o X)
+  function _midiaPintar(){
+    const box = document.getElementById('tutorFigU'); if(!box) return;
+    if(!_midiaPend || !window.TutorMidia){ box.hidden = true; box.innerHTML = ''; return; }
+    box.hidden = false;
+    box.innerHTML = window.TutorMidia.pendenteHtml(_midiaPend);
+    const x = box.querySelector('.tutor-trecho-x');
+    if(x) x.addEventListener('click', function(){ _midiaPend = null; _midiaPintar(); const i = document.getElementById('tutorInput'); if(i) i.focus(); });
+  }
+  function _midiaAchar(ref){
+    if(!ref || !Array.isArray(_ctx.midia)) return null;
+    const b = Number(ref.b), i = (ref.i === null || ref.i === undefined) ? null : Number(ref.i);
+    return _ctx.midia.find(function(x){ return x.k === ref.k && x.b === b && x.i === i; }) || null;
+  }
+  // As figuras que estão na tela do aluno agora (ajuda o tutor a entender "este gráfico"): no máximo 6, em ordem.
+  function _midiaNaTela(){
+    if(!Array.isArray(_ctx.midia) || !_ctx.midia.length) return [];
+    const m = String(location.hash || '').match(/\/u\/([^?\/]+)/);
+    if(!m || decodeURIComponent(m[1]) !== String(_ctx.unitId)) return [];
+    const H = window.innerHeight || document.documentElement.clientHeight || 0, out = [];
+    document.querySelectorAll('#blockStage .image-block[data-block-id] .ib-img-wrap, #blockStage .gallery-block[data-block-id] .mosaic-item[data-idx]').forEach(function(el){
+      if(out.length >= 6) return;
+      const r = el.getBoundingClientRect();
+      if(!(r.width > 0 && r.bottom > 0 && r.top < H)) return;
+      const blk = el.closest('[data-block-id]');
+      const it = _midiaAchar({ k: 'F', b: blk && blk.getAttribute('data-block-id'), i: el.hasAttribute('data-idx') ? Number(el.getAttribute('data-idx')) : null });
+      if(it && out.indexOf('F' + it.n) < 0) out.push('F' + it.n);
+    });
+    return out;
+  }
+  // O que vai no pedido ao tutor-chat: a lista inteira, o que está na tela e a figura anexada.
+  function _midiaPedido(anexo, extra){
+    if(_cadT || (extra && extra.gerar_ce) || !_ctx.unitId || !Array.isArray(_ctx.midia) || !_ctx.midia.length) return undefined;
+    return { itens: _ctx.midia.map(function(x){ return { k: x.k, n: x.n, b: x.b, i: x.i }; }), tela: _midiaNaTela(), anexos: anexo ? [anexo.k + anexo.n] : [] };
+  }
+  // Botão "Perguntar ao tutor" de uma imagem da unidade: abre o tutor da unidade da página com a figura anexada e
+  // uma pergunta pronta (o aluno pode trocar antes de enviar).
+  function perguntarMidia(ref){
+    const ctx = _unitCtxFromPage();
+    if(!ref || !ctx.unitId) return Promise.resolve();
+    const un = _unitById(ctx.unitId);
+    if(un){
+      ctx.unitTitle = (un.number ? un.number + ' · ' : '') + (un.title || '');
+      if(window.Util && Util.unitDbId) ctx.unidadeDb = Util.unitDbId(un);
+    }
+    return open(ctx).then(function(){
+      const it = _midiaAchar(ref);
+      if(!it){ if(window.ueToast) window.ueToast('Não consegui anexar esta imagem. Escreva a pergunta citando a legenda dela.', 'info'); return; }
+      _midiaPend = it; _midiaPintar();
+      if(!_inpText().trim()) _inpSet(it.k === 'Q' ? 'Me explique este quadro passo a passo.' : 'Me explique esta figura passo a passo.');
+      else { const i = _inpEl(); if(i) i.focus(); }
+    });
+  }
   let _cadT = null;        // { key, esc, titulo, ed }: a gaveta no modo caderno
   let _cadTrecho = null;   // { texto, cel }: o trecho citado, até o próximo envio
   function _cadKeyDe(esc){ return esc ? (esc.tipo === 'doc' ? 'A-' + esc.docId : 'C-' + esc.unitId) : null; }
@@ -64561,7 +64685,9 @@ window.TutorIA = (function(){
       if(nws) _ctx.news = nws;
       // Texto da unidade INTEIRA (todas as seções, do store) — não só a seção
       // visível que o chamador capturou do DOM. Fallback pro que veio no ctx.
-      _ctx.unitText = (uid && _unitTextById(uid, 200000)) || (ctx && ctx.unitText) || _ctx.unitText;
+      const midR = [];
+      _ctx.unitText = (uid && _unitTextById(uid, 200000, { midia: midR })) || (ctx && ctx.unitText) || _ctx.unitText;
+      _ctx.midia = midR;
       d.hidden = false; _drawerLayoutSync(); _scroll();
       const inp = document.getElementById('tutorInput'); if(inp) inp.focus();
       return Promise.resolve();
@@ -64575,7 +64701,10 @@ window.TutorIA = (function(){
     _ctx.unitTitle = (ctx && ctx.unitTitle) || '';
     // Unidade INTEIRA do store (corrige o tutor "ver" só o bloco inicial); o
     // texto do DOM que o botão captura é só fallback.
-    _ctx.unitText = (uid && _unitTextById(uid, 200000)) || (ctx && ctx.unitText) || '';
+    const midN = [];
+    _ctx.unitText = (uid && _unitTextById(uid, 200000, { midia: midN })) || (ctx && ctx.unitText) || '';
+    _ctx.midia = midN;
+    _midiaPend = null; _midiaPintar();   // figura anexada era de outra unidade
     const u = d.querySelector('#tutorUnit'); if(u) u.textContent = _ctx.unitTitle || '';
     d.hidden = false; _drawerLayoutSync();
     _updateCostHint();
@@ -67973,6 +68102,7 @@ window.TutorIA = (function(){
     if(_vozLive) _vozClose();   // a chamada é da gaveta: sair da unidade não pode deixá-la cobrando escondida
     _openedUnit = null; _cadUnit = null;
     _ctx = { unitId:null, unitTitle:'', unitText:'', conversaId:null, msgs:[] };
+    _midiaPend = null; _midiaPintar();
     const d = document.getElementById('tutorDrawer');
     if(d){ d.hidden = true; _drawerLayoutSync(); const m = d.querySelector('#tutorMsgs'); if(m) m.innerHTML = ''; const ce = d.querySelector('#cadernoInput'); if(ce) ce.innerHTML = ''; _setTab('chat'); }
   }
@@ -68538,7 +68668,7 @@ window.TutorIA = (function(){
       if(key !== _cadT.key) _sairDoModoCaderno();
     });
   }
-  return { open: open, abrirNoCaderno: abrirNoCaderno, alternarNoCaderno: alternarNoCaderno, openCaderno: openCaderno, montarCadernoEm: montarCadernoEm, desmontarCaderno: desmontarCaderno, inserirHtml: inserirHtmlNoCaderno, unitHref: _unitHref, unitCtx: _unitCtxFromPage, close: close, ask: ask, perguntar: perguntar, excerptMenu: excerptMenu, explainWrong: explainWrong, commentBatch: commentBatch, renderComment: renderComment, ensureStyles: _ensureStyles, sanitize: _cadSanitize, grafoMontarEm: grafoMontarEm, grafoTelaCheia: grafoTelaCheia, aliasPopover: _aliasPopover, fixChips: _cadFixChips,
+  return { open: open, abrirNoCaderno: abrirNoCaderno, alternarNoCaderno: alternarNoCaderno, openCaderno: openCaderno, montarCadernoEm: montarCadernoEm, desmontarCaderno: desmontarCaderno, inserirHtml: inserirHtmlNoCaderno, unitHref: _unitHref, unitCtx: _unitCtxFromPage, close: close, ask: ask, perguntar: perguntar, perguntarMidia: perguntarMidia, excerptMenu: excerptMenu, explainWrong: explainWrong, commentBatch: commentBatch, renderComment: renderComment, ensureStyles: _ensureStyles, sanitize: _cadSanitize, grafoMontarEm: grafoMontarEm, grafoTelaCheia: grafoTelaCheia, aliasPopover: _aliasPopover, fixChips: _cadFixChips,
   montarEditorLivre: montarEditorLivre };
 })();
 

@@ -13,6 +13,9 @@
      quanto o tutor pensa (esforço). Imagens e esforço ficam nas preferências da
      conta (Store.prefs); o modelo continua com o controle de cada tela (a engrenagem
      só o comanda); o Quadro usa QuadroTutor.setModo. A Internet fica fora (Fontes).
+   · Figura da unidade (02/12/2026, tutor-chat v5.8): o evento "imagem" com tipo "unidade" traz a figura ou o
+     quadro da unidade que o tutor abriu ({ k, n, legenda, url }); vira a miniatura "Abri a Figura N da unidade"
+     no ponto da resposta em que ele abriu (e volta com o histórico, coluna imagens).
    Expõe window.TutorImagens.
    ═══════════════════════════════════════════════════════════════════════════════ */
 (function(){
@@ -41,9 +44,17 @@
   // ── estado de uma resposta ──
   function novo(){ return { lista: [], nos: {}, sat: null, satSel: 0 }; }
   function receber(st, ev){
-    if(!st || !ev || !Array.isArray(ev.fotos) || !ev.fotos.length) return;
+    if(!st || !ev) return;
     const n = Number(ev.n);
     if(!isFinite(n) || st.lista.some(g => g.n === n)) return;
+    // figura ou quadro da unidade que o tutor abriu para responder (tutor-chat v5.8): a miniatura marca o ponto
+    if(ev.tipo === 'unidade'){
+      const f = ev.fig;
+      if(!f || (f.k !== 'F' && f.k !== 'Q') || !(Number(f.n) > 0)) return;
+      st.lista.push({ n, pos: Math.max(0, Number(ev.pos) || 0), tipo: 'unidade', termos: [], fotos: [], fig: { k: f.k, n: Number(f.n), legenda: String(f.legenda || ''), url: f.k === 'F' ? String(f.url || '') : '' } });
+      return;
+    }
+    if(!Array.isArray(ev.fotos) || !ev.fotos.length) return;
     st.lista.push({ n, pos: Math.max(0, Number(ev.pos) || 0), tipo: ev.tipo === 'pessoa' ? 'pessoa' : 'cena', termos: Array.isArray(ev.termos) ? ev.termos : [], fotos: ev.fotos.filter(f => f && f.url) });
   }
   function deLista(lista){ const st = novo(); (Array.isArray(lista) ? lista : []).forEach(g => receber(st, g)); return st; }
@@ -83,9 +94,23 @@
       + '<span class="ti-cap"><b>' + esc(t) + '</b>' + (sub ? '<span>' + esc(sub) + '</span>' : '') + '</span></button>';
   }
   // o mesmo nó a cada pintura (não recarrega a foto)
+  // "Abri a Figura 3": a figura da unidade que o tutor olhou, pequena (o aluno já a tem na página); clique amplia
+  const ICO_QUADRO = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 13h3M8 16h6"/></svg>';
+  function noUnidade(g){
+    const f = g.fig, el = document.createElement('figure');
+    el.className = 'ti-unid';
+    const nome = (f.k === 'Q' ? 'Quadro ' : 'Figura ') + f.n;
+    const leg = limpaTitulo(f.legenda);
+    const mini = (f.k === 'F' && f.url)
+      ? '<button type="button" class="ti-unid-mini" data-lightbox data-lightbox-src="' + esc(f.url) + '" data-lightbox-cap="' + esc(nome + (leg ? ' · ' + leg : '')) + '" aria-label="Ampliar a ' + esc(nome) + '"><img src="' + esc(f.url) + '" alt="" decoding="async" referrerpolicy="no-referrer"></button>'
+      : '<span class="ti-unid-mini ti-unid-ico">' + ICO_QUADRO + '</span>';
+    el.innerHTML = mini + '<figcaption><span class="ti-unid-l">' + (f.k === 'Q' ? 'Li o ' : 'Abri a ') + esc(nome) + ' da unidade</span>' + (leg ? '<span class="ti-unid-t">' + esc(leg) + '</span>' : '') + '</figcaption>';
+    return el;
+  }
   function no(st, g, largo){
     const chave = g.n + (largo ? 'L' : 'E');
     if(st.nos[chave]) return st.nos[chave];
+    if(g.tipo === 'unidade') return (st.nos[chave] = noUnidade(g));
     const fig = document.createElement('figure');
     const n = Math.min(3, g.fotos.length);
     if(g.tipo === 'pessoa'){
