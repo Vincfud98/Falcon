@@ -96,7 +96,7 @@
     ferr: null, cor: { caneta: 'ouro', marca: 'yellow' }, larg: { caneta: 1, marca: 1 }, tracos: {},
     rec: 'parado', tempoBase: 0, tempoDesde: 0, marcas: [],
     secoes: [], secAtual: '', unidPronta: false,
-    real: { cam: null, tela: null }, permissao: '', camInfo: '', luz: null, estouroAte: 0, estourando: false, vozVista: false,
+    real: { cam: null, tela: null }, permissao: '', bloqueio: { cam: '', mic: '' }, camInfo: '', luz: null, estouroAte: 0, estourando: false, vozVista: false,
   };
   const PREF_EVENTO = ['conteudo', 'cena', 'ladoCam', 'split', 'ajustes', 'forma', 'terco', 'logo', 'nomeTxt', 'cargoTxt', 'zoomUnid', 'temaUnid'];
   const PREF_APARELHO = ['qualidade', 'fps', 'audio', 'contagem', 'espelho', 'enq', 'dev'];
@@ -843,6 +843,23 @@
     analisador.getByteFrequencyData(buf);
     return buf.reduce(function(a, b){ return a + b; }, 0) / buf.length;
   }
+  // por que a câmera (ou o microfone) não veio: 'chrome' (bloqueado no cadeado do site), 'sistema' (o Mac ou o Windows
+  // não deixa o navegador usar), 'pergunta' (a pergunta do Chrome foi fechada sem resposta), 'ocupada' (outro programa
+  // está usando) ou 'sem' (não existe no computador)
+  async function motivo(e, nome){
+    const n = (e && e.name) || '';
+    if(n === 'NotFoundError' || n === 'OverconstrainedError') return 'sem';
+    if(n === 'NotReadableError' || n === 'AbortError') return 'ocupada';
+    if(n !== 'NotAllowedError' && n !== 'SecurityError') return 'sem';
+    if(/system/i.test((e && e.message) || '')) return 'sistema';
+    try{
+      const p = await navigator.permissions.query({ name: nome });
+      if(p.state === 'prompt') return 'pergunta';
+      if(p.state === 'granted') return 'sistema';   // o Chrome deixa, mas não veio: quem barra é o computador
+    }catch(_){}
+    return 'chrome';
+  }
+  const ehMac = function(){ const p = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || ''; return /mac/i.test(p); };
   async function ligarCamera(){
     const q = QUAL[S.qualidade];
     const filtros = !S.audio.musica;
@@ -854,16 +871,21 @@
     };
     if(S.real.cam) S.real.cam.getTracks().forEach(function(t){ t.stop(); });
     S.real.cam = null;
-    let st = null;
-    try{ st = await pedir(true, true); S.permissao = 'ok'; }
+    // pede os dois juntos (uma pergunta só do Chrome); se falhar, cada um sozinho: o que der certo funciona, e o que
+    // falhar diz por quê (Chrome, sistema do computador, outro programa usando, aparelho que não existe)
+    let st = null, eCam = null, eMic = null;
+    try{ st = await pedir(true, true); }
     catch(e){
-      if(e && e.name === 'NotAllowedError'){ S.permissao = 'negada'; }
-      else {
-        // sem câmera (ou ocupada por outro programa): tenta só o microfone, e o contrário
-        try{ st = await pedir(false, true); S.permissao = 'ok'; S.camInfo = 'Não achei a câmera (ou outro programa está usando).'; }
-        catch(e2){ try{ st = await pedir(true, false); S.permissao = 'ok'; }catch(e3){ S.permissao = (e3 && e3.name === 'NotAllowedError') ? 'negada' : 'sem'; } }
-      }
+      let v = null, a = null;
+      try{ v = await pedir(true, false); }catch(e2){ eCam = e2; }
+      try{ a = await pedir(false, true); }catch(e3){ eMic = e3; }
+      if(v || a) st = new MediaStream([].concat(v ? v.getTracks() : [], a ? a.getTracks() : []));
+      if(!v && !eCam) eCam = e;
+      if(!a && !eMic) eMic = e;
     }
+    S.bloqueio = { cam: eCam ? await motivo(eCam, 'camera') : '', mic: eMic ? await motivo(eMic, 'microphone') : '' };
+    S.permissao = st ? 'ok' : (S.bloqueio.cam === 'sem' && S.bloqueio.mic === 'sem') ? 'sem' : 'negada';
+    S.camInfo = '';
     S.real.cam = st;
     if(st){
       st.getAudioTracks().forEach(function(t){ t.enabled = S.mic; });
@@ -981,6 +1003,10 @@
     }
     if(!modo){ parar(); throw new Error('outra-aba'); }
     Grav.modo = modo;
+    // o vídeo sai no tamanho escolhido nas configurações (1080p = 1920 x 1080): numa tela de alta resolução o quadro
+    // passa disso e o Chrome reduz; com o quadro menor que isso na tela, sai do tamanho do quadro (o Chrome não aumenta)
+    const q = QUAL[S.qualidade];
+    try{ await vt.applyConstraints({ width: { max: q.w }, height: { max: q.h }, frameRate: { max: S.fps } }); }catch(_){}
     return st;
   }
   function carimbo(){ const d = new Date(), z = function(n){ return String(n).padStart(2, '0'); }; return d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + '-' + z(d.getHours()) + z(d.getMinutes()) + z(d.getSeconds()); }
@@ -1210,12 +1236,25 @@
     });
     $('#fontes').innerHTML = h;
   }
+  // o que fazer quando a câmera ou o microfone não vêm: um aviso por motivo, com o passo certo
+  function avisoBloqueio(){
+    const b = S.bloqueio || {}, qual = function(m){ return b.cam === m && b.mic === m ? 'a câmera e o microfone' : b.cam === m ? 'a câmera' : b.mic === m ? 'o microfone' : ''; };
+    const L = [];
+    if(qual('chrome')) L.push(['Liberar ' + qual('chrome') + ' no Chrome', 'O Chrome está bloqueando ' + qual('chrome') + ' deste site. Clique no ícone à esquerda do endereço, no alto do Chrome, ligue Câmera e Microfone e clique em "Tentar de novo".']);
+    if(qual('sistema')) L.push(['Liberar ' + qual('sistema') + ' no ' + (ehMac() ? 'Mac' : 'computador'), ehMac()
+      ? 'O Mac não deixa o Chrome usar ' + qual('sistema') + '. Abra Ajustes do Sistema, Privacidade e Segurança, ' + (b.cam === 'sistema' ? 'Câmera' : 'Microfone') + (b.cam === 'sistema' && b.mic === 'sistema' ? ' (e depois Microfone)' : '') + ', e ligue o Google Chrome. O Mac pede para fechar e abrir o Chrome: depois disso, volte ao estúdio.'
+      : 'O Windows não deixa o navegador usar ' + qual('sistema') + '. Abra Configurações, Privacidade e segurança, ' + (b.cam === 'sistema' ? 'Câmera' : 'Microfone') + ', e ligue o acesso para os aplicativos da área de trabalho. Depois clique em "Tentar de novo".']);
+    if(qual('pergunta')) L.push(['Falta a sua resposta', 'O Chrome pergunta se o estúdio pode usar ' + qual('pergunta') + '. Clique em "Tentar de novo" e escolha Permitir.']);
+    if(qual('ocupada')) L.push([qual('ocupada').replace(/^./, function(c){ return c.toUpperCase(); }) + ' está em uso', 'Outro programa está usando ' + qual('ocupada') + ' (Zoom, Meet, Teams ou FaceTime, por exemplo). Feche-o e clique em "Tentar de novo".']);
+    return L.map(function(x){ return '<div class="caixa ambar"><h4>' + esc(x[0]) + '</h4><p>' + esc(x[1]) + '</p><button class="btn btn-sm" type="button" data-acao="ligarCamera">Tentar de novo</button></div>'; }).join('');
+  }
   function renderDispositivos(){
     const el = $('#dispositivos'); if(!el) return;
-    let h = '<div class="disp-prev">' + (S.real.cam && S.real.cam.getVideoTracks().length ? '<video autoplay muted playsinline id="dispVideo"></video>' : '<div class="vazio">' + (S.permissao === 'negada' ? 'O Chrome está bloqueando a câmera e o microfone deste site.' : S.permissao === 'sem' ? 'Não achei câmera nem microfone.' : S.camInfo || 'Câmera desligada') + '</div>') + '</div>';
-    if(S.permissao === 'negada'){
-      h += '<div class="caixa ambar"><h4>Liberar a câmera e o microfone</h4><p>Clique no cadeado à esquerda do endereço, no alto do Chrome, ligue Câmera e Microfone e clique em "Tentar de novo".</p><button class="btn btn-sm" type="button" data-acao="ligarCamera">Tentar de novo</button></div>';
-    } else {
+    const b = S.bloqueio || {}, temCam = !!(S.real.cam && S.real.cam.getVideoTracks().length);
+    const vazio = S.permissao === 'negada' ? 'A câmera e o microfone não estão liberados.' : S.permissao === 'sem' ? 'Não achei câmera nem microfone.' : b.cam === 'sem' ? 'Não achei câmera neste computador.' : b.cam ? 'A câmera não está liberada.' : S.camInfo || 'Câmera desligada';
+    let h = '<div class="disp-prev">' + (temCam ? '<video autoplay muted playsinline id="dispVideo"></video>' : '<div class="vazio">' + esc(vazio) + '</div>') + '</div>';
+    h += avisoBloqueio();
+    if(S.real.cam){
       const bloq = gravando() ? ' disabled' : '';
       h += '<div class="field"><label for="selCam">Câmera</label><select class="inp" id="selCam"' + bloq + '>' + (_disps.cams.length ? _disps.cams.map(function(d, i){ return '<option value="' + esc(d.deviceId) + '"' + (d.deviceId === S.dev.cam ? ' selected' : '') + '>' + esc(d.label || 'Câmera ' + (i + 1)) + '</option>'; }).join('') : '<option value="">Nenhuma câmera</option>') + '</select></div>'
         + '<div class="field"><label for="selMic">Microfone</label><select class="inp" id="selMic"' + bloq + '>' + (_disps.mics.length ? _disps.mics.map(function(d, i){ return '<option value="' + esc(d.deviceId) + '"' + (d.deviceId === S.dev.mic ? ' selected' : '') + '>' + esc(d.label || 'Microfone ' + (i + 1)) + '</option>'; }).join('') : '<option value="">Nenhum microfone</option>') + '</select></div>'
@@ -1268,11 +1307,12 @@
     const nav = escolherMime();
     const capOk = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia && (window.RestrictionTarget || window.CropTarget));
     L.push(capOk && nav.tipo ? ['ok', 'Navegador pronto para gravar' + (window.RestrictionTarget ? '' : ' (o que ficar por cima do quadro também entra na gravação)') + ', em ' + (nav.ext === 'mp4' ? 'MP4' : 'WebM') + '.'] : ['er', 'Este navegador não grava o quadro. Use o Google Chrome ou o Microsoft Edge no computador.']);
-    if(S.permissao === 'negada') L.push(['er', 'Câmera e microfone bloqueados: veja na coluna da esquerda como liberar.']);
+    const bl = S.bloqueio || {}, porque = function(m){ return m === 'sem' ? 'não achei no computador' : m === 'ocupada' ? 'outro programa está usando' : 'não está liberado: veja na coluna da esquerda como liberar'; };
+    if(S.permissao === 'negada' || S.permissao === 'sem') L.push(['er', S.permissao === 'sem' ? 'Não achei câmera nem microfone neste computador.' : 'A câmera e o microfone não estão liberados: veja na coluna da esquerda como liberar.']);
     else if(!S.real.cam) L.push(['es', 'Ligando a câmera e o microfone…']);
     else {
-      L.push(S.real.cam.getVideoTracks().length ? ['ok', 'Câmera ligada' + (S.camInfo ? ': ' + S.camInfo : '') + '.'] : ['at', 'Sem câmera: dá para gravar só a apresentação.']);
-      if(!S.real.cam.getAudioTracks().length) L.push(['er', 'Sem microfone: a gravação sai muda.']);
+      L.push(S.real.cam.getVideoTracks().length ? ['ok', 'Câmera ligada' + (S.camInfo ? ': ' + S.camInfo : '') + '.'] : ['at', 'Sem câmera (' + porque(bl.cam).replace(/^não está liberado/, 'não está liberada') + '): dá para gravar só a apresentação.']);
+      if(!S.real.cam.getAudioTracks().length) L.push(['er', 'Sem microfone (' + porque(bl.mic) + '): a gravação sai muda.']);
       else if(!S.mic) L.push(['at', 'O microfone está desligado (botão no canto de baixo).']);
       else if(S.estourando) L.push(['at', 'O som está estourando: afaste o microfone ou baixe o volume dele.']);
       else if(S.vozVista) L.push(['ok', 'Microfone com volume bom.']);
@@ -1281,8 +1321,9 @@
       else if(S.luz === 'escuro') L.push(['at', 'Pouca luz no rosto: acenda uma luz na sua frente.']);
       else if(S.luz === 'ok') L.push(['ok', 'Luz boa no rosto.']);
     }
-    const pr = $('#prog').getBoundingClientRect(), dpr = window.devicePixelRatio || 1, w = Math.round(pr.width * dpr), h = Math.round(pr.height * dpr);
-    L.push(w >= 1600 ? ['ok', 'O vídeo sai em ' + w + ' x ' + h + '.'] : w >= 1200 ? ['ok', 'O vídeo sai em ' + w + ' x ' + h + '. Para mais nitidez, amplie a janela ou use "Ampliar o quadro" (tecla F).'] : ['at', 'O vídeo sai pequeno (' + w + ' x ' + h + '). Amplie a janela do Chrome ou use "Ampliar o quadro" (tecla F).']);
+    const pr = $('#prog').getBoundingClientRect(), dpr = window.devicePixelRatio || 1, q = QUAL[S.qualidade];
+    const red = Math.min(1, q.w / (pr.width * dpr || 1), q.h / (pr.height * dpr || 1)), w = Math.round(pr.width * dpr * red), h = Math.round(pr.height * dpr * red);
+    L.push(red < 1 || w >= q.w - 8 ? ['ok', 'O vídeo sai em ' + w + ' x ' + h + ' (' + S.qualidade + ').'] : w >= 1200 ? ['ok', 'O vídeo sai em ' + w + ' x ' + h + '. Para chegar a ' + S.qualidade + ', amplie a janela do Chrome ou use "Ampliar o quadro" (tecla F).'] : ['at', 'O vídeo sai pequeno (' + w + ' x ' + h + '). Amplie a janela do Chrome ou use "Ampliar o quadro" (tecla F).']);
     if(S.espacoLivre != null) L.push(S.espacoLivre > 3221225472 ? ['ok', 'Espaço para a cópia de segurança: ' + tamanho(S.espacoLivre) + ' (cerca de ' + num(S.espacoLivre / 1073741824 / QUAL[S.qualidade].gbh) + ' h).'] : ['at', 'Pouco espaço no computador para a cópia de segurança (' + tamanho(S.espacoLivre) + '). A gravação sobe enquanto grava, mas libere espaço se puder.']);
     return L;
   }
@@ -1390,9 +1431,9 @@
   function abrirConfig(){
     const q = QUAL[S.qualidade], gbh = q.gbh * (S.fps === 60 ? 1.4 : 1), horas = (LIMITE / 1073741824) / gbh, bloq = gravando();
     janela('<span class="lab">Qualidade e som</span><h2>Como gravar</h2>' + (bloq ? '<p class="sub">Para mudar, pare a gravação.</p>' : '')
-      + '<div class="field"><label>Imagem da câmera</label><div class="seg" data-grupo="qualidade">' + Object.keys(QUAL).map(function(k){ return '<button type="button" class="' + (S.qualidade === k ? 'on' : '') + '" data-v="' + k + '"' + (bloq ? ' disabled' : '') + '>' + k + '</button>'; }).join('') + '</div></div>'
+      + '<div class="field"><label>Tamanho do vídeo</label><div class="seg" data-grupo="qualidade">' + Object.keys(QUAL).map(function(k){ return '<button type="button" class="' + (S.qualidade === k ? 'on' : '') + '" data-v="' + k + '"' + (bloq ? ' disabled' : '') + '>' + k + '</button>'; }).join('') + '</div></div>'
       + '<div class="field"><label>Quadros por segundo</label><div class="seg" data-grupo="fps"><button type="button" class="' + (S.fps === 30 ? 'on' : '') + '" data-v="30"' + (bloq ? ' disabled' : '') + '>30 · aula</button><button type="button" class="' + (S.fps === 60 ? 'on' : '') + '" data-v="60"' + (bloq ? ' disabled' : '') + '>60 · tela com movimento</button></div></div>'
-      + '<p class="dica" style="margin:-.4rem 0 1rem">Cerca de ' + num(gbh, 1) + ' GB por hora. Uma gravação vai até 5 GB (umas ' + num(horas, 1) + ' h nesta qualidade); perto disso, o estúdio para e salva sozinho. O vídeo sai do tamanho do quadro na sua tela: quanto maior a janela, mais nítido.</p>'
+      + '<p class="dica" style="margin:-.4rem 0 1rem">Cerca de ' + num(gbh, 1) + ' GB por hora. Uma gravação vai até 5 GB (umas ' + num(horas, 1) + ' h nesta qualidade); perto disso, o estúdio para e salva sozinho. O vídeo sai em ' + S.qualidade + ' quando o quadro na sua tela tem pelo menos esse tamanho; menor que isso, sai do tamanho do quadro.</p>'
       + '<span class="lab">Som</span>' + [['eco', 'Tirar o eco', 'Quando o som sai pela caixa, sem fone'], ['ruido', 'Tirar o ruído de fundo', 'Ventilador, rua, teclado'], ['ganho', 'Volume automático', 'Equilibra quando você fala mais alto ou mais baixo'], ['musica', 'Modo música', 'Desliga os três filtros para tocar um áudio ou um instrumento']].map(function(x){ return '<div class="tog' + (S.audio[x[0]] ? ' on' : '') + (bloq ? '' : '') + '" data-tog="audio.' + x[0] + '"><span>' + x[1] + '<small>' + x[2] + '</small></span><span class="tg"></span></div>'; }).join('')
       + '<div style="height:1rem"></div><span class="lab">Gravação</span>'
       + '<div class="tog' + (S.contagem ? ' on' : '') + '" data-tog="contagem"><span>Contagem 3, 2, 1 antes de gravar</span><span class="tg"></span></div>'

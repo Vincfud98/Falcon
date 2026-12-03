@@ -15,10 +15,10 @@
     '.est p{margin:0}',
     '.est svg,.est-modal svg{stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}',
     '.est .est-sec{margin-bottom:2.4rem}',
-    '.est .est-sec-h{display:flex;align-items:baseline;gap:.8rem;flex-wrap:wrap;margin:0 0 1rem}',
-    '.est .est-sec-h h2{font-family:var(--serif);font-weight:400;font-size:1.5rem;line-height:1.2;margin:0;color:var(--text)}',
-    '.est .est-sec-h .est-n{font-size:.62rem;letter-spacing:.18em;text-transform:uppercase;color:var(--text-dim)}',
-    '.est .est-sec-h .est-acoes{margin-left:auto;display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}',
+    '.est .est-sec>.sub-h:first-child{margin-top:0}',
+    '.est .est-cont{color:var(--text-mute);font-family:var(--mono);letter-spacing:.05em;margin-left:.6rem}',
+    '.est .btn{display:inline-flex;align-items:center;gap:.45rem}',
+    '.est .btn svg{width:14px;height:14px}',
     '.est .est-filtros{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;margin:0 0 1.2rem}',
     '.est .est-filtros select{max-width:260px}',
     '.est .est-espaco{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.8rem;margin:0 0 1.4rem}',
@@ -180,11 +180,16 @@
     el.innerHTML = h;
   }
 
+  // o cabeçalho de cada lista: o mesmo das Turmas da Mentoria (texto pequeno dourado, contagem, linha fina e o botão)
+  function subTitulo(rotulo, n, nomes, botao){
+    return '<div class="sub-h"><span class="sub-h-text">' + esc(rotulo) + '<span class="est-cont">— ' + n + ' ' + (n === 1 ? nomes[0] : nomes[1]) + '</span></span><span class="sub-h-rule"></span>' + botao + '</div>';
+  }
+
   function secaoEventos(c, T, evs, ler){
     const nGrav = {};
     (T.gravacoes || []).forEach(function(g){ if(g.evento_id != null) nGrav[g.evento_id] = (nGrav[g.evento_id] || 0) + 1; });
-    let h = '<section class="est-sec"><div class="est-sec-h"><h2>Eventos</h2><span class="est-n">' + evs.length + '</span>'
-      + (ler || T.modo !== 'equipe' ? '' : '<div class="est-acoes"><button type="button" class="btn btn-sm" data-est="novo">+ Novo evento</button></div>') + '</div>';   // na Sala, o botão fica no alto da página
+    let h = '<section class="est-sec">' + subTitulo(T.parte === 'tudo' ? 'Eventos' : 'Lista', evs.length, ['evento', 'eventos'],
+      ler || T.modo !== 'equipe' ? '' : '<button type="button" class="btn btn-sm" data-est="novo">+ Novo evento</button>');   // na Sala, o botão fica no alto da página
     if(!evs.length){
       h += '<div class="table-wrap"><div class="est-vazio"><b>Nenhum evento ainda</b>' + (ler ? 'Este professor ainda não criou eventos no Estúdio.' : 'Um evento é uma aula para gravar: você escolhe a matéria e a unidade, entra no estúdio e grava com a câmera, a unidade ou a tela do seu computador.') + '</div></div></section>';
       return h;
@@ -204,7 +209,7 @@
   }
 
   function secaoGravacoes(c, T, gvs){
-    let h = '<section class="est-sec"><div class="est-sec-h"><h2>' + (c.modo === 'professor' ? 'Minhas gravações' : 'Gravações') + '</h2><span class="est-n">' + gvs.length + '</span></div>';
+    let h = '<section class="est-sec">' + subTitulo(T.parte !== 'tudo' ? 'Lista' : c.modo === 'professor' ? 'Minhas gravações' : 'Gravações', gvs.length, ['gravação', 'gravações'], '');
     if(!gvs.length) return h + '<div class="table-wrap"><div class="est-vazio"><b>Nenhuma gravação ainda</b>Cada gravação feita no estúdio aparece aqui, com os capítulos. Ela sobe para a Falcon enquanto você grava.</div></div></section>';
     const ler = !!c.somenteLeitura;
     h += '<div class="table-wrap"><table><thead><tr><th>Gravação</th><th>Situação</th><th>Duração</th><th>Tamanho</th>' + (T.modo === 'equipe' ? '<th>Professor</th>' : '') + '<th></th></tr></thead><tbody>';
