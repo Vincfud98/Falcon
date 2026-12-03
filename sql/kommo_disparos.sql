@@ -379,7 +379,7 @@ begin
   if extract(hour from agora) < cfg.hora_ini or extract(hour from agora) >= cfg.hora_fim then return; end if;
   if (select count(*) from crm.disparos where status = 'enviado' and enviado_em > now() - interval '1 hour') >= cfg.max_por_hora then return; end if;
   if (select count(*) from crm.disparos where status = 'enviado' and enviado_em > now() - interval '1 day') >= cfg.max_por_dia then return; end if;
-  if exists (select 1 from crm.disparos where status = 'enviado' and enviado_em > now() - make_interval(mins => cfg.intervalo_min)) then return; end if;
+  if exists (select 1 from crm.disparos where status = 'enviado' and enviado_em > now() - make_interval(mins => cfg.intervalo_min) + interval '30 seconds') then return;  -- folga: o cron roda a cada 5 min cravados end if;
 
   select * into d from crm.disparos x
   where x.status = 'pendente' and x.expira_em > now()
