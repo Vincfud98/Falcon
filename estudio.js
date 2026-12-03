@@ -54,6 +54,10 @@
     at: '<svg viewBox="0 0 24 24"><path d="M12 7v6M12 17h.01"/></svg>',
     er: '<svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg>',
     es: '<svg viewBox="0 0 24 24"><path d="M12 7v5l3 2"/></svg>',
+    olho: '<svg class="ic" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+    olhoOff: '<svg class="ic" viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.2M6.6 6.6C3.8 8.3 2 12 2 12s3.6 7 10 7a9.8 9.8 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>',
+    pdf: '<svg class="ic" viewBox="0 0 24 24"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>',
+    lapis: '<svg class="ic" viewBox="0 0 24 24"><path d="M15.5 4.5l4 4L8 20H4v-4z"/></svg>',
   };
 
   // qualidade: o tamanho que a câmera manda e quanto a gravação ocupa (estimativa por hora, em vídeo de aula)
@@ -86,8 +90,9 @@
     // do evento (gravado no banco, em estudio_eventos.estado)
     conteudo: 'unidade', cena: 'lado', ladoCam: 'dir', split: 0.32, ajustes: {}, forma: {}, terco: true, logo: true,
     nomeTxt: '', cargoTxt: '', zoomUnid: null, temaUnid: 'dark',
+    slides: { usar: '', pdf: null, lista: [] }, slide: 0, notas: {},
     // do aparelho (localStorage)
-    qualidade: '1080p', fps: 30, audio: { eco: true, ruido: true, ganho: true, musica: false }, contagem: true, espelho: true,
+    qualidade: '1080p', fps: 30, audio: { eco: true, ruido: true, ganho: true, musica: false }, contagem: true, espelho: true, desfoque: false,
     enq: { x: 50, y: 50, z: 1 }, dev: { cam: '', mic: '' },
     tp: { aberto: false, rodando: false, pos: 0, vel: 1, tam: 1, voz: false, espelho: false, secao: false, x: null, y: null, texto: '' },
     // da sessão
@@ -96,12 +101,13 @@
     ferr: null, cor: { caneta: 'ouro', marca: 'yellow' }, larg: { caneta: 1, marca: 1 }, tracos: {},
     rec: 'parado', tempoBase: 0, tempoDesde: 0, marcas: [],
     secoes: [], secAtual: '', unidPronta: false,
-    real: { cam: null, tela: null }, permissao: '', bloqueio: { cam: '', mic: '' }, camInfo: '', luz: null, estouroAte: 0, estourando: false, vozVista: false,
+    real: { cam: null, tela: null }, permissao: '', bloqueio: { cam: '', mic: '' }, camInfo: '', profFoto: '', net: null, ptt: false, pdfCarregando: false, luz: null, estouroAte: 0, estourando: false, vozVista: false,
   };
-  const PREF_EVENTO = ['conteudo', 'cena', 'ladoCam', 'split', 'ajustes', 'forma', 'terco', 'logo', 'nomeTxt', 'cargoTxt', 'zoomUnid', 'temaUnid'];
-  const PREF_APARELHO = ['qualidade', 'fps', 'audio', 'contagem', 'espelho', 'enq', 'dev'];
+  const PREF_EVENTO = ['conteudo', 'cena', 'ladoCam', 'split', 'ajustes', 'forma', 'terco', 'logo', 'nomeTxt', 'cargoTxt', 'zoomUnid', 'temaUnid', 'slides', 'slide', 'notas'];
+  const PREF_APARELHO = ['qualidade', 'fps', 'audio', 'contagem', 'espelho', 'enq', 'dev', 'desfoque'];
   const tempo = function(){ return S.tempoBase + (S.rec === 'gravando' ? (performance.now() - S.tempoDesde) / 1000 : 0); };
   const gravando = function(){ return S.rec === 'gravando' || S.rec === 'pausado'; };
+  const micAberto = function(){ return S.mic || S.ptt; };   // desligado, mas com a barra de espaço segura, fala
 
   function lerAparelho(){
     try{
@@ -432,6 +438,7 @@
     p.innerHTML = '<div class="camada" data-camada="conteudo" data-chave="conteudo" hidden>'
         + '<div class="unid-box" id="unidBox" hidden></div>'
         + '<div class="tela-box" id="telaBox" hidden><video id="telaVideo" autoplay muted playsinline></video></div>'
+        + '<div class="sl-box" id="slBox" hidden><canvas id="slCanvas" hidden></canvas><div class="slide" id="slHtml" hidden></div></div>'
         + '<div class="unid-msg" id="conteudoMsg" hidden></div>'
         + '<button class="mover" type="button" data-mover="1" title="Arraste para mudar a apresentação de lugar">' + IC.mao + 'Mover</button>' + alcasHTML() + '</div>'
       + '<div class="camada" data-camada="cam" data-chave="cam" hidden>'
@@ -444,6 +451,7 @@
       + '<div class="vazio-cena" id="vazioCena" hidden>Nada no quadro: ligue a câmera ou escolha o que mostrar.</div>';
     p.appendChild(lousa);
     new ResizeObserver(ajustarUnid).observe($('#unidBox'));
+    new ResizeObserver(function(){ renderSlide(); }).observe($('#slBox'));
     new ResizeObserver(function(){ redesenhar(); }).observe(p);
   }
   const camadaEl = function(t){ return $('#prog .camada[data-camada="' + t + '"]'); };
@@ -474,12 +482,17 @@
     }
     $('#camEl').classList.toggle('espelho', !!S.espelho);
     $('#camOff').hidden = ehCamPronta();
-    $('#camMudo').hidden = S.mic;
+    $('#camMudo').hidden = micAberto();
     // o que vai na camada da apresentação
     const ub = $('#unidBox'), tb = $('#telaBox'), msg = $('#conteudoMsg');
     ub.hidden = S.conteudo !== 'unidade' || !S.unidade;
     tb.hidden = S.conteudo !== 'tela' || !S.real.tela;
+    const slb = $('#slBox'), slVisivel = S.conteudo === 'slides' && !!nSlides() && (slUsa() !== 'pdf' || !!pdfDoc);
+    if(slb.hidden === slVisivel) slb.hidden = !slVisivel;
+    if(!slVisivel) _slAssin = '';
+    else if(slAssinatura() !== _slAssin) renderSlide();
     msg.hidden = true;
+    if(S.conteudo === 'slides' && !slVisivel){ msg.hidden = false; msg.textContent = S.pdfCarregando ? 'Abrindo o PDF dos slides…' : 'Envie o PDF dos seus slides ou escreva os slides, na coluna da esquerda.'; }
     if(S.conteudo === 'unidade' && !S.unidade){ msg.hidden = false; msg.textContent = 'Escolha a unidade na coluna da esquerda.'; }
     if(S.conteudo === 'tela' && !S.real.tela){ msg.hidden = false; msg.textContent = 'Clique em "Escolher no meu computador", na coluna da esquerda, para mostrar uma aba, uma janela ou a tela inteira.'; }
     const dv = $('#divisor');
@@ -489,6 +502,7 @@
     $('#vazioCena').hidden = m.cena !== 'vazio';
     aplicarEnq();
     nomeCena(m);
+    atualizarCartaoCam();
     redesenhar();
     if(animar) setTimeout(function(){ p.classList.remove('sem-anim'); }, 0);
   }
@@ -530,6 +544,7 @@
       api.tema(S.temaUnid);
       try{
         w.addEventListener('keydown', teclas, true);
+        w.addEventListener('keyup', teclaSolta, true);
         w.addEventListener('scroll', function(){ redesenhar(); }, { passive: true });
       }catch(_){}
     }
@@ -589,7 +604,7 @@
     if(jaTinha && k){ const i = el.querySelector('.visor i'); const tmp = document.createElement('div'); tmp.innerHTML = vis; const ni = tmp.querySelector('i'); if(i && ni) i.setAttribute('style', ni.getAttribute('style')); return; }
     el.innerHTML = vis + '<div class="enq-tx"><b>Enquadrando a sua câmera</b><span>' + (k ? 'Arraste dentro da câmera, no quadro, para mostrar mais de um lado ou esconder algo do cenário. Role, ou use + e −, para aproximar.' : 'A câmera não está no quadro nesta cena.') + '</span></div>'
       + '<div class="enq-acs"><button class="btn btn-sm" type="button" data-enq-z="-1" aria-label="Afastar">−</button><button class="btn btn-sm" type="button" data-enq-z="1" aria-label="Aproximar">+</button><button class="btn btn-sm" type="button" data-enq-centro="1">Centralizar</button><button class="btn btn-sm btn-primary" type="button" data-enq-ok="1">Pronto</button></div>';
-    const vv = $('#visorVideo'); if(vv && S.real.cam){ vv.srcObject = S.real.cam; vv.play().catch(function(){}); }
+    const vv = $('#visorVideo'); if(vv && S.real.cam){ vv.srcObject = fluxoCamera(); vv.play().catch(function(){}); }
   }
 
   // ═══════════════════════════ MEXER NAS CAMADAS ═══════════════════════════
@@ -718,7 +733,7 @@
   // presos à área da apresentação; sem apresentação, ao quadro inteiro.
   let mira = null, rastro = [], atual = null, apontando = false, apagando = false, pedidoDesenho = false;
   function redesenhar(){ if(!pedidoDesenho){ pedidoDesenho = true; requestAnimationFrame(function(){ pedidoDesenho = false; desenhar(); }); } }
-  function chaveTraco(){ return S.conteudo === 'unidade' ? 'u' + (S.unidade ? S.unidade.id : '') + ':' + (S.secAtual || '') : S.conteudo === 'tela' ? 'tela' : 'cam'; }
+  function chaveTraco(){ return S.conteudo === 'unidade' ? 'u' + (S.unidade ? S.unidade.id : '') + ':' + (S.secAtual || '') : S.conteudo === 'slides' ? 'sl:' + slUsa() + ':' + S.slide : S.conteudo === 'tela' ? 'tela' : 'cam'; }
   // onde ficam os traços agora (em px do quadro) e como converter
   function areaTraco(){
     const p = $('#prog'), el = camadaEl('conteudo');
@@ -839,7 +854,7 @@
     return ctxAudio;
   }
   function nivelMic(){
-    if(!analisador || !S.mic) return 0;
+    if(!analisador || !micAberto()) return 0;
     analisador.getByteFrequencyData(buf);
     return buf.reduce(function(a, b){ return a + b; }, 0) / buf.length;
   }
@@ -903,7 +918,8 @@
         Mixer.trocarMic(at);
       } else { analisador = null; }
     }
-    const v = $('#camVideo'); v.srcObject = st; if(st) v.play().catch(function(){});
+    if(S.desfoque && st && st.getVideoTracks().length) await aplicarDesfoque();
+    else { Desfoque.desligar(); mostrarCamera(); }
     await listarDispositivos();
     aplicar(true); renderFontes(); renderPainel(); renderBarra(); renderCenas();
   }
@@ -1063,6 +1079,7 @@
     Grav.rec = rec;
     S.rec = 'gravando'; S.tempoBase = 0; S.tempoDesde = performance.now(); S.marcas = []; S.tracosNaGravacao = true;
     if(S.conteudo === 'unidade' && S.secAtual) marcarSecao();
+    else if(S.conteudo === 'slides' && nSlides()) marcarSlide();
     clearInterval(Grav.relogio);
     Grav.relogio = setInterval(renderTopo, 500);
     $('#prog').classList.add('gravando');
@@ -1168,9 +1185,10 @@
   // "Acompanhar a seção": ao trocar de seção, o texto pula para o trecho que começa com "Seção N" ou com o título dela
   function tpSecao(){
     const t = S.tp; if(!t.secao || !t.aberto) return;
-    const i = S.secoes.findIndex(function(s){ return s.id === S.secAtual; }); if(i < 0) return;
-    const tit = (S.secoes[i].titulo || '').toLowerCase();
-    const alvo = $$('#tpTxt p').find(function(p){ const tx = p.textContent.trim().toLowerCase(); return tx.indexOf('seção ' + (i + 1)) === 0 || (tit && tx.indexOf(tit) === 0); });
+    const it = itemAtual(); if(!it || it.i < 0) return;
+    const tit = (it.nome === 'Slide' ? tituloSlide(it.i) : (S.secoes[it.i].titulo || '')).toLowerCase();
+    const rot = new RegExp('^' + it.nome.toLowerCase() + ' ' + (it.i + 1) + '(?!\\d)');
+    const alvo = $$('#tpTxt p').find(function(p){ const tx = p.textContent.trim().toLowerCase(); return rot.test(tx) || (tit && tx.indexOf(tit) === 0); });
     if(alvo){ t.pos = Math.max(0, alvo.offsetTop - 50); tpPos(); }
   }
   function tpAcao(k){
@@ -1190,8 +1208,9 @@
     const t = S.tp;
     janela('<span class="lab">Teleprompter</span><h2>O seu roteiro</h2><p class="sub">Só você vê, e ele nunca entra na gravação. Uma ideia por linha deixa a leitura mais natural. Fica guardado neste evento.</p>'
       + '<div class="field"><label for="tpTexto">Texto</label><textarea class="inp" id="tpTexto" style="min-height:220px">' + esc(t.texto) + '</textarea></div>'
-      + (S.secoes.length ? '<button class="btn btn-sm" type="button" data-acao="tpSecoes" style="margin-bottom:.8rem">Pôr os títulos das seções</button>' : '')
-      + '<div class="tog' + (t.secao ? ' on' : '') + '" data-tp-tog="secao"><span>Acompanhar a seção<small>Ao trocar de seção na unidade, o texto pula para a linha que começa com "Seção N" ou com o título dela</small></span><span class="tg"></span></div>'
+      + '<div class="sl-acs" style="margin-bottom:.8rem"><button class="btn btn-sm" type="button" data-acao="tpNotasEd">Usar as notas desta aula</button>'
+      + (S.conteudo === 'slides' && nSlides() ? '<button class="btn btn-sm" type="button" data-acao="tpSecoes">Pôr os títulos dos slides</button>' : S.secoes.length ? '<button class="btn btn-sm" type="button" data-acao="tpSecoes">Pôr os títulos das seções</button>' : '') + '</div>'
+      + '<div class="tog' + (t.secao ? ' on' : '') + '" data-tp-tog="secao"><span>Acompanhar a seção ou o slide<small>Ao trocar de seção ou de slide, o texto pula para a linha que começa com "Seção N" (ou "Slide N") ou com o título</small></span><span class="tg"></span></div>'
       + '<div class="tog' + (t.espelho ? ' on' : '') + '" data-tp-tog="espelho"><span>Espelhar<small>Para quem usa um vidro de teleprompter na frente da câmera</small></span><span class="tg"></span></div>'
       + '<div class="jan-pe"><button class="btn" type="button" data-fechar="1">Cancelar</button><button class="btn btn-primary" type="button" data-acao="tpSalvar">Salvar e abrir</button></div>');
   }
@@ -1206,9 +1225,400 @@
     requestAnimationFrame(tpLaco);
   }
 
+  // ═══════════════════════════ AULA EM SLIDES ═══════════════════════════
+  // Duas origens: um PDF (o PowerPoint, o Keynote e o Google Slides salvam assim), guardado no balde do Estúdio na pasta
+  // do professor, ou slides escritos aqui (rótulo, título e itens), desenhados no estilo da Falcon. O leitor de PDF é o
+  // mesmo do painel (PDF.js 3.11), carregado só quando precisa. Cada troca de slide durante a gravação vira capítulo.
+  const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+  let pdfDoc = null, pdfCaminho = '', pdfTarefa = null, slVez = 0, _pdfjsP = null, _slEd = null, _slAssin = '';
+  // o que o quadro está mostrando agora: quando muda, o slide é redesenhado
+  function slAssinatura(){ return slUsa() + '|' + (Number(S.slide) || 0) + '|' + (slUsa() === 'pdf' ? pdfCaminho : ''); }
+  function slLista(){ return (S.slides && Array.isArray(S.slides.lista)) ? S.slides.lista : []; }
+  function slUsa(){
+    const x = S.slides || {}, temPdf = !!(x.pdf && x.pdf.caminho), temEsc = slLista().length > 0;
+    if(x.usar === 'pdf' && temPdf) return 'pdf';
+    if(x.usar === 'escritos' && temEsc) return 'escritos';
+    return temPdf ? 'pdf' : temEsc ? 'escritos' : '';
+  }
+  function nSlides(){ const u = slUsa(); return u === 'pdf' ? ((pdfDoc && pdfCaminho === S.slides.pdf.caminho) ? pdfDoc.numPages : (S.slides.pdf.paginas || 0)) : u === 'escritos' ? slLista().length : 0; }
+  function tituloSlide(i){ if(slUsa() !== 'escritos') return ''; const x = slLista()[i]; return x ? String(x.h || '').replace(/\*/g, '').trim() : ''; }
+  const realce = function(t){ return esc(t).replace(/\*([^*]+)\*/g, '<em>$1</em>'); };   // *palavra* sai em dourado
+  function pdfjs(){
+    if(window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    if(_pdfjsP) return _pdfjsP;
+    _pdfjsP = new Promise(function(ok, falha){
+      const sc = document.createElement('script');
+      sc.src = PDFJS + 'pdf.min.js';
+      sc.onload = function(){
+        if(!window.pdfjsLib){ _pdfjsP = null; falha(new Error('o leitor de PDF não abriu')); return; }
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js';
+        ok(window.pdfjsLib);
+      };
+      sc.onerror = function(){ _pdfjsP = null; falha(new Error('não consegui carregar o leitor de PDF (sem internet?)')); };
+      document.head.appendChild(sc);
+    });
+    return _pdfjsP;
+  }
+  async function abrirPdf(dados){
+    const lib = await pdfjs();
+    const doc = await lib.getDocument({ data: dados }).promise;
+    if(pdfDoc && pdfDoc !== doc){ try{ pdfDoc.destroy(); }catch(_){} }
+    pdfDoc = doc;
+    return doc;
+  }
+  // o PDF guardado no evento: baixa do balde e abre (uma vez por estúdio aberto)
+  function carregarPdfSalvo(){
+    const pd = S.slides && S.slides.pdf;
+    if(!pd || !pd.caminho || (pdfDoc && pdfCaminho === pd.caminho)) return Promise.resolve();
+    if(pdfTarefa) return pdfTarefa;
+    S.pdfCarregando = true; aplicar(false);
+    pdfTarefa = (async function(){
+      try{
+        const r = await sb.storage.from(BALDE).download(pd.caminho);
+        if(r.error) throw r.error;
+        await abrirPdf(await r.data.arrayBuffer());
+        pdfCaminho = pd.caminho;
+        if(pdfDoc.numPages !== pd.paginas){ pd.paginas = pdfDoc.numPages; salvarEvento(); }
+      }catch(e){ toast('Não consegui abrir o PDF dos slides (' + ((e && e.message) || e) + '). Envie o PDF de novo.', true); }
+      finally{
+        S.pdfCarregando = false; pdfTarefa = null;
+        S.slide = clamp(Number(S.slide) || 0, 0, Math.max(0, nSlides() - 1));
+        aplicar(false); renderFontes(); renderBarra(); if(S.aba === 'secoes' || S.aba === 'notas') renderPainel();
+      }
+    })();
+    return pdfTarefa;
+  }
+  async function enviarPdf(f){
+    if(!f) return;
+    if(!/\.pdf$/i.test(f.name || '') && f.type !== 'application/pdf'){ toast('Escolha um arquivo em PDF.', true); return; }
+    if(f.size > 200 * 1048576){ toast('Este PDF passa de 200 MB. Salve de novo com as imagens menores (no PowerPoint: Arquivo, Comprimir imagens).', true); return; }
+    toast('Abrindo o PDF…');
+    let doc;
+    try{ doc = await abrirPdf(await f.arrayBuffer()); }catch(e){ toast('Este PDF não abriu: ' + ((e && e.message) || e), true); return; }
+    const caminho = S.uid + '/slides/' + S.ev.id + '-' + carimbo() + '.pdf';
+    const antigo = S.slides.pdf && S.slides.pdf.caminho;
+    pdfCaminho = caminho;
+    S.slides.pdf = { caminho: caminho, nome: f.name || 'slides.pdf', paginas: doc.numPages, tamanho: f.size };
+    S.slides.usar = 'pdf'; S.slide = 0; S.conteudo = 'slides';
+    aplicar(true); renderFontes(); renderCenas(); renderBarra(); renderPainel();
+    // o balde aceita PDF como arquivo genérico (SQL 208: vídeo, áudio e application/octet-stream)
+    const up = await sb.storage.from(BALDE).upload(caminho, new Blob([f], { type: 'application/octet-stream' }), { contentType: 'application/octet-stream', upsert: true });
+    if(up.error){
+      toast('O PDF abriu aqui, mas não ficou guardado na Falcon (' + up.error.message + '). Ele vale até você fechar o estúdio.', true);
+      return;
+    }
+    salvarEvento();
+    if(antigo && antigo !== caminho) sb.storage.from(BALDE).remove([antigo]).then(function(){}, function(){});
+    toast('Slides prontos: ' + doc.numPages + ' slides. As setas trocam de slide.');
+  }
+  async function renderSlide(){
+    const box = $('#slBox'); if(!box || box.hidden) return;
+    _slAssin = slAssinatura();
+    const u = slUsa(), cv = $('#slCanvas'), ht = $('#slHtml'), vez = ++slVez;
+    if(u === 'escritos'){
+      cv.hidden = true; ht.hidden = false;
+      const L = slLista(), i = clamp(Number(S.slide) || 0, 0, L.length - 1), x = L[i] || {};
+      ht.innerHTML = (x.k ? '<div class="k">' + realce(x.k) + '</div>' : '') + '<h2>' + realce(x.h || '') + '</h2>'
+        + ((x.li || []).length ? '<ul>' + x.li.map(function(l){ return '<li>' + realce(l) + '</li>'; }).join('') + '</ul>' : '')
+        + '<div class="rod"><span>Falcon' + (S.materia ? ' · ' + esc(S.materia) : '') + '</span><span>' + (i + 1) + ' / ' + L.length + '</span></div>';
+      redesenhar(); return;
+    }
+    ht.hidden = true;
+    if(u !== 'pdf' || !pdfDoc){ cv.hidden = true; return; }
+    const n = clamp(Number(S.slide) || 0, 0, pdfDoc.numPages - 1) + 1;
+    try{
+      const pg = await pdfDoc.getPage(n); if(vez !== slVez) return;
+      const dpr = window.devicePixelRatio || 1, W = box.clientWidth, H = box.clientHeight; if(!W || !H) return;
+      const v0 = pg.getViewport({ scale: 1 }), k = Math.min(W / v0.width, H / v0.height), vp = pg.getViewport({ scale: k * dpr });
+      // desenha numa folha à parte e só então troca: a troca de slide não pisca na gravação
+      const tmp = document.createElement('canvas'); tmp.width = Math.round(vp.width); tmp.height = Math.round(vp.height);
+      await pg.render({ canvasContext: tmp.getContext('2d'), viewport: vp }).promise;
+      if(vez !== slVez) return;
+      cv.width = tmp.width; cv.height = tmp.height; cv.style.width = Math.round(vp.width / dpr) + 'px'; cv.style.height = Math.round(vp.height / dpr) + 'px';
+      cv.getContext('2d').drawImage(tmp, 0, 0); cv.hidden = false;
+    }catch(e){ console.warn('[estúdio] slide', e); }
+    redesenhar();
+  }
+  function mudarSlide(i){
+    const n = nSlides(); if(!n) return;
+    i = clamp(Number(i) || 0, 0, n - 1);
+    if(i === S.slide) return;
+    S.slide = i;
+    renderSlide();
+    if(gravando()) marcarSlide();
+    renderBarra(); if(S.aba === 'secoes' || S.aba === 'notas') renderPainel(); tpSecao(); renderFerr(); redesenhar(); salvarEvento();
+  }
+  function marcarSlide(){
+    if(!nSlides()) return;
+    const t = tempo(), ult = S.marcas[S.marcas.length - 1], tit = tituloSlide(S.slide);
+    const nome = 'Slide ' + (S.slide + 1) + (tit ? ' · ' + tit : '');
+    if(ult && ult.tipo === 'secao' && t - ult.t < 3){ ult.titulo = nome; ult.secao = 'sl' + S.slide; }
+    else S.marcas.push({ t: Math.round(t), titulo: nome, tipo: 'secao', secao: 'sl' + S.slide });
+    if(S.aba === 'marcas') renderPainel();
+  }
+  // ← e →: a seção da unidade ou o slide, conforme o que está no quadro
+  function passo(d){ if(S.conteudo === 'slides') mudarSlide(S.slide + d); else irSecao(d); }
+  function itemAtual(){
+    if(S.conteudo === 'slides' && nSlides()) return { nome: 'Slide', i: S.slide, n: nSlides() };
+    if(S.conteudo === 'unidade' && S.secoes.length) return { nome: 'Seção', i: S.secoes.findIndex(function(x){ return x.id === S.secAtual; }), n: S.secoes.length };
+    return null;
+  }
+  function abrirEditorSlides(){
+    _slEd = slLista().map(function(x){ return { k: x.k || '', h: x.h || '', li: (x.li || []).slice() }; });
+    if(!_slEd.length) _slEd.push({ k: S.unidade ? (S.unidade.numero ? 'Unidade ' + S.unidade.numero : S.unidade.titulo) : (S.materia || ''), h: '', li: [] });
+    pintarEditorSlides();
+  }
+  function pintarEditorSlides(){
+    janela('<span class="lab">Aula em slides</span><h2>Os seus slides</h2><p class="sub">Cada slide tem um rótulo (a linha pequena, em cima), o título e os itens, um por linha. Para pôr uma palavra em dourado, escreva entre asteriscos: *Rio Branco*.</p>'
+      + (S.unidade && S.secoes.length ? '<button class="btn btn-sm" type="button" data-acao="slSecoes" style="margin-bottom:1rem">Começar pelas seções da unidade</button>' : '')
+      + '<div class="sl-ed">' + _slEd.map(function(x, i){
+        return '<div class="sl-card"><div class="sl-card-t"><span class="lab">Slide ' + (i + 1) + '</span><span class="esp"></span>'
+          + '<button class="mini-tog" type="button" data-sl-mover="-1" data-i="' + i + '"' + (i ? '' : ' disabled') + '>Subir</button>'
+          + '<button class="mini-tog" type="button" data-sl-mover="1" data-i="' + i + '"' + (i < _slEd.length - 1 ? '' : ' disabled') + '>Descer</button>'
+          + '<button class="mini-tog" type="button" data-sl-tirar="' + i + '">Tirar</button></div>'
+          + '<div class="grade2"><div class="field"><label for="slk' + i + '">Rótulo</label><input class="inp" id="slk' + i + '" data-sl-campo="k" data-i="' + i + '" maxlength="80" value="' + esc(x.k) + '"></div>'
+          + '<div class="field"><label for="slh' + i + '">Título</label><input class="inp" id="slh' + i + '" data-sl-campo="h" data-i="' + i + '" maxlength="140" value="' + esc(x.h) + '"></div></div>'
+          + '<div class="field"><label for="sll' + i + '">Itens, um por linha</label><textarea class="inp" id="sll' + i + '" data-sl-campo="li" data-i="' + i + '" rows="3">' + esc(x.li.join('\n')) + '</textarea></div></div>';
+      }).join('') + '</div>'
+      + '<button class="btn btn-sm" type="button" data-acao="slAdd">+ Slide</button>'
+      + '<div class="jan-pe"><button class="btn" type="button" data-fechar="1">Cancelar</button><button class="btn btn-primary" type="button" data-acao="slSalvar">Salvar os slides</button></div>', true);
+  }
+  function salvarSlidesEscritos(){
+    const L = (_slEd || []).map(function(x){ return { k: String(x.k || '').trim(), h: String(x.h || '').trim(), li: (x.li || []).map(function(l){ return String(l).trim(); }).filter(Boolean) }; })
+      .filter(function(x){ return x.k || x.h || x.li.length; });
+    S.slides.lista = L;
+    if(L.length){ S.slides.usar = 'escritos'; S.conteudo = 'slides'; }
+    else if(S.slides.usar === 'escritos') S.slides.usar = '';
+    S.slide = clamp(Number(S.slide) || 0, 0, Math.max(0, nSlides() - 1));
+    _slEd = null; fechar();
+    aplicar(true); renderSlide(); renderFontes(); renderCenas(); renderBarra(); renderPainel(); salvarEvento();
+    toast(L.length ? 'Slides salvos: ' + L.length + '.' : 'Sem slides escritos.');
+  }
+
+  // ═══════════════════════════ NOTAS (só o professor vê) ═══════════════════════════
+  // Uma nota por seção da unidade ou por slide (ou uma só, com a tela ou só a câmera), guardada no evento. Nunca entra
+  // na gravação. "Levar as notas para o teleprompter" monta o roteiro com elas, e o teleprompter acompanha a seção.
+  function notaChave(){
+    if(S.conteudo === 'unidade' && S.unidade) return 'u' + S.unidade.id + ':' + (S.secAtual || '');
+    if(S.conteudo === 'slides' && slUsa()) return 'sl:' + slUsa() + ':' + S.slide;
+    return 'livre';
+  }
+  function notaOnde(){
+    const it = itemAtual();
+    if(it && it.i >= 0) return it.nome.toLowerCase() + ' ' + (it.i + 1);
+    return S.conteudo === 'unidade' || S.conteudo === 'slides' ? '' : 'a aula toda';
+  }
+  function notasRoteiro(){
+    const L = [], N = S.notas || {};
+    if(S.conteudo === 'slides' && slUsa()){
+      for(let i = 0; i < nSlides(); i++){ const n = String(N['sl:' + slUsa() + ':' + i] || '').trim(); if(n) L.push('Slide ' + (i + 1) + (tituloSlide(i) ? ' · ' + tituloSlide(i) : '') + ':', n); }
+    } else if(S.conteudo === 'unidade' && S.unidade){
+      S.secoes.forEach(function(x, i){ const n = String(N['u' + S.unidade.id + ':' + x.id] || '').trim(); if(n) L.push('Seção ' + (i + 1) + ' · ' + x.titulo + ':', n); });
+    } else { const n = String(N.livre || '').trim(); if(n) L.push(n); }
+    return L.join('\n');
+  }
+
+  // ═══════════════════════════ GRAVAÇÕES E COMO FUNCIONA ═══════════════════════════
+  let _gravs = [];
+  const SIT = { gravando: ['verm', 'Gravando'], enviando: ['ambar', 'Subindo'], pronta: ['verde', 'Pronta'], erro: ['verm', 'Com erro'] };
+  async function abrirGravacoes(){
+    janela('<span class="lab">Gravações</span><h2>As suas gravações</h2><div id="gravLista"><p class="dica">Carregando…</p></div><div class="jan-pe"><button class="btn btn-primary" type="button" data-fechar="1">Fechar</button></div>', true);
+    const r = await conteudo().from('estudio_gravacoes').select('id, evento_id, titulo, situacao, caminho, tamanho, duracao_seg, capitulos, criado_em, erro')
+      .or('criado_por.eq.' + S.uid + ',evento_id.eq.' + S.ev.id).order('criado_em', { ascending: false }).limit(200);
+    const box = $('#gravLista'); if(!box) return;
+    if(r.error){ box.innerHTML = '<div class="caixa verm"><p>Não consegui ler as gravações: ' + esc(r.error.message) + '</p></div>'; return; }
+    _gravs = r.data || [];
+    const linha = function(g){
+      const st = SIT[g.situacao] || ['', g.situacao], caps = Array.isArray(g.capitulos) ? g.capitulos.length : 0, pronta = g.situacao === 'pronta' && g.caminho;
+      const d = new Date(g.criado_em), quando = d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      return '<div class="gl"><div class="gl-tx"><b>' + esc(g.titulo || 'Gravação') + '</b><span>' + esc([quando, g.duracao_seg ? fmt(g.duracao_seg) : '', g.tamanho ? tamanho(g.tamanho) : '', caps ? caps + (caps === 1 ? ' capítulo' : ' capítulos') : ''].filter(Boolean).join(' · ')) + '</span>'
+        + (g.erro ? '<span class="gl-erro">' + esc(g.erro) + '</span>' : '') + '</div><span class="chip ' + st[0] + '">' + esc(st[1]) + '</span>'
+        + (pronta ? '<button class="btn btn-sm" type="button" data-assistir="' + g.id + '">' + IC.play + 'Assistir</button><button class="btn btn-sm" type="button" data-baixar="' + g.id + '">Baixar</button>' : '') + '</div>';
+    };
+    const deste = _gravs.filter(function(g){ return String(g.evento_id) === String(S.ev.id); }), outras = _gravs.filter(function(g){ return String(g.evento_id) !== String(S.ev.id); });
+    const locais = Envio.lista().filter(function(x){ return !x.pronto; });
+    let h = '';
+    if(locais.length) h += '<div class="caixa ouro"><h4>Subindo deste computador</h4>' + locais.map(function(x){ const pct = x.total ? Math.floor(x.enviados / x.total * 100) : 0; return '<p><b>' + esc(x.titulo || 'Gravação') + '</b> · ' + (x.erro ? esc(x.erro) : x.fim ? pct + '% de ' + tamanho(x.total) : 'gravando') + '</p>'; }).join('') + '</div>';
+    if(deste.length) h += '<div class="blk-t"><span class="lab">Deste evento</span><span class="sub">' + deste.length + '</span></div>' + deste.map(linha).join('');
+    if(outras.length) h += '<div class="blk-t" style="margin-top:1.2rem"><span class="lab">Outras gravações</span><span class="sub">' + outras.length + '</span></div>' + outras.map(linha).join('');
+    if(!_gravs.length && !locais.length) h += '<p class="dica">Nenhuma gravação ainda. Quando estiver pronto, clique em Gravar, no pé da página.</p>';
+    h += '<p class="dica" style="margin-top:1rem">Para mudar o título, ligar a gravação a uma unidade ou apagar, use o painel: Sala dos professores, aba Estúdio.</p>';
+    box.innerHTML = h;
+  }
+  async function linkGravacao(id, baixar){
+    const g = _gravs.find(function(x){ return String(x.id) === String(id); }); if(!g) return null;
+    const nome = String(g.titulo || 'gravacao').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').slice(0, 80) + '.' + (/webm/.test(g.caminho || '') ? 'webm' : 'mp4');
+    const r = await sb.storage.from(BALDE).createSignedUrl(g.caminho, 3600, baixar ? { download: nome } : undefined);
+    if(r.error){ toast('Não consegui abrir a gravação: ' + r.error.message, true); return null; }
+    return { g: g, url: r.data.signedUrl };
+  }
+  async function assistirGravacao(id){
+    const x = await linkGravacao(id, false); if(!x) return;
+    const caps = Array.isArray(x.g.capitulos) ? x.g.capitulos : [];
+    janela('<span class="lab">Assistir</span><h2>' + esc(x.g.titulo || 'Gravação') + '</h2><div class="player"><video id="gPlayer" controls autoplay playsinline src="' + esc(x.url) + '"></video></div>'
+      + (caps.length ? '<div class="blk-t"><span class="lab">Capítulos</span><span class="sub">' + caps.length + '</span></div>' + caps.map(function(c){ return '<button type="button" class="sec-l" data-pular="' + (Number(c.t) || 0) + '"><b>' + fmt(c.t) + '</b><span>' + esc(c.titulo || '') + '</span></button>'; }).join('') : '')
+      + '<div class="jan-pe"><button class="btn" type="button" data-acao="gravacoes">Voltar à lista</button><button class="btn btn-primary" type="button" data-fechar="1">Fechar</button></div>', true);
+  }
+  async function baixarGravacao(id){
+    const x = await linkGravacao(id, true); if(!x) return;
+    const a = document.createElement('a'); a.href = x.url; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
+  }
+  function abrirComo(){
+    janela('<span class="lab">Como funciona</span><h2>Gravar uma aula no estúdio</h2>'
+      + '<ol class="passos">'
+      + '<li><b>Escolha o que mostrar.</b> Na coluna da esquerda: a unidade da Falcon (como o aluno vê), os seus slides (um PDF ou slides escritos aqui), uma tela do seu computador, ou só você.</li>'
+      + '<li><b>Ligue a câmera e o microfone.</b> O Chrome pergunta uma vez: clique em Permitir. Na coluna da direita, a Checagem diz se o som, a luz e a internet estão bons.</li>'
+      + '<li><b>Monte a cena.</b> Embaixo do quadro, escolha a cena (teclas 1 a 5). Arraste a câmera, puxe um canto para o tamanho e use Enquadrar para mostrar mais de um lado. Nas configurações (a engrenagem, no alto) dá para desfocar o fundo.</li>'
+      + '<li><b>Prepare o roteiro.</b> Em Notas, escreva o que vai falar em cada seção ou slide. "Levar as notas para o teleprompter" põe tudo no teleprompter, que acompanha a seção. Notas e teleprompter nunca entram na gravação.</li>'
+      + '<li><b>Grave.</b> Clique em Gravar (ou tecla R). O Chrome pergunta se pode gravar esta aba: escolha Permitir. Depois da contagem 3, 2, 1, tudo o que está no quadro "No ar" é gravado.</li>'
+      + '<li><b>Durante a gravação.</b> As setas trocam de seção ou de slide, e cada troca vira um capítulo. P pausa; M marca um momento; O marca um erro para cortar depois; A, D, T e B são o apontador, a caneta, o marca-texto e a borracha. Com o microfone desligado, segure a barra de espaço para falar.</li>'
+      + '<li><b>Pare e salve.</b> Clique em "Parar e salvar", dê um título e confira os capítulos. A gravação sobe para a Falcon enquanto você grava; se a internet cair, ela fica guardada no computador e termina de subir depois.</li>'
+      + '</ol>'
+      + '<div class="caixa"><h4>Para sair bonito</h4><p>Luz na frente do rosto, nunca atrás. Fone de ouvido, se for mostrar um vídeo com som. A janela do Chrome grande (ou "Ampliar o quadro", tecla F): o vídeo sai em ' + esc(S.qualidade) + ' quando o quadro tem esse tamanho na tela. Não minimize a janela durante a gravação.</p></div>'
+      + '<div class="caixa"><h4>Onde fica a gravação</h4><p>No botão Gravações, no alto, e no painel (Sala dos professores, aba Estúdio), onde dá para assistir, baixar, ligar a uma unidade e apagar. Só você e a equipe da Falcon veem as suas gravações.</p></div>'
+      + '<div class="jan-pe"><button class="btn btn-primary" type="button" data-fechar="1">Entendi</button></div>', true);
+  }
+
+  // ═══════════════════════════ TESTE DE INTERNET ═══════════════════════════
+  // Sobe 4 MB de teste para a pasta do professor no balde do Estúdio, mede o tempo e apaga. Mostra na Checagem se a
+  // internet dá conta de enviar enquanto grava, na qualidade escolhida.
+  async function testarInternet(){
+    if((S.net && S.net.medindo) || gravando()) return;
+    S.net = { medindo: true }; if(S.aba === 'antes') renderPainel();
+    const TAM = 4 * 1048576, dados = new Uint8Array(TAM);
+    for(let i = 0; i < TAM; i += 65536) crypto.getRandomValues(dados.subarray(i, Math.min(TAM, i + 65536)));
+    const caminho = S.uid + '/teste-de-internet.bin', t0 = performance.now();
+    const envio = sb.storage.from(BALDE).upload(caminho, new Blob([dados], { type: 'application/octet-stream' }), { contentType: 'application/octet-stream', upsert: true });
+    envio.then(function(){ sb.storage.from(BALDE).remove([caminho]).then(function(){}, function(){}); }, function(){});
+    try{
+      const r = await Promise.race([envio, espera(30000).then(function(){ return { lento: true }; })]);
+      if(r.lento) S.net = { mbps: TAM * 8 / 30 / 1e6, lento: true };
+      else if(r.error) throw r.error;
+      else S.net = { mbps: TAM * 8 / ((performance.now() - t0) / 1000) / 1e6 };
+    }catch(e){ S.net = { erro: (e && e.message) || String(e) }; }
+    if(S.aba === 'antes') renderPainel();
+  }
+  function linhaInternet(){
+    const n = S.net; if(!n) return null;
+    if(n.medindo) return ['es', 'Medindo a internet…'];
+    if(n.erro) return ['at', 'Não consegui medir a internet (' + n.erro + ').'];
+    const usa = (QUAL[S.qualidade].vbps * (S.fps === 60 ? 1.4 : 1) + 128000) / 1e6, mb = num(n.mbps, n.mbps < 10 ? 1 : 0);
+    if(n.lento) return ['at', 'Internet lenta para enviar (menos de ' + mb + ' Mb/s). Pode gravar: a gravação fica guardada no computador e termina de subir depois.'];
+    if(n.mbps >= usa * 1.5) return ['ok', 'Internet: ' + mb + ' Mb/s de envio. A gravação sobe enquanto você grava.'];
+    if(n.mbps >= usa) return ['ok', 'Internet: ' + mb + ' Mb/s de envio, perto do que ' + S.qualidade + ' usa (' + num(usa, 1) + ' Mb/s).'];
+    return ['at', 'Internet: ' + mb + ' Mb/s de envio, menos do que ' + S.qualidade + ' usa (' + num(usa, 1) + ' Mb/s). Pode gravar: o que não subir na hora fica no computador e sobe depois. Ou use 720p.'];
+  }
+
+  // ═══════════════════════════ DESFOCAR O FUNDO ═══════════════════════════
+  // O recorte da pessoa vem do modelo "selfie" do MediaPipe, que roda no próprio navegador (sem custo e sem mandar a imagem
+  // para fora). A câmera passa por um desenho: o fundo borrado e, por cima, a pessoa nítida, recortada pela máscara. O
+  // quadro "no ar" mostra esse desenho; o som não passa por aqui.
+  const Desfoque = (function(){
+    const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21';
+    const MODELO = 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite';
+    let pronto = null, seg = null, criando = null, fonte = null, cv = null, g = null, peq = null, gp = null, masc = null, gm = null, img = null, pessoa = null, gpe = null, saida = null, ativo = false, ultTs = 0;
+    async function modelo(){
+      if(seg) return seg;
+      if(criando) return criando;
+      criando = (async function(){
+        const v = await import(MP + '/vision_bundle.mjs');
+        const arq = await v.FilesetResolver.forVisionTasks(MP + '/wasm');
+        const op = function(del){ return { baseOptions: { modelAssetPath: MODELO, delegate: del }, runningMode: 'VIDEO', outputCategoryMask: false, outputConfidenceMasks: true }; };
+        try{ seg = await v.ImageSegmenter.createFromOptions(arq, op('GPU')); }
+        catch(_){ seg = await v.ImageSegmenter.createFromOptions(arq, op('CPU')); }
+        return seg;
+      })();
+      try{ return await criando; } finally{ criando = null; }
+    }
+    function quadro(){
+      if(!ativo || !fonte) return;
+      const vw = fonte.videoWidth, vh = fonte.videoHeight;
+      if(vw && vh && fonte.readyState >= 2){
+        if(cv.width !== vw || cv.height !== vh){ cv.width = vw; cv.height = vh; pessoa.width = vw; pessoa.height = vh; }
+        let ts = performance.now(); if(ts <= ultTs) ts = ultTs + 1; ultTs = ts;
+        gp.drawImage(fonte, 0, 0, peq.width, peq.height);
+        try{
+          seg.segmentForVideo(peq, ts, function(r){
+            const m = r && r.confidenceMasks && r.confidenceMasks[0]; if(!m) return;
+            if(masc.width !== m.width || masc.height !== m.height || !img){ masc.width = m.width; masc.height = m.height; img = gm.createImageData(m.width, m.height); }
+            const f = m.getAsFloat32Array(), d = img.data;
+            for(let i = 0, j = 3; i < f.length; i++, j += 4) d[j] = f[i] * 255;
+            gm.putImageData(img, 0, 0);
+          });
+        }catch(_){}
+        // o fundo: a imagem inteira borrada (um pouco maior, para a borda não escurecer)
+        const pad = Math.round(vw / 40);
+        g.filter = 'blur(' + Math.max(6, Math.round(vw / 80)) + 'px)'; g.drawImage(fonte, -pad, -pad, vw + 2 * pad, vh + 2 * pad); g.filter = 'none';
+        // a pessoa: a imagem nítida recortada pela máscara (ampliada com suavização: a borda fica macia)
+        gpe.globalCompositeOperation = 'copy'; gpe.drawImage(fonte, 0, 0, vw, vh);
+        gpe.globalCompositeOperation = 'destination-in'; gpe.imageSmoothingEnabled = true; gpe.drawImage(masc, 0, 0, vw, vh);
+        g.drawImage(pessoa, 0, 0);
+        if(pronto){ const f = pronto; pronto = null; f(); }
+      }
+      fonte.requestVideoFrameCallback(quadro);
+    }
+    return {
+      saida: function(){ return ativo ? saida : null; },
+      ligar: async function(track, fps){
+        await modelo();
+        if(!cv){
+          cv = document.createElement('canvas'); g = cv.getContext('2d');
+          peq = document.createElement('canvas'); peq.width = 256; peq.height = 144; gp = peq.getContext('2d', { willReadFrequently: true });
+          masc = document.createElement('canvas'); masc.width = 256; masc.height = 144; gm = masc.getContext('2d');
+          pessoa = document.createElement('canvas'); gpe = pessoa.getContext('2d');
+          fonte = document.createElement('video'); fonte.muted = true; fonte.playsInline = true;
+          fonte.style.cssText = 'position:fixed;left:-20px;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+          document.body.appendChild(fonte);
+        }
+        const st = (fonte.srcObject && fonte.srcObject.getVideoTracks()[0]) === track ? fonte.srcObject : new MediaStream([track]);
+        if(fonte.srcObject !== st) fonte.srcObject = st;
+        await fonte.play().catch(function(){});
+        if(!saida || saida.getVideoTracks()[0].readyState !== 'live') saida = cv.captureStream(fps || 30);
+        if(!ativo){ ativo = true; fonte.requestVideoFrameCallback(quadro); }
+        // espera a primeira imagem desfocada antes de trocar a câmera (sem isso, ela fica preta por meio segundo)
+        await new Promise(function(ok){ pronto = ok; setTimeout(ok, 1500); });
+        return saida;
+      },
+      desligar: function(){ ativo = false; if(saida){ saida.getTracks().forEach(function(t){ t.stop(); }); saida = null; } if(fonte) fonte.srcObject = null; },
+    };
+  })();
+  // a imagem da câmera que aparece (no quadro, no cartão e no visor de Enquadrar): desfocada ou direta
+  function fluxoCamera(){ return Desfoque.saida() || S.real.cam; }
+  function mostrarCamera(){
+    const st = fluxoCamera();
+    $$('#camVideo, #dispVideo, #visorVideo').forEach(function(v){ if(v.srcObject !== st){ v.srcObject = st; if(st) v.play().catch(function(){}); } });
+  }
+  let _desfP = null;
+  async function aplicarDesfoque(){
+    const vt = S.real.cam && S.real.cam.getVideoTracks()[0];
+    if(!S.desfoque || !vt){ Desfoque.desligar(); mostrarCamera(); renderDispositivos(); return; }
+    if(_desfP) return _desfP;
+    _desfP = (async function(){
+      if(!Desfoque.saida()) toast('Preparando o desfoque do fundo…');
+      try{ await Desfoque.ligar(vt, S.fps); }
+      catch(e){ S.desfoque = false; gravarAparelho(); Desfoque.desligar(); toast('O desfoque não abriu neste computador (' + ((e && e.message) || e) + ').', true); }
+      mostrarCamera(); renderDispositivos();
+    })();
+    try{ await _desfP; } finally{ _desfP = null; }
+  }
+
+  // ═══════════════════════════ SEGURAR ESPAÇO PARA FALAR ═══════════════════════════
+  // Com o microfone desligado, segurar a barra de espaço abre o microfone enquanto ela estiver apertada.
+  function falarSegurando(on){
+    const at = S.real.cam ? S.real.cam.getAudioTracks() : [];
+    if(S.mic || !at.length) return false;
+    if(S.ptt === on) return true;
+    S.ptt = on;
+    at.forEach(function(t){ t.enabled = on; });
+    aplicar(false); renderBarra();
+    return true;
+  }
+  function teclaSolta(e){ if((e.key === ' ' || e.code === 'Space') && S.ptt){ falarSegurando(false); e.preventDefault(); } }
+
   // ═══════════════════════════ COLUNAS E BARRAS ═══════════════════════════
   function miniFonte(id){
     if(id === 'unidade') return '<svg viewBox="0 0 54 34"><rect width="54" height="34" fill="#0f1013"/><rect x="0" y="0" width="13" height="34" fill="#15171c"/><rect x="2" y="5" width="8" height="1.5" fill="#c8a97e"/><rect x="2" y="9" width="9" height="1" fill="#555"/><rect x="2" y="12" width="7" height="1" fill="#555"/><rect x="17" y="6" width="26" height="3" fill="#ddd"/><rect x="17" y="12" width="32" height="1.2" fill="#777"/><rect x="17" y="15" width="30" height="1.2" fill="#777"/><rect x="17" y="21" width="32" height="7" fill="none" stroke="#c8a97e" stroke-width=".6"/></svg>';
+    if(id === 'slides') return '<svg viewBox="0 0 54 34"><rect width="54" height="34" fill="#14120e"/><rect x="6" y="7" width="8" height="1.2" fill="#c8a97e"/><rect x="6" y="11" width="30" height="3.4" fill="#e8e2d6"/><rect x="6" y="18" width="24" height="1.2" fill="#8a847a"/><rect x="6" y="21.5" width="27" height="1.2" fill="#8a847a"/><rect x="6" y="25" width="20" height="1.2" fill="#8a847a"/></svg>';
     if(id === 'tela') return S.real.tela ? '<svg viewBox="0 0 54 34"><rect width="54" height="34" fill="#1a1d22"/><circle cx="27" cy="17" r="5" fill="#e87878"/></svg>' : '<svg viewBox="0 0 54 34"><rect width="54" height="34" fill="#e9e6e0"/><rect width="54" height="4" fill="#d0cbc3"/><rect x="5" y="9" width="22" height="3" fill="#1f3b5c"/><rect x="5" y="15" width="20" height="1.2" fill="#777"/><rect x="31" y="9" width="18" height="18" fill="#c8bfae"/></svg>';
     return '<svg viewBox="0 0 54 34"><rect width="54" height="34" fill="#111"/><circle cx="27" cy="14" r="5" fill="#555"/><path d="M17 34 C18 25 36 25 37 34Z" fill="#555"/></svg>';
   }
@@ -1216,6 +1626,7 @@
     const u = S.unidade;
     const ops = [
       { id: 'unidade', nome: 'Unidade da Falcon', sub: u ? (u.numero ? 'Unidade ' + u.numero + ' · ' : '') + u.titulo : 'Escolha a unidade' },
+      { id: 'slides', nome: 'Aula em slides', sub: nSlides() ? nSlides() + ' slides' + (slUsa() === 'pdf' ? ' · PDF' : ' · escritos aqui') : 'Um PDF ou slides escritos aqui' },
       { id: 'tela', nome: 'Compartilhar a tela', sub: S.real.tela ? 'Ao vivo do seu computador' : 'Aba, janela ou tela inteira' },
       { id: '', nome: 'Nada (só a câmera)', sub: 'A gravação mostra só você' },
     ];
@@ -1226,6 +1637,15 @@
         h += '<div class="sub-op"><div class="field"><label for="selUnid">Unidade</label><select class="inp" id="selUnid"' + (gravando() ? ' disabled' : '') + '>'
           + (S.unidades ? '<option value="">Escolha…</option>' + S.unidades.map(function(x){ return '<option value="' + esc(x.id) + '"' + (u && String(u.id) === String(x.id) ? ' selected' : '') + '>' + esc((x.numero ? x.numero + ' · ' : '') + x.titulo) + '</option>'; }).join('') : '<option>Carregando…</option>')
           + '</select></div><p class="dica" style="margin:0">A página da unidade como o aluno vê. Role e clique nela à vontade: cada troca de seção vira um capítulo da gravação.</p></div>';
+      }
+      if(o.id === 'slides' && S.conteudo === 'slides'){
+        const pd = S.slides.pdf, esc2 = slLista().length;
+        h += '<div class="sub-op">'
+          + (pd && pd.caminho ? '<p class="dica" style="margin:0"><b>' + esc(pd.nome || 'slides.pdf') + '</b> · ' + (pd.paginas || '…') + ' slides</p>' : '')
+          + '<div class="sl-acs"><button class="btn btn-sm" type="button" data-acao="slPdf">' + IC.pdf + (pd && pd.caminho ? 'Trocar o PDF' : 'Enviar um PDF') + '</button>'
+          + '<button class="btn btn-sm" type="button" data-acao="slEscrever">' + IC.lapis + (esc2 ? 'Editar os slides escritos' : 'Escrever os slides') + '</button></div>'
+          + (pd && pd.caminho && esc2 ? '<span class="lab">Mostrar</span><div class="seg" data-grupo="slUsar"><button type="button" class="' + (slUsa() === 'pdf' ? 'on' : '') + '" data-v="pdf">O PDF</button><button type="button" class="' + (slUsa() === 'escritos' ? 'on' : '') + '" data-v="escritos">Os escritos</button></div>' : '')
+          + '<p class="dica" style="margin:0">O PowerPoint, o Keynote e o Google Slides salvam em PDF (Arquivo, Exportar ou Baixar, PDF). As setas do teclado trocam de slide, e cada troca vira um capítulo.</p></div>';
       }
       if(o.id === 'tela' && S.conteudo === 'tela'){
         h += '<div class="sub-op"><span class="lab">O que compartilhar</span><div class="seg" data-grupo="telaTipo">' + [['aba', 'Aba'], ['janela', 'Janela'], ['tela', 'Tela inteira']].map(function(x){ return '<button type="button" class="' + (S.telaTipo === x[0] ? 'on' : '') + '" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>'
@@ -1248,11 +1668,26 @@
     if(qual('ocupada')) L.push([qual('ocupada').replace(/^./, function(c){ return c.toUpperCase(); }) + ' está em uso', 'Outro programa está usando ' + qual('ocupada') + ' (Zoom, Meet, Teams ou FaceTime, por exemplo). Feche-o e clique em "Tentar de novo".']);
     return L.map(function(x){ return '<div class="caixa ambar"><h4>' + esc(x[0]) + '</h4><p>' + esc(x[1]) + '</p><button class="btn btn-sm" type="button" data-acao="ligarCamera">Tentar de novo</button></div>'; }).join('');
   }
+  // o que o cartão da câmera diz: se ela está no quadro, em destaque, desligada, com o fundo desfocado
+  function estadoCam(){
+    const b = S.bloqueio || {}, temCam = !!(S.real.cam && S.real.cam.getVideoTracks().length);
+    const cena = montarCena().cena, noQuadro = temCam && S.camOn && cena !== 'apresentacao' && cena !== 'vazio';
+    const txt = !temCam ? (S.permissao === 'sem' || b.cam === 'sem' ? 'Não achei câmera' : b.cam ? 'Câmera não liberada' : 'Ligando a câmera…')
+      : !S.camOn ? 'Câmera desligada' : !noQuadro ? 'Fora do quadro nesta cena' : (cena === 'so-camera' ? 'Em destaque' : 'No quadro') + (Desfoque.saida() ? ' · fundo desfocado' : '');
+    return { temCam: temCam, noQuadro: noQuadro, txt: txt };
+  }
+  function atualizarCartaoCam(){
+    const c = $('#dispositivos .cam-card'), e = $('#camEstado'); if(!c || !e) return;
+    const st = estadoCam(); e.textContent = st.txt; c.classList.toggle('on', st.noQuadro);
+  }
   function renderDispositivos(){
     const el = $('#dispositivos'); if(!el) return;
-    const b = S.bloqueio || {}, temCam = !!(S.real.cam && S.real.cam.getVideoTracks().length);
-    const vazio = S.permissao === 'negada' ? 'A câmera e o microfone não estão liberados.' : S.permissao === 'sem' ? 'Não achei câmera nem microfone.' : b.cam === 'sem' ? 'Não achei câmera neste computador.' : b.cam ? 'A câmera não está liberada.' : S.camInfo || 'Câmera desligada';
-    let h = '<div class="disp-prev">' + (temCam ? '<video autoplay muted playsinline id="dispVideo"></video>' : '<div class="vazio">' + esc(vazio) + '</div>') + '</div>';
+    const nome = S.nomeTxt || S.profNome || 'Você', st = estadoCam(), temCam = st.temCam, noQuadro = st.noQuadro, estado = st.txt;
+    const ini = nome.split(/\s+/).filter(Boolean).slice(0, 2).map(function(x){ return x[0]; }).join('').toUpperCase();
+    const mini = temCam && S.camOn ? '<video autoplay muted playsinline id="dispVideo"' + (S.espelho ? ' class="espelho"' : '') + '></video>'
+      : S.profFoto ? '<img src="' + esc(S.profFoto) + '" alt="">' : '<span class="ini">' + esc(ini) + '</span>';
+    let h = '<div class="fonte cam-card' + (noQuadro ? ' on' : '') + '"><span class="mini">' + mini + '</span><span class="txt"><b>' + esc(nome) + '</b><span id="camEstado">' + esc(estado) + '</span></span>'
+      + (temCam ? '<button class="olho' + (S.camOn ? ' on' : '') + '" type="button" data-acao="minhaCam" title="' + (S.camOn ? 'Desligar a câmera (sai do quadro)' : 'Ligar a câmera') + '" aria-label="' + (S.camOn ? 'Desligar a câmera' : 'Ligar a câmera') + '">' + (S.camOn ? IC.olho : IC.olhoOff) + '</button>' : '') + '</div>';
     h += avisoBloqueio();
     if(S.real.cam){
       const bloq = gravando() ? ' disabled' : '';
@@ -1262,7 +1697,7 @@
         + (gravando() ? '<p class="dica">Para trocar a câmera ou o microfone, pare a gravação.</p>' : '');
     }
     el.innerHTML = h;
-    const v = $('#dispVideo'); if(v && S.real.cam){ v.srcObject = S.real.cam; v.play().catch(function(){}); }
+    const v = $('#dispVideo'); if(v){ v.srcObject = fluxoCamera(); v.play().catch(function(){}); }
   }
   function iconeCena(id){
     const r = function(x, y, w, h, f){ return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="1" style="fill:' + f + '"/>'; };
@@ -1293,7 +1728,7 @@
     }
     const n = (S.tracos[chaveTraco()] || []).length;
     h += '<button class="btn btn-sm" type="button" data-acao="limparTracos"' + (n ? '' : ' disabled') + '>Apagar tudo</button>';
-    const onde = S.conteudo === 'unidade' ? 'esta seção da unidade' : S.conteudo === 'tela' ? 'a tela compartilhada' : 'o quadro';
+    const onde = S.conteudo === 'unidade' ? 'esta seção da unidade' : S.conteudo === 'slides' ? 'este slide' : S.conteudo === 'tela' ? 'a tela compartilhada' : 'o quadro';
     if(S.ferr) h += '<p class="dica">' + {
       laser: 'Aponte no quadro. Segure e arraste: o rastro aparece e vai sumindo.',
       caneta: 'Os traços ficam presos a ' + onde + (S.conteudo === 'unidade' ? ' e acompanham o texto quando você rola' : '') + '. Tudo entra na gravação.',
@@ -1313,7 +1748,7 @@
     else {
       L.push(S.real.cam.getVideoTracks().length ? ['ok', 'Câmera ligada' + (S.camInfo ? ': ' + S.camInfo : '') + '.'] : ['at', 'Sem câmera (' + porque(bl.cam).replace(/^não está liberado/, 'não está liberada') + '): dá para gravar só a apresentação.']);
       if(!S.real.cam.getAudioTracks().length) L.push(['er', 'Sem microfone (' + porque(bl.mic) + '): a gravação sai muda.']);
-      else if(!S.mic) L.push(['at', 'O microfone está desligado (botão no canto de baixo).']);
+      else if(!S.mic) L.push(['at', 'O microfone está desligado (botão no canto de baixo). Para falar só um pouco, segure a barra de espaço.']);
       else if(S.estourando) L.push(['at', 'O som está estourando: afaste o microfone ou baixe o volume dele.']);
       else if(S.vozVista) L.push(['ok', 'Microfone com volume bom.']);
       else L.push(['es', 'Fale alguma coisa: o medidor, no canto de baixo, tem que se mexer.']);
@@ -1324,6 +1759,7 @@
     const pr = $('#prog').getBoundingClientRect(), dpr = window.devicePixelRatio || 1, q = QUAL[S.qualidade];
     const red = Math.min(1, q.w / (pr.width * dpr || 1), q.h / (pr.height * dpr || 1)), w = Math.round(pr.width * dpr * red), h = Math.round(pr.height * dpr * red);
     L.push(red < 1 || w >= q.w - 8 ? ['ok', 'O vídeo sai em ' + w + ' x ' + h + ' (' + S.qualidade + ').'] : w >= 1200 ? ['ok', 'O vídeo sai em ' + w + ' x ' + h + '. Para chegar a ' + S.qualidade + ', amplie a janela do Chrome ou use "Ampliar o quadro" (tecla F).'] : ['at', 'O vídeo sai pequeno (' + w + ' x ' + h + '). Amplie a janela do Chrome ou use "Ampliar o quadro" (tecla F).']);
+    const net = linhaInternet(); if(net) L.push(net);
     if(S.espacoLivre != null) L.push(S.espacoLivre > 3221225472 ? ['ok', 'Espaço para a cópia de segurança: ' + tamanho(S.espacoLivre) + ' (cerca de ' + num(S.espacoLivre / 1073741824 / QUAL[S.qualidade].gbh) + ' h).'] : ['at', 'Pouco espaço no computador para a cópia de segurança (' + tamanho(S.espacoLivre) + '). A gravação sobe enquanto grava, mas libere espaço se puder.']);
     return L;
   }
@@ -1333,12 +1769,35 @@
   }
   function renderPainel(){
     $$('#abas button').forEach(function(b){ b.classList.toggle('on', b.dataset.aba === S.aba); });
+    const abaSec = $('#abas [data-aba="secoes"]'); if(abaSec) abaSec.textContent = S.conteudo === 'slides' ? 'Slides' : 'Seções';
+    // escrevendo uma nota: não redesenha por cima (o cursor sairia do lugar)
+    const ativo = document.activeElement;
+    if(S.aba === 'notas' && ativo && ativo.id === 'notaTxt' && ativo.dataset.chave === notaChave()) return;
     let h = '';
     if(S.aba === 'antes'){
       const pend = Envio.lista().filter(function(x){ return !x.pronto; });
       if(pend.length) h += '<div class="caixa ouro"><h4>Gravações subindo para a Falcon</h4>' + pend.map(function(x){ const pct = x.total ? Math.floor(x.enviados / x.total * 100) : 0; return '<p><b>' + esc(x.titulo || 'Gravação') + '</b> · ' + (x.erro ? '<span style="color:var(--red)">' + esc(x.erro) + '</span>' : x.fim ? pct + '% de ' + tamanho(x.total) : 'gravando: ' + tamanho(x.enviados) + ' enviados') + (x.msg && !x.erro ? '<br><span class="dica">' + esc(x.msg) + '</span>' : '') + '</p><div class="barra-prog"><i style="width:' + pct + '%"></i></div>'; }).join('') + '<p class="dica" style="margin-top:.6rem">Deixe esta aba aberta até terminar. Se fechar, o envio continua na próxima vez que abrir o estúdio neste computador.</p></div>';
-      h += '<div class="caixa"><h4>Antes de gravar</h4>' + checagem().map(function(c){ return '<div class="check"><i class="' + c[0] + '">' + IC[c[0]] + '</i><span>' + esc(c[1]) + '</span></div>'; }).join('') + '</div>';
-      h += '<div class="caixa"><h4>Dicas</h4><p>Com fone de ouvido, o som da tela compartilhada não volta para o microfone.</p><p>Durante a gravação, não minimize esta janela. Para mexer em outra coisa, use outra janela ao lado.</p><p>Teclas: R grava e para, P pausa, M marca um momento, O marca um erro para cortar, setas trocam de seção, 1 a 5 trocam a cena, F amplia o quadro.</p></div>';
+      h += '<div class="caixa"><h4>Antes de gravar</h4>' + checagem().map(function(c){ return '<div class="check"><i class="' + c[0] + '">' + IC[c[0]] + '</i><span>' + esc(c[1]) + '</span></div>'; }).join('')
+        + (S.net && !S.net.medindo && !gravando() ? '<button class="mini-tog" type="button" data-acao="medirNet" style="margin-top:.5rem">Medir a internet de novo</button>' : '') + '</div>';
+      h += '<div class="caixa"><h4>Dicas</h4><p>Com fone de ouvido, o som da tela compartilhada não volta para o microfone.</p><p>Durante a gravação, não minimize esta janela. Para mexer em outra coisa, use outra janela ao lado.</p><p>Teclas: R grava e para, P pausa, M marca um momento, O marca um erro para cortar, setas trocam de seção ou de slide, 1 a 5 trocam a cena, F amplia o quadro. Com o microfone desligado, segure a barra de espaço para falar.</p></div>';
+    } else if(S.aba === 'secoes' && S.conteudo === 'slides'){
+      const n = nSlides();
+      if(!n) h += '<p class="dica">' + (S.pdfCarregando ? 'Abrindo o PDF…' : 'Envie o PDF dos seus slides ou escreva os slides, na coluna da esquerda.') + '</p>';
+      else {
+        h += '<div class="blk-t"><span class="lab">Slides</span><span class="sub">' + n + '</span></div>';
+        for(let i = 0; i < n; i++) h += '<button type="button" class="sec-l' + (i === S.slide ? ' on' : '') + '" data-slide="' + i + '"><b>' + (i + 1) + '</b><span>' + esc(tituloSlide(i) || 'Slide ' + (i + 1)) + '</span></button>';
+        h += '<p class="dica" style="margin-top:.8rem">Durante a gravação, cada troca de slide vira capítulo sozinha.</p>';
+      }
+    } else if(S.aba === 'notas'){
+      const ch = notaChave(), onde = notaOnde(), N = S.notas || {};
+      const lista = S.conteudo === 'slides' ? Array.from({ length: nSlides() }, function(_, i){ return 'sl:' + slUsa() + ':' + i; }) : (S.conteudo === 'unidade' && S.unidade) ? S.secoes.map(function(x){ return 'u' + S.unidade.id + ':' + x.id; }) : [];
+      const com = lista.filter(function(k){ return String(N[k] || '').trim(); }).length;
+      h += '<div class="blk-t"><span class="lab">Só você vê</span>' + (onde ? '<span class="sub">' + esc(onde) + '</span>' : '') + '</div>'
+        + ((S.conteudo === 'unidade' && !S.unidade) || (S.conteudo === 'slides' && !nSlides()) ? '<p class="dica">Escolha ' + (S.conteudo === 'slides' ? 'os slides' : 'a unidade') + ' primeiro: cada ' + (S.conteudo === 'slides' ? 'slide' : 'seção') + ' tem a sua nota.</p>'
+          : '<textarea class="inp nota-tp" id="notaTxt" data-chave="' + esc(ch) + '" placeholder="O que falar ' + (S.conteudo === 'slides' ? 'neste slide' : S.conteudo === 'unidade' ? 'nesta seção' : 'nesta aula') + ': a pergunta para abrir, o exemplo, o que cai na prova…">' + esc(N[ch] || '') + '</textarea>')
+        + '<p class="dica">As notas ' + (S.conteudo === 'slides' ? 'acompanham o slide no ar' : S.conteudo === 'unidade' ? 'acompanham a seção no ar' : 'valem para a aula toda') + ' e nunca entram na gravação.' + (lista.length ? ' ' + com + ' de ' + lista.length + (S.conteudo === 'slides' ? ' slides' : ' seções') + ' com nota.' : '') + '</p>'
+        + '<button class="btn btn-sm" type="button" data-acao="tpNotas" style="width:100%">Levar as notas para o teleprompter</button>'
+        + '<p class="dica" style="margin-top:.5rem">O teleprompter corre logo abaixo da câmera do computador, para você ler olhando quase para a lente.</p>';
     } else if(S.aba === 'secoes'){
       if(S.conteudo !== 'unidade' || !S.unidade) h += '<p class="dica">Com a unidade no quadro, as seções dela aparecem aqui: clique para ir a uma.</p>';
       else if(!S.secoes.length) h += '<p class="dica">' + (S.unidPronta ? 'Esta unidade não tem seções.' : 'Abrindo a unidade…') + '</p>';
@@ -1352,11 +1811,11 @@
   }
   function renderBarra(){
     const camOk = !!(S.real.cam && S.real.cam.getVideoTracks().length), micOk = !!(S.real.cam && S.real.cam.getAudioTracks().length);
-    const i = S.secoes.findIndex(function(s){ return s.id === S.secAtual; });
-    const nav = (S.conteudo === 'unidade' && S.secoes.length) ? 'Seção ' + (i + 1) + ' / ' + S.secoes.length : '';
+    const it = itemAtual(), i = it ? it.i : -1;
+    const nav = it ? it.nome + ' ' + (i + 1) + ' / ' + it.n : '';
     const q = QUAL[S.qualidade];
-    $('#ctrl').innerHTML = '<div class="gr"><button class="rbtn ' + (S.mic && micOk ? '' : 'off') + '" type="button" data-acao="meuMic" title="Microfone"' + (micOk ? '' : ' disabled') + '>' + (S.mic ? IC.mic : IC.micOff) + '</button><button class="rbtn ' + (S.camOn && camOk ? '' : 'off') + '" type="button" data-acao="minhaCam" title="Câmera"' + (camOk ? '' : ' disabled') + '>' + (S.camOn ? IC.cam : IC.camOff) + '</button><div class="medidor" id="medidor">' + '<span></span>'.repeat(8) + '</div></div>'
-      + (nav ? '<div class="nav-sec"><button class="rbtn" type="button" data-acao="ant" title="Seção anterior (seta para a esquerda)"' + (i > 0 ? '' : ' disabled') + '>' + IC.ant + '</button><span>' + nav + '</span><button class="rbtn" type="button" data-acao="prox" title="Próxima seção (seta para a direita)"' + (i < S.secoes.length - 1 ? '' : ' disabled') + '>' + IC.prox + '</button></div>' : '')
+    $('#ctrl').innerHTML = '<div class="gr"><button class="rbtn ' + (micAberto() && micOk ? '' : 'off') + (S.ptt ? ' ptt' : '') + '" type="button" data-acao="meuMic" title="' + (S.mic ? 'Microfone ligado (clique para desligar)' : 'Microfone desligado: clique para ligar, ou segure a barra de espaço para falar') + '"' + (micOk ? '' : ' disabled') + '>' + (micAberto() ? IC.mic : IC.micOff) + '</button><button class="rbtn ' + (S.camOn && camOk ? '' : 'off') + '" type="button" data-acao="minhaCam" title="Câmera"' + (camOk ? '' : ' disabled') + '>' + (S.camOn ? IC.cam : IC.camOff) + '</button><div class="medidor" id="medidor">' + '<span></span>'.repeat(8) + '</div>' + (S.ptt ? '<span class="ptt-tx">Falando</span>' : '') + '</div>'
+      + (nav ? '<div class="nav-sec"><button class="rbtn" type="button" data-acao="ant" title="' + (it.nome === 'Slide' ? 'Slide anterior' : 'Seção anterior') + ' (seta para a esquerda)"' + (i > 0 ? '' : ' disabled') + '>' + IC.ant + '</button><span>' + nav + '</span><button class="rbtn" type="button" data-acao="prox" title="' + (it.nome === 'Slide' ? 'Próximo slide' : 'Próxima seção') + ' (seta para a direita)"' + (i < it.n - 1 ? '' : ' disabled') + '>' + IC.prox + '</button></div>' : '')
       + '<div class="esp"></div>'
       + '<div class="gr"><button class="gravar' + (gravando() ? ' parar' : '') + '" type="button" data-acao="gravar"' + (S.rec === 'contando' ? ' disabled' : '') + '><i></i><span>' + (gravando() ? 'Parar e salvar' : S.rec === 'contando' ? 'Começando…' : 'Gravar') + '</span></button>'
       + (gravando() ? '<button class="rbtn' + (S.rec === 'pausado' ? ' on' : '') + '" type="button" data-acao="pausar" title="Pausar (tecla P)">' + IC.pausa + '</button><button class="rbtn" type="button" data-acao="marcar" title="Marcador (tecla M)">' + IC.marca + '</button><button class="rbtn" type="button" data-acao="ops" title="Ops: marcar um erro para cortar (tecla O)">' + IC.ops + '</button>' : '') + '</div>'
@@ -1395,7 +1854,7 @@
     setInterval(function(){
       const bars = $$('#medidor span'); if(!bars.length) return;
       const nv = nivelMic(), n = nv / 140;
-      if(analisador && S.mic){
+      if(analisador && micAberto()){
         // estouro: a onda do som batendo no teto (amostras a 98% ou mais do máximo); o aviso fica 5 s depois do último
         analisador.getByteTimeDomainData(bufOnda);
         let pico = 0; for(let i = 0; i < bufOnda.length; i++){ const d = Math.abs(bufOnda[i] - 128); if(d > pico) pico = d; }
@@ -1437,6 +1896,7 @@
       + '<span class="lab">Som</span>' + [['eco', 'Tirar o eco', 'Quando o som sai pela caixa, sem fone'], ['ruido', 'Tirar o ruído de fundo', 'Ventilador, rua, teclado'], ['ganho', 'Volume automático', 'Equilibra quando você fala mais alto ou mais baixo'], ['musica', 'Modo música', 'Desliga os três filtros para tocar um áudio ou um instrumento']].map(function(x){ return '<div class="tog' + (S.audio[x[0]] ? ' on' : '') + (bloq ? '' : '') + '" data-tog="audio.' + x[0] + '"><span>' + x[1] + '<small>' + x[2] + '</small></span><span class="tg"></span></div>'; }).join('')
       + '<div style="height:1rem"></div><span class="lab">Gravação</span>'
       + '<div class="tog' + (S.contagem ? ' on' : '') + '" data-tog="contagem"><span>Contagem 3, 2, 1 antes de gravar</span><span class="tg"></span></div>'
+      + '<div class="tog' + (S.desfoque ? ' on' : '') + '" data-tog="desfoque"><span>Desfocar o fundo<small>Esconde a casa sem tela verde. Roda no seu computador; em computadores mais fracos, pode pesar.</small></span><span class="tg"></span></div>'
       + '<div class="tog' + (S.espelho ? ' on' : '') + '" data-tog="espelho"><span>Espelhar a câmera<small>Como num espelho: o seu gesto para a direita aparece para a direita. Desligue se houver texto atrás de você.</small></span><span class="tg"></span></div>'
       + '<div class="jan-pe"><button class="btn btn-primary" type="button" data-fechar="1">Pronto</button></div>');
   }
@@ -1509,17 +1969,44 @@
         else if(ac === 'pausar') pausar();
         else if(ac === 'marcar') marcar(false);
         else if(ac === 'ops') marcar(true);
-        else if(ac === 'ant') irSecao(-1);
-        else if(ac === 'prox') irSecao(1);
-        else if(ac === 'meuMic'){ S.mic = !S.mic; if(S.real.cam) S.real.cam.getAudioTracks().forEach(function(x){ x.enabled = S.mic; }); aplicar(false); renderBarra(); renderPainel(); }
-        else if(ac === 'minhaCam'){ S.camOn = !S.camOn; if(S.real.cam) S.real.cam.getVideoTracks().forEach(function(x){ x.enabled = S.camOn; }); aplicar(true); renderBarra(); renderCenas(); }
+        else if(ac === 'ant') passo(-1);
+        else if(ac === 'prox') passo(1);
+        else if(ac === 'meuMic'){ S.mic = !S.mic; S.ptt = false; if(S.real.cam) S.real.cam.getAudioTracks().forEach(function(x){ x.enabled = S.mic; }); aplicar(false); renderBarra(); renderPainel(); }
+        else if(ac === 'minhaCam'){ S.camOn = !S.camOn; if(S.real.cam) S.real.cam.getVideoTracks().forEach(function(x){ x.enabled = S.camOn; }); aplicar(true); renderBarra(); renderCenas(); renderDispositivos(); }
+        else if(ac === 'gravacoes') abrirGravacoes();
+        else if(ac === 'como') abrirComo();
+        else if(ac === 'medirNet') testarInternet();
+        else if(ac === 'slPdf'){ if(gravando()){ toast('Para trocar o PDF, pare a gravação.'); return; } $('#slArquivo').click(); }
+        else if(ac === 'slEscrever') abrirEditorSlides();
+        else if(ac === 'slAdd'){ _slEd.push({ k: '', h: '', li: [] }); pintarEditorSlides(); const c = $$('.sl-card'); if(c.length) c[c.length - 1].scrollIntoView({ block: 'nearest' }); }
+        else if(ac === 'slSalvar') salvarSlidesEscritos();
+        else if(ac === 'slSecoes'){
+          const temTexto = _slEd.some(function(x){ return x.h || x.li.length; });
+          if(temTexto && !a.dataset.conf){ a.dataset.conf = '1'; a.textContent = 'Isso troca os slides desta janela: clique de novo'; setTimeout(function(){ if(a.isConnected){ delete a.dataset.conf; a.textContent = 'Começar pelas seções da unidade'; } }, 5000); return; }
+          _slEd = [{ k: S.materia || '', h: S.unidade.titulo || '', li: [] }].concat(S.secoes.map(function(x, i){ return { k: 'Seção ' + (i + 1), h: x.titulo || '', li: [] }; }));
+          pintarEditorSlides();
+        }
+        else if(ac === 'tpNotas'){
+          const txt = notasRoteiro();
+          if(!txt){ toast('Escreva alguma nota primeiro.'); return; }
+          if(S.tp.texto.trim() && S.tp.texto !== txt && !a.dataset.conf){ a.dataset.conf = '1'; a.textContent = 'O teleprompter já tem um roteiro: clique de novo para trocar'; setTimeout(function(){ if(a.isConnected){ delete a.dataset.conf; a.textContent = 'Levar as notas para o teleprompter'; } }, 5000); return; }
+          S.tp.texto = txt; S.tp.pos = 0; S.tp.secao = true; S.tp.aberto = true;
+          renderTP(); renderBarra(); tpSecao(); salvarEvento();
+          toast('As notas estão no teleprompter, acompanhando ' + (S.conteudo === 'slides' ? 'o slide.' : S.conteudo === 'unidade' ? 'a seção.' : 'a aula.'));
+          if(a.isConnected){ delete a.dataset.conf; a.textContent = 'Levar as notas para o teleprompter'; }
+        }
+        else if(ac === 'tpNotasEd'){ const x = $('#tpTexto'), txt = notasRoteiro(); if(!txt){ toast('Ainda não há notas: escreva na aba Notas, à direita.'); return; } if(x) x.value = txt; const tg = $('[data-tp-tog="secao"]'); if(tg && !S.tp.secao){ S.tp.secao = true; tg.classList.add('on'); } }
         else if(ac === 'ligarCamera') ligarCamera();
         else if(ac === 'telaReal') telaReal();
         else if(ac === 'limparTracos'){ delete S.tracos[chaveTraco()]; renderFerr(); redesenhar(); }
         else if(ac === 'padrao'){ const m = montarCena(); delete S.ajustes[m.cena]; delete S.forma[m.cena]; aplicar(true); renderCenas(); salvarEvento(); toast('A cena voltou ao desenho padrão.'); }
         else if(ac === 'meuEnq'){ if(S.enquadrando) sairEnq(); else iniciarEnq(); renderBarra(); }
         else if(ac === 'tp') tpAcao(S.tp.aberto ? 'fechar' : 'abrir');
-        else if(ac === 'tpSecoes'){ const x = $('#tpTexto'); if(x) x.value = S.secoes.map(function(s, i){ return 'Seção ' + (i + 1) + ' · ' + s.titulo + ':'; }).join('\n') + (x.value.trim() ? '\n' + x.value : ''); }
+        else if(ac === 'tpSecoes'){
+          const x = $('#tpTexto'); if(!x) return;
+          const L = S.conteudo === 'slides' && nSlides() ? Array.from({ length: nSlides() }, function(_, i){ return 'Slide ' + (i + 1) + (tituloSlide(i) ? ' · ' + tituloSlide(i) : '') + ':'; }) : S.secoes.map(function(s, i){ return 'Seção ' + (i + 1) + ' · ' + s.titulo + ':'; });
+          x.value = L.join('\n') + (x.value.trim() ? '\n' + x.value : '');
+        }
         else if(ac === 'tpSalvar'){ S.tp.texto = $('#tpTexto').value; S.tp.pos = 0; S.tp.aberto = true; fechar(); renderTP(); renderBarra(); salvarEvento(); }
         else if(ac === 'editarNome') abrirNome();
         else if(ac === 'nomeSalvar'){ S.nomeTxt = ($('#nmNome').value || '').trim(); S.cargoTxt = ($('#nmCargo').value || '').trim(); fechar(); aplicar(false); salvarEvento(); }
@@ -1543,12 +2030,19 @@
         if(v === S.conteudo) return;
         S.conteudo = v;
         if(v === 'unidade' && !S.unidades) unidadesDaMateria().then(function(){ renderFontes(); });
+        if(v === 'slides') carregarPdfSalvo();
         aplicar(true); renderFontes(); renderCenas(); renderPainel(); renderBarra(); salvarEvento();
         if(v === 'tela' && !S.real.tela) telaReal();
         return;
       }
       const c = t.closest('[data-cena]'); if(c){ S.cena = c.dataset.cena; aplicar(true); renderCenas(); salvarEvento(); return; }
       const sc = t.closest('[data-secao]'); if(sc){ irSecao(sc.dataset.secao); return; }
+      const sl = t.closest('[data-slide]'); if(sl){ mudarSlide(Number(sl.dataset.slide)); return; }
+      const ga = t.closest('[data-assistir]'); if(ga){ assistirGravacao(ga.dataset.assistir); return; }
+      const gb = t.closest('[data-baixar]'); if(gb){ baixarGravacao(gb.dataset.baixar); return; }
+      const pl = t.closest('[data-pular]'); if(pl){ const v = $('#gPlayer'); if(v){ v.currentTime = Number(pl.dataset.pular) || 0; v.play().catch(function(){}); } return; }
+      const sm = t.closest('[data-sl-mover]'); if(sm){ const i = Number(sm.dataset.i), j = i + Number(sm.dataset.slMover); if(j >= 0 && j < _slEd.length){ const x = _slEd[i]; _slEd[i] = _slEd[j]; _slEd[j] = x; pintarEditorSlides(); } return; }
+      const sx = t.closest('[data-sl-tirar]'); if(sx){ _slEd.splice(Number(sx.dataset.slTirar), 1); if(!_slEd.length) _slEd.push({ k: '', h: '', li: [] }); pintarEditorSlides(); return; }
       const tm = t.closest('[data-tirar-marca]'); if(tm){ S.marcas.splice(Number(tm.dataset.tirarMarca), 1); const g = $('#gCaps'); if(g) g.innerHTML = capitulosHTML(true); renderPainel(); return; }
       const co = t.closest('[data-cor]'); if(co){ S.cor[S.ferr] = co.dataset.cor; renderFerr(); return; }
       const lb = t.closest('[data-larg]'); if(lb){ S.larg[S.ferr] = Number(lb.dataset.larg); renderFerr(); return; }
@@ -1569,6 +2063,7 @@
         }
         else if(grupo === 'ferr') usarFerr(v);
         else if(grupo === 'ladoCam'){ S.ladoCam = v; aplicar(true); salvarEvento(); }
+        else if(grupo === 'slUsar'){ S.slides.usar = v; S.slide = 0; slVez++; if(v === 'pdf') carregarPdfSalvo(); aplicar(true); renderFontes(); renderBarra(); renderPainel(); salvarEvento(); }
         else if(grupo === 'telaTipo'){ S.telaTipo = v; renderFontes(); }
         else if(grupo === 'temaUnid'){ S.temaUnid = v; try{ unidFrame().contentWindow.EstudioEmbed.tema(v); }catch(_){} salvarEvento(); }
         else if(grupo === 'qualidade'){ S.qualidade = v; gravarAparelho(); abrirConfig(); renderBarra(); ligarCamera(); }
@@ -1583,6 +2078,7 @@
         if(tg.classList.contains('tog')) tg.classList.toggle('on'); else tg.classList.toggle('on', !!S[k]);
         if(k === 'terco' || k === 'logo' || k === 'espelho'){ aplicar(false); salvarEvento(); }
         if(k === 'contagem') gravarAparelho();
+        if(k === 'desfoque'){ gravarAparelho(); aplicarDesfoque(); }
         if(k === 'telaAudio') renderFontes();
         return;
       }
@@ -1594,13 +2090,18 @@
       else if(id === 'selCam'){ S.dev.cam = e.target.value; gravarAparelho(); ligarCamera(); }
       else if(id === 'selMic'){ S.dev.mic = e.target.value; gravarAparelho(); ligarCamera(); }
       else if(id === 'selCamada'){ S.sel = e.target.value; renderCenas(); }
+      else if(id === 'slArquivo'){ const f = e.target.files && e.target.files[0]; e.target.value = ''; enviarPdf(f); }
     });
     document.addEventListener('input', function(e){
       if(e.target.dataset.marca != null){ const m = S.marcas[Number(e.target.dataset.marca)]; if(m) m.titulo = e.target.value; }
       if(e.target.id === 'tamSel'){ escalarSel(Number(e.target.value) / 100); aplicar(false); }
+      if(e.target.id === 'notaTxt'){ S.notas[e.target.dataset.chave] = e.target.value; salvarEvento(); }
+      if(e.target.dataset.slCampo && _slEd){ const x = _slEd[Number(e.target.dataset.i)]; if(x){ const c = e.target.dataset.slCampo; x[c] = c === 'li' ? e.target.value.split('\n') : e.target.value; } }
     });
     document.addEventListener('change', function(e){ if(e.target.id === 'tamSel'){ renderCenas(); salvarEvento(); } });
     document.addEventListener('keydown', teclas);
+    document.addEventListener('keyup', teclaSolta);
+    window.addEventListener('blur', function(){ if(S.ptt) falarSegurando(false); });
     window.addEventListener('resize', function(){ redesenhar(); });
     window.addEventListener('beforeunload', function(e){
       if(window.__saindo) return;
@@ -1622,8 +2123,17 @@
     if($('#janelas').innerHTML){ if(e.key === 'Escape') fechar(); return; }
     const k = (e.key || '').toLowerCase();
     let feito = true;
-    if(k === 'arrowright') irSecao(1);
-    else if(k === 'arrowleft') irSecao(-1);
+    if(k === ' '){
+      // com o microfone desligado, segurar o espaço fala; nunca rola a página nem aperta o botão em foco
+      if(!S.mic && S.real.cam && S.real.cam.getAudioTracks().length){
+        if(document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.blur();
+        if(!e.repeat) falarSegurando(true);
+        e.preventDefault();
+      }
+      return;
+    }
+    if(k === 'arrowright') passo(1);
+    else if(k === 'arrowleft') passo(-1);
     else if(k === 'r') gravar();
     else if(k === 'm') marcar(false);
     else if(k === 'o') marcar(true);
@@ -1666,10 +2176,14 @@
     if(est.conteudo === undefined) S.conteudo = S.ev.abre_com === 'tela' ? 'tela' : S.ev.abre_com === 'camera' ? null : 'unidade';
     if(S.conteudo === 'tela') S.conteudo = 'tela';
     S.tp.texto = est.tpTexto || '';
+    if(!S.slides || typeof S.slides !== 'object') S.slides = { usar: '', pdf: null, lista: [] };
+    if(!Array.isArray(S.slides.lista)) S.slides.lista = [];
+    if(!S.notas || typeof S.notas !== 'object' || Array.isArray(S.notas)) S.notas = {};
+    S.slide = Math.max(0, Number(S.slide) || 0);
     if(!CENAS.some(function(c){ return c.id === S.cena; })) S.cena = 'lado';
     // nome, cargo, matéria e unidade
     const tarefas = [];
-    if(S.ev.professor_id != null) tarefas.push(conteudo().from('professors').select('name, role').eq('id', S.ev.professor_id).maybeSingle().then(function(r){ if(r.data){ S.profNome = r.data.name || ''; S.profCargo = r.data.role || ''; } }));
+    if(S.ev.professor_id != null) tarefas.push(conteudo().from('professors').select('name, role, photo_url').eq('id', S.ev.professor_id).maybeSingle().then(function(r){ if(r.data){ S.profNome = r.data.name || ''; S.profCargo = r.data.role || ''; S.profFoto = r.data.photo_url || ''; } }));
     if(S.ev.subject_id != null) tarefas.push(conteudo().from('subjects').select('subject').eq('id', S.ev.subject_id).maybeSingle().then(function(r){ if(r.data) S.materia = r.data.subject || ''; }));
     tarefas.push(unidadesDaMateria());
     await Promise.all(tarefas);
@@ -1698,6 +2212,8 @@
     Envio.retomar(S.uid).then(renderEnvio);
     setTimeout(function(){ Envio.retomar(S.uid).then(renderEnvio); }, 70000);   // a aba anterior acabou de fechar: o sinal de vida dela vence em 1 minuto
     ligarCamera();
+    if(S.conteudo === 'slides') carregarPdfSalvo();
+    setTimeout(testarInternet, 2500);
     if(navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', listarDispositivos);
   }
   iniciar().catch(function(e){ console.error('[estúdio]', e); telaCheia('O estúdio não abriu', '<p>' + esc((e && e.message) || e) + '</p><p>Recarregue a página. Se continuar, fale com a equipe da Falcon.</p>'); });
