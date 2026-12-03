@@ -9,12 +9,23 @@
    com 1700 a 3200 de largura). A tela intermediária só entra quando o quadro fica mais de 1 s noutra forma (faixa preta).
    E o compressor é aquecido ANTES de a gravação valer (durante a contagem): no teste, o do Mac levou 16 s para soltar a
    1ª imagem e o começo saiu congelado. Se o do Mac não responde em 3 s, entra o do processador.
+   v3 (03/12, 2º teste do dono + medição com a câmera dele): o compressor do Mac "esfria" depois de um tempo parado, e a
+   1ª partida fria é lenta (2 s com o computador parado; no estúdio, com câmera e captura, passou de 3 s e chegou a 16 s)
+   e ENGASGA A CÂMERA enquanto pega (no vídeo, os primeiros 5 s saíram com a câmera parada). Quente, pega em 0,05 a
+   0,25 s, mesmo com a tela pesada, e a câmera nem percebe. Por isso a página abre esta faixa JÁ AO ABRIR O ESTÚDIO
+   ('aquecer'): o compressor pega com imagens de teste, sem pressa (até 20 s o do Mac), e fica ligado, recebendo uma
+   imagem de teste a cada 5 s (o Chrome fecha compressor parado), até o professor clicar em Gravar. Aí 'preparar' usa
+   esse mesmo compressor, que já está respondendo: a gravação começa na hora, com o do Mac, e a câmera não engasga.
+   Sem o aquecimento (Gravar logo ao abrir, ou a página não aqueceu), vale o caminho da v2 (3 s + 3 s na contagem).
    Conversa com a página (estudio.js):
-     página → aqui: { tipo: 'preparar', video, somPorta, W, H, fps, vbps, codec, abps, sr, canais }
+     página → aqui: { tipo: 'aquecer', W, H, fps, vbps, codec } (ao abrir o estúdio, sem captura nem som)
+                    { tipo: 'preparar', video, somPorta, W, H, fps, vbps, codec, abps, sr, canais }
                     (video = ReadableStream da captura; somPorta = MessagePort ligada ao AudioWorklet da mistura do som,
                     que manda blocos { quadro, n, dados } direto do fio do áudio para cá, sem passar pela página)
                     { tipo: 'comecar' } · { tipo: 'pausar' } · { tipo: 'retomar' } · { tipo: 'parar' }
-     aqui → página: { tipo: 'pronto', compressor } (o compressor já devolveu imagem) · { tipo: 'falhou', msg } (antes de
+     aqui → página: { tipo: 'quente', compressor, ms } (o compressor aquecido já responde) · { tipo: 'frio', msg }
+                    (nenhum compressor respondeu ao aquecer: a página descarta esta faixa e, ao gravar, abre outra)
+                    { tipo: 'pronto', compressor } (o compressor já devolveu imagem) · { tipo: 'falhou', msg } (antes de
                     começar: a página grava do jeito antigo)
                     { tipo: 'dados', buf } (pedaços do MP4, sempre em ordem, um atrás do outro)
                     { tipo: 'erro', msg } (durante: a página para e guarda o que já foi gravado)
@@ -35,21 +46,25 @@ const TOL_SOM = 30000;          // µs: até aqui, o som encaixa direto (tremidi
 const CHAVE_A_CADA = 2000000;   // µs: uma imagem-chave a cada 2 s (dá para pular no vídeo; pedaços de ~2 s)
 const PARADO_MS = 500;          // sem imagem nova há mais que isso (quadro parado): repete a última
 const FILA_MAX = 6;             // imagens esperando o compressor: passou disso, a imagem sai (e conta na caixa-preta)
-const AQUECER_MS = 3000;        // o compressor tem isso para devolver a 1ª imagem; senão, troca (Mac → processador → desiste)
+const AQUECER_MS = 3000;        // na hora de gravar: o compressor tem isso para devolver a 1ª imagem; senão, troca (Mac → processador → desiste)
+const AQUECER_ABRIR_MS = 20000; // ao abrir o estúdio (ninguém gravando, sem pressa): o mesmo prazo, bem mais folgado
+const MANTER_MS = 5000;         // compressor quente e parado: uma imagem de teste a cada 5 s (o Chrome fecha compressor parado)
+const HORA_TESTE = -600e6;      // µs: as imagens de teste têm horas negativas (nunca entram no arquivo); cada uma anda 1 quadro
 const FORA_MS = 1000;           // quadro noutra forma: até aqui repete a última imagem boa; depois, faixa preta
 
 let cfg = null, rdV = null, porta = null, cv = null, g = null, mux = null, encV = null, encA = null;
-let estado = 'novo';            // novo → aquecendo → pronto → gravando ⇄ pausado → parando → fim
+let estado = 'novo';            // novo → aquecendo (esperando o compressor) → pronto → gravando ⇄ pausado → parando → fim
+let comp = '';                  // o compressor de vídeo: '' → aquecendo → quente (ou falhou); vive desde o 'aquecer'
 let T0 = 0, pausaAcum = 0, pausaDesde = 0;
 let offV = -Infinity, offA = -Infinity, offAJan = -Infinity, offAAnt = -Infinity, offAIni = 0;
 let ultVOut = -1, ultChave = -Infinity, ultQuadroMs = 0, forcarChave = true, ultimoBom = null, ultReal = -1;
 let aProx = null, somRealinhar = false, foraDesde = 0, emitidos = 0, relogio = 0, terminando = null;
-let compressor = '', confV = null, aqIni = 0, aqIni0 = 0, aquecido = false, cfgDec = null, muxComDec = false;
-let prontoOk = null, prontoFalha = null, ultChegada = 0;
+let compressor = '', confV = null, aqIni = 0, aqIni0 = 0, prazoAq = 0, cfgDec = null, muxComDec = false;
+let iniciando = null, esperando = [], motivoFrio = '', nTeste = 0, ultTeste = 0, ultChegada = 0;
 // a caixa-preta (vai para conteudo.estudio_gravacoes.diagnostico, SQL 209)
-const E = { compressor: '', aquecimentoMs: 0, trocouParaProcessador: false, quadros: 0, repetidos: 0, descartados: 0,
-  foraDeForma: 0, faixaPreta: 0, maiorEsperaMs: 0, maiorBuracoMs: 0, qps: [], descartadosPorSeg: {}, tamanhos: {},
-  somMs: 0, silencioMs: 0, cortadoMs: 0, erro: '' };
+const E = { compressor: '', aquecimentoMs: 0, aquecidoAoAbrir: false, esperaNaHoraMs: 0, trocouParaProcessador: false, reaberturas: 0,
+  quadros: 0, repetidos: 0, descartados: 0, foraDeForma: 0, faixaPreta: 0, maiorEsperaMs: 0, maiorBuracoMs: 0, qps: [],
+  descartadosPorSeg: {}, tamanhos: {}, somMs: 0, silencioMs: 0, cortadoMs: 0, erro: '' };
 
 const agoraUs = function(){ return performance.now() * 1000; };
 function avisar(m, transf){ try{ postMessage(m, transf || []); }catch(_){} }
@@ -60,15 +75,22 @@ function falhaGrave(msg){
 
 onmessage = function(ev){
   const m = ev.data || {};
-  if(m.tipo === 'preparar') preparar(m).then(function(){ avisar({ tipo: 'pronto', compressor: compressor }); }, function(e){ largarTudo(); avisar({ tipo: 'falhou', msg: String((e && e.message) || e) }); });
+  if(m.tipo === 'aquecer') aquecerAntes(m);
+  else if(m.tipo === 'preparar') preparar(m).then(function(){ avisar({ tipo: 'pronto', compressor: compressor }); }, function(e){ largarTudo(); avisar({ tipo: 'falhou', msg: String((e && e.message) || e) }); });
   else if(m.tipo === 'comecar') comecar();
   else if(m.tipo === 'pausar'){ if(estado === 'gravando'){ estado = 'pausado'; pausaDesde = agoraUs(); } }
   else if(m.tipo === 'retomar'){ if(estado === 'pausado'){ pausaAcum += agoraUs() - pausaDesde; estado = 'gravando'; forcarChave = true; somRealinhar = true; ultChegada = 0; } }
   else if(m.tipo === 'parar') terminar();
 };
 
-async function preparar(m){
+// AO ABRIR O ESTÚDIO: aquece o compressor com imagens de teste e o deixa ligado até a gravação (ver o cabeçalho, v3)
+function aquecerAntes(m){
+  if(cfg) return;
   cfg = m;
+  iniciando = iniciarCompressor(m, AQUECER_ABRIR_MS).catch(function(e){ compFalhou(String((e && e.message) || e)); });
+}
+// qual compressor este Chrome tem (o do Mac, o do processador ou o que ele escolher) e abre o 1º da fila
+async function iniciarCompressor(m, prazo){
   const base = { codec: m.codec, width: m.W, height: m.H, bitrate: m.vbps, framerate: m.fps, latencyMode: 'quality', bitrateMode: 'variable', avc: { format: 'avc' } };
   const tenta = async function(hw){ const c = Object.assign({ hardwareAcceleration: hw }, base); try{ return (await VideoEncoder.isConfigSupported(c)).supported ? c : null; }catch(_){ return null; } };
   const doMac = await tenta('prefer-hardware'), doProc = await tenta('prefer-software');
@@ -76,6 +98,43 @@ async function preparar(m){
   if(!doMac && !doProc){ try{ semPref = (await VideoEncoder.isConfigSupported(base)).supported ? base : null; }catch(_){} }
   if(!doMac && !doProc && !semPref) throw new Error('vídeo ' + m.codec + ' não suportado');
   cfg.confProc = doProc;
+  cv = new OffscreenCanvas(m.W, m.H); g = cv.getContext('2d', { alpha: false });
+  g.fillStyle = '#000'; g.fillRect(0, 0, m.W, m.H);
+  aqIni0 = performance.now(); nTeste = 0;
+  abrirCompressor(doMac || doProc || semPref, doMac ? 'mac' : doProc ? 'processador' : 'padrão', prazo);
+  if(!relogio) relogio = setInterval(vigiar, 100);
+}
+// quem espera o compressor responder (a gravação, no 'preparar')
+function esperarCompressor(){
+  if(comp === 'quente') return Promise.resolve();
+  if(comp === 'falhou') return Promise.reject(new Error(motivoFrio));
+  return new Promise(function(ok, falha){ esperando.push([ok, falha]); });
+}
+function compQuente(){
+  comp = 'quente'; ultTeste = performance.now();
+  if(!E.aquecimentoMs) E.aquecimentoMs = Math.round(performance.now() - aqIni0);
+  esperando.splice(0).forEach(function(x){ x[0](); });
+  avisar({ tipo: 'quente', compressor: compressor, ms: E.aquecimentoMs });
+}
+function compFalhou(msg){
+  comp = 'falhou'; motivoFrio = msg;
+  esperando.splice(0).forEach(function(x){ x[1](new Error(msg)); });
+  if(estado === 'pronto' || estado === 'gravando' || estado === 'pausado') falhaGrave('compressor de vídeo: ' + msg);
+  else avisar({ tipo: 'frio', msg: msg });
+}
+
+async function preparar(m){
+  const t0 = performance.now();
+  if(iniciando){ await iniciando; iniciando = null; }
+  // o compressor aquecido ao abrir serve se for do mesmo tamanho e velocidade (a página reaquece quando a qualidade muda)
+  const mesmo = !!(cfg && encV && comp !== 'falhou' && cfg.codec === m.codec && cfg.W === m.W && cfg.H === m.H && cfg.fps === m.fps && cfg.vbps === m.vbps);
+  E.aquecidoAoAbrir = mesmo && comp === 'quente';
+  if(mesmo){ const cp = cfg.confProc; cfg = m; cfg.confProc = cp; }
+  else {
+    if(encV){ const velho = encV; encV = null; try{ if(velho.state !== 'closed') velho.close(); }catch(_){} }
+    comp = ''; cfg = m;
+    await iniciarCompressor(m, AQUECER_MS);
+  }
   const temSom = !!m.somPorta;
   const confA = temSom ? { codec: 'mp4a.40.2', sampleRate: m.sr, numberOfChannels: m.canais, bitrate: m.abps } : null;
   if(temSom && !(await AudioEncoder.isConfigSupported(confA)).supported) throw new Error('som AAC não suportado');
@@ -97,27 +156,24 @@ async function preparar(m){
     porta.onmessage = function(ev){ receberSom(ev.data); };
   }
   rdV = m.video.getReader();
-  cv = new OffscreenCanvas(m.W, m.H); g = cv.getContext('2d', { alpha: false });
-  g.fillStyle = '#000'; g.fillRect(0, 0, m.W, m.H);
-  // AQUECER: a imagem da captura já corre (o quadro com a contagem); o compressor recebe algumas, com horas negativas
-  // (nunca entram no arquivo), até devolver a 1ª. Só então a gravação pode começar.
-  const espera = new Promise(function(ok, falha){ prontoOk = ok; prontoFalha = falha; });
-  estado = 'aquecendo'; aqIni0 = performance.now();
-  abrirCompressor(doMac || doProc || semPref, doMac ? 'mac' : doProc ? 'processador' : 'padrão');
+  // ainda pegando (Gravar logo ao abrir): na hora de gravar, o prazo encurta para 3 s (a contagem está correndo)
+  estado = 'aquecendo';
+  if(comp === 'aquecendo') prazoAq = Math.min(prazoAq, performance.now() + AQUECER_MS);
   lerVideo();
-  relogio = setInterval(vigiar, 100);
-  await espera;
+  await esperarCompressor();
+  E.esperaNaHoraMs = Math.round(performance.now() - t0);
   if(estado === 'aquecendo') estado = 'pronto';
 }
-function abrirCompressor(conf, nome){
-  confV = conf; compressor = nome; E.compressor = nome; aqIni = performance.now(); aquecido = false;
+function abrirCompressor(conf, nome, prazo){
+  confV = conf; compressor = nome; E.compressor = nome; aqIni = performance.now(); prazoAq = aqIni + prazo; comp = 'aquecendo';
   const enc = new VideoEncoder({
     output: function(ch, meta){ if(enc === encV) saidaVideo(ch, meta); },
     error: function(e){
       if(enc !== encV) return;
       const msg = (e && e.message) || String(e);
-      if(estado === 'aquecendo') trocarOuDesistir('o compressor (' + nome + ') falhou: ' + msg);
-      else falhaGrave('compressor de vídeo: ' + msg);
+      if(comp === 'aquecendo') trocarOuDesistir('o compressor (' + nome + ') falhou: ' + msg);
+      else if(estado === 'gravando' || estado === 'pausado' || estado === 'parando') falhaGrave('compressor de vídeo: ' + msg);
+      else reabrir(msg);
     },
   });
   encV = enc;
@@ -125,35 +181,52 @@ function abrirCompressor(conf, nome){
 }
 // o do Mac não respondeu: tenta o do processador; se esse também não, a página grava do jeito antigo
 function trocarOuDesistir(motivo){
-  if(estado !== 'aquecendo') return;
+  if(comp !== 'aquecendo') return;
   const velho = encV; encV = null;
   try{ if(velho && velho.state !== 'closed') velho.close(); }catch(_){}
-  if(compressor === 'mac' && cfg.confProc){ E.trocouParaProcessador = true; abrirCompressor(cfg.confProc, 'processador'); return; }
-  if(prontoFalha) prontoFalha(new Error(motivo));
+  if(compressor === 'mac' && cfg.confProc){ E.trocouParaProcessador = true; E.motivoTroca = motivo; abrirCompressor(cfg.confProc, 'processador', estado === 'novo' ? AQUECER_ABRIR_MS : AQUECER_MS); return; }
+  compFalhou(motivo);
+}
+// quente e parado, o compressor caiu (o Chrome fecha compressor parado, ou ele falhou): abre o mesmo de novo
+function reabrir(msg){
+  E.reaberturas++;
+  const velho = encV; encV = null;
+  try{ if(velho && velho.state !== 'closed') velho.close(); }catch(_){}
+  if(E.reaberturas > 3){ compFalhou('o compressor parado caiu ' + E.reaberturas + ' vezes: ' + msg); return; }
+  abrirCompressor(confV, compressor, estado === 'novo' ? AQUECER_ABRIR_MS : AQUECER_MS);
 }
 function saidaVideo(ch, meta){
   if(meta && meta.decoderConfig) cfgDec = meta.decoderConfig;
-  if(ch.timestamp < 0){   // imagem do aquecimento: só prova que o compressor está respondendo
-    if(!aquecido && estado === 'aquecendo'){ aquecido = true; E.aquecimentoMs = Math.round(performance.now() - aqIni0); if(prontoOk) prontoOk(); }
-    return;
-  }
-  // a 1ª imagem do arquivo leva a configuração do compressor (ela saiu numa imagem do aquecimento, que não entra)
+  if(comp === 'aquecendo') compQuente();
+  if(ch.timestamp < 0) return;   // imagem de teste: só prova que o compressor está respondendo
+  // a 1ª imagem do arquivo leva a configuração do compressor (ela saiu numa imagem de teste, que não entra)
   if(!muxComDec){ muxComDec = true; if(!(meta && meta.decoderConfig) && cfgDec) meta = Object.assign({}, meta, { decoderConfig: cfgDec }); }
   try{ mux.addVideoChunk(ch, meta); }catch(e){ falhaGrave('montagem do vídeo: ' + e.message); }
 }
-function aquecer(){
-  const t = performance.now() - aqIni;
-  if(!aquecido && t > AQUECER_MS){ trocarOuDesistir('o compressor de vídeo não respondeu em ' + (AQUECER_MS / 1000) + ' s'); return; }
-  if(aquecido || !encV || encV.state !== 'configured' || encV.encodeQueueSize > 1) return;
-  // a última imagem da captura; se nenhuma chegou ainda (quadro parado), uma tela preta
+// uma imagem de teste: a última da captura (se a gravação já está sendo preparada) ou uma tela preta
+function imagemDeTeste(desde){
+  const ts = HORA_TESTE + nTeste * Math.round(1e6 / cfg.fps);
+  if(ts > -60e6) return;   // ~25 h de compressor parado: não manda mais (a hora de teste não pode chegar perto do 0)
   let fonte = ultimoBom, tela = null;
-  if(!fonte){ if(t < 800) return; tela = new VideoFrame(cv, { timestamp: 0 }); fonte = tela; }
-  const o = new VideoFrame(fonte, { timestamp: Math.round(-600e6 + (performance.now() - aqIni0) * 1000), duration: Math.round(1e6 / cfg.fps) });
-  try{ encV.encode(o, { keyFrame: true }); }catch(_){}
+  if(!fonte){ if(rdV && desde < 800) return; tela = new VideoFrame(cv, { timestamp: 0 }); fonte = tela; }
+  const o = new VideoFrame(fonte, { timestamp: ts, duration: Math.round(1e6 / cfg.fps) });
+  try{ encV.encode(o, { keyFrame: true }); nTeste++; }catch(_){}
   o.close(); if(tela) tela.close();
 }
+function aquecer(){
+  const agora = performance.now();
+  if(agora > prazoAq){ trocarOuDesistir('o compressor de vídeo (' + compressor + ') não respondeu em ' + Math.round((agora - aqIni) / 1000) + ' s'); return; }
+  if(!encV || encV.state !== 'configured' || encV.encodeQueueSize > 1) return;
+  imagemDeTeste(agora - aqIni);
+}
+function manterQuente(){
+  const agora = performance.now();
+  if(agora - ultTeste < MANTER_MS || !encV || encV.state !== 'configured' || encV.encodeQueueSize > 0) return;
+  ultTeste = agora;
+  imagemDeTeste(Infinity);
+}
 function largarTudo(){
-  clearInterval(relogio);
+  clearInterval(relogio); relogio = 0;
   try{ if(rdV) rdV.cancel(); }catch(_){}
   try{ if(encV && encV.state !== 'closed') encV.close(); }catch(_){}
   try{ if(encA && encA.state !== 'closed') encA.close(); }catch(_){}
@@ -240,10 +313,12 @@ function codificar(fonte, out, repetido){
   if(ultReal >= 0) E.maiorBuracoMs = Math.max(E.maiorBuracoMs, Math.round((out - ultReal) / 1000));
   ultReal = out;
 }
-// a cada 100 ms: aquecendo, alimenta o compressor; gravando, quadro parado (nenhuma imagem nova) repete a última, e
-// som que não chega vira silêncio
+// a cada 100 ms: antes de gravar, aquece o compressor (ou o mantém quente); gravando, quadro parado (nenhuma imagem
+// nova) repete a última, e som que não chega vira silêncio
 function vigiar(){
-  if(estado === 'aquecendo'){ aquecer(); return; }
+  const foraDaGravacao = estado === 'novo' || estado === 'aquecendo' || estado === 'pronto';
+  if(foraDaGravacao && comp === 'aquecendo'){ aquecer(); return; }
+  if(foraDaGravacao && comp === 'quente'){ manterQuente(); return; }
   if(estado !== 'gravando') return;
   if(ultimoBom && performance.now() - ultQuadroMs > PARADO_MS) codificar(ultimoBom, fora(agoraUs()), true);
   if(encA && ultVOut > 0){

@@ -1168,7 +1168,7 @@
   })();
 
   // ═══════════════════════════ GRAVAR ═══════════════════════════
-  const Grav = { aba: null, guarda: null, faixa: false, rec: null, chave: null, gravId: null, seq: 0, mime: '', ext: '', w: 0, h: 0, relogio: null, modo: '', vigiaPag: null, pag: null };
+  const Grav = { aba: null, guarda: null, faixa: false, rec: null, chave: null, gravId: null, seq: 0, mime: '', ext: '', w: 0, h: 0, relogio: null, modo: '', vigiaPag: null, pag: null, vigiaCam: null, cam: null };
   function escolherMime(){
     const L = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
     const t = L.find(function(x){ return window.MediaRecorder && MediaRecorder.isTypeSupported(x); }) || '';
@@ -1252,8 +1252,42 @@
     }
     return _ouvidoP;
   }
+  const faixaPossivel = function(){ return !!(window.Worker && window.MediaStreamTrackProcessor && window.VideoEncoder && window.AudioEncoder && window.OffscreenCanvas && window.VideoFrame && window.AudioData && window.AudioWorkletNode); };
+  // O COMPRESSOR AQUECIDO (03/12, v3 da faixa): o compressor de vídeo do Mac "esfria" depois de um tempo parado, e a 1ª
+  // partida fria é lenta (2 s com o computador parado; no estúdio, com câmera e captura, de 3 a 16 s) e engasga a câmera
+  // enquanto pega (no 2º teste do dono, os primeiros 5 s saíram com a câmera parada e o do Mac nem pegou, então gravou o
+  // do processador, que não aguentou a rolagem). Quente, pega em 0,05 a 0,25 s e a câmera nem percebe. Por isso a faixa
+  // do gravador abre JÁ AO ABRIR O ESTÚDIO, aquece o compressor com imagens de teste e fica esperando o Gravar; depois de
+  // cada gravação, e quando a qualidade muda, abre outra. Se ela não aquecer, ao gravar abre uma nova (o jeito da v2).
+  const Forno = { w: null, chave: '', estado: '', compressor: '', ms: 0 };
+  const chaveForno = function(q){ return q.w + 'x' + q.h + '@' + S.fps + ':' + q.vbps; };
+  function largarForno(){ if(Forno.w){ try{ Forno.w.terminate(); }catch(_){} } Forno.w = null; Forno.estado = ''; Forno.compressor = ''; Forno.ms = 0; }
+  function aquecerCompressor(){
+    if(!faixaPossivel() || gravando() || S.rec === 'contando') return;
+    const q = QUAL[S.qualidade], chave = chaveForno(q);
+    if(Forno.w && Forno.chave === chave) return;
+    largarForno();
+    let w;
+    try{ w = new Worker('estudio-gravador.js?v=3'); }catch(_){ return; }
+    Forno.w = w; Forno.chave = chave; Forno.estado = 'aquecendo';
+    w.onmessage = function(ev){
+      const m = ev.data || {};
+      if(Forno.w !== w) return;
+      if(m.tipo === 'quente'){ Forno.estado = 'quente'; Forno.compressor = m.compressor || ''; Forno.ms = m.ms || 0; console.info('[estúdio] compressor aquecido: ' + Forno.compressor + ' em ' + Forno.ms + ' ms'); }
+      else if(m.tipo === 'frio'){ console.warn('[estúdio] o compressor não aqueceu:', m.msg); largarForno(); }
+    };
+    w.onerror = function(){ if(Forno.w === w) largarForno(); };
+    w.postMessage({ tipo: 'aquecer', W: q.w, H: q.h, fps: S.fps, vbps: q.vbps, codec: codecH264(q.w, q.h, S.fps) });
+  }
+  // a gravação leva a faixa aquecida (se for da mesma qualidade); o forno fica vazio até ela acabar
+  function tirarDoForno(q){
+    if(!Forno.w || Forno.chave !== chaveForno(q)){ largarForno(); return null; }
+    const r = { w: Forno.w, estado: Forno.estado, compressor: Forno.compressor, ms: Forno.ms };
+    Forno.w = null; Forno.estado = '';
+    return r;
+  }
   async function criarGravadorFaixa(vt, somNo, q){
-    if(!(window.Worker && window.MediaStreamTrackProcessor && window.VideoEncoder && window.AudioEncoder && window.OffscreenCanvas && window.VideoFrame && window.AudioData && window.AudioWorkletNode)) return null;
+    if(!faixaPossivel()) return null;
     let w = null, ouvido = null;
     const largar = function(){
       try{ if(w) w.terminate(); }catch(_){} w = null;
@@ -1267,9 +1301,12 @@
       while(fila.length && rec.ondataavailable) rec.ondataavailable({ data: fila.shift() });
       rec.state = 'inactive'; largar();
       if(rec.onstop) rec.onstop();
+      setTimeout(aquecerCompressor, 1500);   // a próxima gravação já encontra o compressor quente
     };
     try{
-      w = new Worker('estudio-gravador.js?v=2');
+      const forno = tirarDoForno(q);
+      w = forno ? forno.w : new Worker('estudio-gravador.js?v=3');
+      rec.forno = forno ? (forno.estado === 'quente' ? 'quente (' + forno.compressor + ', ' + forno.ms + ' ms)' : 'aquecendo') : 'sem forno';
       const pv = new window.MediaStreamTrackProcessor({ track: vt, maxBufferSize: 4 });
       let canal = null;
       if(somNo){
@@ -1279,7 +1316,8 @@
         ouvido.port.postMessage({ porta: canal.port1 }, [canal.port1]);
         somNo.connect(ouvido);
       }
-      // a faixa só diz "pronto" quando o compressor de vídeo já devolveu imagem (até 3 s o do Mac + 3 s o do processador)
+      // a faixa só diz "pronto" quando o compressor de vídeo já devolveu imagem: aquecido ao abrir, na hora; senão, até
+      // 3 s o do Mac + 3 s o do processador
       const resposta = new Promise(function(ok){ responder = ok; setTimeout(function(){ ok({ tipo: 'falhou', msg: 'a faixa não respondeu' }); }, 12000); });
       w.onmessage = function(ev){
         const m = ev.data || {};
@@ -1289,7 +1327,7 @@
         else if(m.tipo === 'fim'){
           rec.estat = m.estat;
           const x = m.estat || {};
-          console.info('[estúdio] gravação: ' + JSON.stringify({ compressor: x.compressor, aquecimentoMs: x.aquecimentoMs, quadros: x.quadros, repetidos: x.repetidos, descartados: x.descartados, maiorBuracoMs: x.maiorBuracoMs, segundosAbaixoDe20: x.segundosAbaixoDe20, faixaPreta: x.faixaPreta, erro: x.erro }));
+          console.info('[estúdio] gravação: ' + JSON.stringify({ compressor: x.compressor, aquecimentoMs: x.aquecimentoMs, aquecidoAoAbrir: x.aquecidoAoAbrir, esperaNaHoraMs: x.esperaNaHoraMs, quadros: x.quadros, repetidos: x.repetidos, descartados: x.descartados, maiorBuracoMs: x.maiorBuracoMs, segundosAbaixoDe20: x.segundosAbaixoDe20, faixaPreta: x.faixaPreta, erro: x.erro }));
           fechar();
         }
       };
@@ -1311,7 +1349,7 @@
     // parar: a faixa esvazia os codificadores, fecha o arquivo e manda o último pedaço; se não responder em 20 s,
     // fecha assim mesmo (o que já chegou fica)
     rec.stop = function(){ if(fechado || rec.state === 'inactive') return; rec.state = 'inactive'; w.postMessage({ tipo: 'parar' }); prazo = setTimeout(fechar, 20000); };
-    rec.abandonar = function(){ fechado = true; rec.state = 'inactive'; largar(); };   // antes de começar (o banco recusou)
+    rec.abandonar = function(){ fechado = true; rec.state = 'inactive'; largar(); setTimeout(aquecerCompressor, 1500); };   // antes de começar (o banco recusou)
     return rec;
   }
   // O GUARDA (reserva, só quando a faixa separada não abre): toda imagem da captura sai no mesmo tamanho (o da qualidade escolhida) antes de chegar ao gravador.
@@ -1420,7 +1458,7 @@
     Grav.rec = rec;
     S.rec = 'gravando'; S.tempoBase = 0; S.tempoDesde = performance.now(); S.marcas = []; S.tracosNaGravacao = true;
     Relogio.gravacao('comecou');
-    vigiarPagina();
+    vigiarPagina(); vigiarCamera();
     if(S.conteudo === 'unidade' && S.secAtual) marcarSecao();
     else if(S.conteudo === 'slides' && nSlides()) marcarSlide();
     clearInterval(Grav.relogio);
@@ -1450,11 +1488,36 @@
       if(trava > 200) P.travasAcimaDe200ms++;
     }, 100);
   }
+  // A câmera na página: quantas imagens dela aparecem por segundo de gravação e a maior parada (só enquanto ela está no
+  // quadro). No 2º teste do dono a câmera ficou 5 s parada NA PÁGINA, sem ninguém saber; daqui em diante isso fica medido.
+  function vigiarCamera(){
+    clearInterval(Grav.vigiaCam);
+    const C = Grav.cam = { qps: [], maiorParadaMs: 0, paradasAcimaDe500ms: 0 };
+    let el = null, ult = 0, ger = 0;   // ger: cada vez que a câmera reaparece, uma contagem nova (a velha para sozinha)
+    const conta = function(v, gv){
+      return function(agora){
+        if(gv !== ger || !Grav.vigiaCam) return;
+        if(S.rec === 'gravando'){
+          const s = Math.floor(tempo()); while(C.qps.length <= s) C.qps.push(0); C.qps[s]++;
+          if(ult){ const p = agora - ult; if(p > C.maiorParadaMs) C.maiorParadaMs = Math.round(p); if(p > 500) C.paradasAcimaDe500ms++; }
+          ult = agora;
+        } else ult = 0;
+        v.requestVideoFrameCallback(conta(v, gv));
+      };
+    };
+    Grav.vigiaCam = setInterval(function(){
+      const v = $('#camVideo'), aparece = !!(v && v.srcObject && v.getClientRects().length);
+      if(!aparece){ if(el){ el = null; ger++; } ult = 0; return; }
+      if(v !== el && v.requestVideoFrameCallback){ el = v; ult = 0; ger++; v.requestVideoFrameCallback(conta(v, ger)); }
+    }, 250);
+  }
   function caixaPreta(rec){
     clearInterval(Grav.vigiaPag); Grav.vigiaPag = null;
+    clearInterval(Grav.vigiaCam); Grav.vigiaCam = null;
     const ch = (navigator.userAgent.match(/Chrome\/(\d+)/) || [])[1] || '';
-    return Object.assign({ versao: 2, gravador: rec && rec.faixa ? 'faixa' : (Grav.guarda ? 'chrome+guarda' : 'chrome'), qualidade: S.qualidade, qps: S.fps,
-      captura: Grav.modo || '', desfoque: !!S.desfoque, chrome: ch, pagina: Grav.pag || null }, rec && rec.estat ? { faixa: rec.estat } : {});
+    return Object.assign({ versao: 3, gravador: rec && rec.faixa ? 'faixa' : (Grav.guarda ? 'chrome+guarda' : 'chrome'), qualidade: S.qualidade, qps: S.fps,
+      captura: Grav.modo || '', desfoque: !!S.desfoque, chrome: ch, pagina: Grav.pag || null, camera: Grav.cam || null, forno: (rec && rec.forno) || '' },
+      rec && rec.estat ? { faixa: rec.estat } : {});
   }
   // gravando: a moldura de FORA do quadro fica vermelha e pulsa (em pausa, âmbar e parada) e os botões de mexer nas
   // camadas somem; nada disso fica dentro do quadro, então nada disso entra na gravação
@@ -2515,8 +2578,8 @@
         else if(grupo === 'telaTipo'){ S.telaTipo = v; renderFontes(); }
         else if(grupo === 'temaUnid'){ S.temaUnid = v; try{ unidFrame().contentWindow.EstudioEmbed.tema(v); }catch(_){} salvarEvento(); }
         else if((grupo === 'qualidade' || grupo === 'fps') && gravando()){ abrirConfig(); toast(grupo === 'fps' ? 'Para mudar os quadros por segundo, pare a gravação.' : 'Para mudar a qualidade, pare a gravação.'); }
-        else if(grupo === 'qualidade'){ S.qualidade = v; gravarAparelho(); abrirConfig(); renderBarra(); ligarCamera(); }
-        else if(grupo === 'fps'){ S.fps = Number(v); gravarAparelho(); abrirConfig(); renderBarra(); ligarCamera(); }
+        else if(grupo === 'qualidade'){ S.qualidade = v; gravarAparelho(); abrirConfig(); renderBarra(); ligarCamera(); aquecerCompressor(); }
+        else if(grupo === 'fps'){ S.fps = Number(v); gravarAparelho(); abrirConfig(); renderBarra(); ligarCamera(); aquecerCompressor(); }
         return;
       }
       const tg = t.closest('[data-tog]');
@@ -2668,6 +2731,7 @@
     try{ if(navigator.storage && navigator.storage.estimate){ const e = await navigator.storage.estimate(); S.espacoLivre = Math.max(0, (e.quota || 0) - (e.usage || 0)); } }catch(_){}
     Envio.retomar(S.uid).then(renderEnvio);
     setTimeout(function(){ Envio.retomar(S.uid).then(renderEnvio); }, 70000);   // a aba anterior acabou de fechar: o sinal de vida dela vence em 1 minuto
+    aquecerCompressor();
     ligarCamera();
     if(S.conteudo === 'slides') carregarPdfSalvo();
     setTimeout(testarInternet, 2500);
