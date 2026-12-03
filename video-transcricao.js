@@ -12,7 +12,14 @@
    · Vídeo sem transcrição guardada: nada aparece.
    · Os trechos juntam as linhas da legenda em pedaços de ~25 a 50 s, terminando
      em fim de frase (a mesma conta do tutor-chat 5.9, para os minutos baterem).
-   Expõe window.VideoTranscricao = { html, montar, paragrafos }.
+   · 03/12 (pedido do dono: "a transcrição ir avançando junto do vídeo"):
+     - dentro do trecho aceso, a frase que o professor está falando agora fica
+       acesa (cada linha da legenda, 3 a 5 s); clicar numa frase leva o vídeo até ela;
+     - botão "Ler a transcrição" na coluna do vídeo (abre a barra e leva até ela);
+     - com a barra aberta, no computador, o vídeo fica grudado no alto da tela
+       enquanto o aluno rola até a transcrição (só no arranjo "lado" e quando
+       sobra espaço para ler embaixo).
+   Expõe window.VideoTranscricao = { html, botao, montar, paragrafos }.
    ═══════════════════════════════════════════════════════════════════════════════ */
 (function(){
   'use strict';
@@ -43,8 +50,8 @@
       if(!Array.isArray(x) || x.length < 3) return;
       const ini = Number(x[0]) || 0, fim = Number(x[1]) || ini, txt = String(x[2] || '').trim();
       if(!txt) return;
-      if(!cur) cur = { ini: ini, fim: fim, t: txt };
-      else { cur.t += ' ' + txt; cur.fim = fim; }
+      if(!cur) cur = { ini: ini, fim: fim, t: txt, l: [[ini, txt]] };
+      else { cur.t += ' ' + txt; cur.fim = fim; cur.l.push([ini, txt]); }
       const dur = cur.fim - cur.ini;
       if((dur >= 25 && /[.?!…]["”')]?$/.test(cur.t)) || dur >= 50){ out.push(cur); cur = null; }
     });
@@ -58,19 +65,42 @@
     return '<div class="vb-trans" data-vt-bloco="' + esc(block.id) + '" hidden></div>';
   }
 
+  // "Ler a transcrição" na coluna do vídeo: escondido até a transcrição chegar (montar o mostra)
+  function botao(block, ctx){
+    if(!html(block, ctx)) return '';
+    return '<div class="vb-ver-trans" data-vt-ver="' + esc(block.id) + '" hidden><button type="button" class="vb-transcription-btn">' + IC_TEXTO + 'Ler a transcrição</button></div>';
+  }
+
   function origemTxt(o){ return o === 'vimeo_auto' ? 'legenda automática do Vimeo' : o === 'ia' ? 'transcrição automática' : 'legenda do Vimeo'; }
 
   function montar(stageEl, block){
-    const box = stageEl && block ? stageEl.querySelector('.vb-trans[data-vt-bloco="' + String(block.id).replace(/"/g, '') + '"]') : null;
+    const id = String(block && block.id || '').replace(/"/g, '');
+    const box = stageEl && block ? stageEl.querySelector('.vb-trans[data-vt-bloco="' + id + '"]') : null;
     if(!box || box.__vt) return;
     box.__vt = true;
     ler(String(block.id)).then(function(d){
       if(!d || !box.isConnected) return;
-      pintar(box, block, d);
+      pintar(box, block, d, stageEl.querySelector('.vb-ver-trans[data-vt-ver="' + id + '"]'));
     });
   }
 
-  function pintar(box, block, d){
+  // a frase dentro do trecho: cada linha da legenda vira um pedaço clicável (data-vt-a = segundo em que começa)
+  function frases(p, pal){
+    return p.l.map(function(l){
+      return '<span class="vb-trans-l" data-vt-a="' + l[0] + '">' + (pal && pal.length ? acender(l[1], pal) : esc(l[1])) + '</span>';
+    }).join(' ');
+  }
+
+  // o fundo de verdade atrás do bloco (no visual "Corrido" o bloco é transparente): o vídeo grudado precisa dele
+  function fundoDe(el){
+    for(let n = el; n && n.nodeType === 1; n = n.parentElement){
+      const c = getComputedStyle(n).backgroundColor;
+      if(c && c !== 'transparent' && !/rgba\([^)]*,\s*0\)$/.test(c)) return c;
+    }
+    return '';
+  }
+
+  function pintar(box, block, d, verEl){
     const ps = paragrafos(d.trechos);
     if(!ps.length) return;
     const min = d.duracao_seg ? Math.max(1, Math.round(d.duracao_seg / 60)) + ' min · ' : '';
@@ -92,7 +122,7 @@
       +     ps.map(function(p, i){
               return '<p class="vb-trans-p" data-vt-i="' + i + '">'
                 + '<button type="button" class="vb-trans-t" data-vt-t="' + Math.floor(p.ini) + '" aria-label="Levar o vídeo até ' + fmt(p.ini) + '">' + fmt(p.ini) + '</button>'
-                + '<span class="vb-trans-x">' + esc(p.t) + '</span>'
+                + '<span class="vb-trans-x">' + frases(p) + '</span>'
                 + (comTutor ? '<button type="button" class="vb-trans-tutor" data-vt-tutor="' + Math.floor(p.ini) + '" data-tip="Perguntar ao tutor sobre este trecho" aria-label="Perguntar ao tutor sobre este trecho">' + emb + '</button>' : '')
                 + '</p>';
             }).join('')
@@ -100,8 +130,10 @@
       +   '<p class="vb-trans-aviso">' + (d.origem === 'vimeo_enviada' ? 'Legenda enviada ao Vimeo.' : 'Gerada automaticamente a partir do áudio: nomes, termos estrangeiros e números podem sair com erro.') + '</p>'
       + '</div>';
     box.hidden = false;
+    if(verEl) verEl.hidden = false;
 
     const sec = box.closest('.video-block');
+    const layout = sec ? sec.querySelector('.vb-layout') : null;
     const barra = box.querySelector('.vb-trans-barra');
     const corpo = box.querySelector('.vb-trans-corpo');
     const lista = box.querySelector('.vb-trans-lista');
@@ -110,7 +142,7 @@
     const seguir = box.querySelector('.vb-trans-seguir input');
     const pEls = Array.prototype.slice.call(lista.querySelectorAll('.vb-trans-p'));
     const textos = ps.map(function(p){ return semAcento(p.t); });
-    let timer = null, agora = -1, mexeu = 0;
+    let timer = null, agora = -1, mexeu = 0, falaEl = null;
 
     function player(){ return sec ? (window.TutorMidia ? window.TutorMidia.player(sec) : (window.VideoTempo ? window.VideoTempo.ligar(sec.querySelector('.vb-frame')) : null)) : null; }
     function acompanhar(){
@@ -122,6 +154,17 @@
         if(t == null) return;
         let i = -1;
         for(let k = 0; k < ps.length; k++){ if(ps[k].ini <= t + 0.3) i = k; else break; }
+        // a frase que está sendo falada, dentro do trecho
+        let fala = null;
+        if(i >= 0 && pEls[i]){
+          const ls = pEls[i].querySelectorAll('.vb-trans-l');
+          for(let k = 0; k < ls.length; k++){ if(Number(ls[k].getAttribute('data-vt-a')) <= t + 0.2) fala = ls[k]; else break; }
+        }
+        if(fala !== falaEl){
+          if(falaEl) falaEl.classList.remove('is-fala');
+          falaEl = fala;
+          if(falaEl) falaEl.classList.add('is-fala');
+        }
         if(i === agora) return;
         if(agora >= 0 && pEls[agora]) pEls[agora].classList.remove('is-agora');
         agora = i;
@@ -133,16 +176,48 @@
           const alvo = el.offsetTop - lista.offsetTop - lista.clientHeight / 3;
           lista.scrollTo({ top: Math.max(0, alvo), behavior: 'smooth' });
         }
-      }, 1000);
+      }, 400);
     }
+
+    // vídeo grudado no alto enquanto a barra está aberta: só no computador, no arranjo "lado" (o "destaque" é alto
+    // demais) e quando sobram pelo menos 320 px para ler embaixo; a lista encolhe para caber no que sobra
+    const TELA = window.matchMedia ? window.matchMedia('(min-width: 1000px) and (min-height: 640px) and (hover: hover)') : null;
+    function gruda(){
+      if(!sec || !layout) return;
+      let sim = !corpo.hidden && !!(TELA && TELA.matches) && !sec.classList.contains('vb-destaque');
+      if(sim){
+        const topo = parseFloat(getComputedStyle(layout).top) || 0;
+        const sobra = window.innerHeight - topo - layout.offsetHeight;
+        sim = sobra >= 320;
+        if(sim){
+          sec.style.setProperty('--vt-fundo', fundoDe(sec.parentElement) || 'var(--bg)');
+          lista.style.maxHeight = Math.max(200, Math.min(520, sobra - 150)) + 'px';
+        }
+      }
+      sec.classList.toggle('vt-gruda', sim);
+      if(!sim) lista.style.maxHeight = '';
+    }
+    let tGruda = null;
+    window.addEventListener('resize', function(){ clearTimeout(tGruda); tGruda = setTimeout(function(){ if(box.isConnected) gruda(); }, 200); });
+
     function abrir(sim){
       corpo.hidden = !sim;
       barra.setAttribute('aria-expanded', sim ? 'true' : 'false');
       box.querySelector('[data-vt-rot]').textContent = sim ? 'Recolher' : 'Ler';
       box.classList.toggle('is-aberta', sim);
+      if(sec) sec.classList.add('vt-mede');   // mede o topo do grudado antes de decidir
+      gruda();
+      if(sec) sec.classList.remove('vt-mede');
       acompanhar();
     }
     barra.addEventListener('click', function(){ abrir(corpo.hidden); });
+    // "Ler a transcrição" (coluna do vídeo): abre a barra e leva a tela até o vídeo com a transcrição embaixo
+    if(verEl) verEl.querySelector('button').addEventListener('click', function(){
+      if(corpo.hidden) abrir(true);
+      const alvo = sec && sec.classList.contains('vt-gruda') ? layout : box;
+      try{ alvo.scrollIntoView({ behavior: 'smooth', block: 'start' }); }catch(_){ }
+      setTimeout(function(){ try{ lista.focus({ preventScroll: true }); }catch(_){ } }, 450);
+    });
     seguir.addEventListener('change', acompanhar);
     lista.addEventListener('wheel', function(){ mexeu = Date.now(); }, { passive: true });
     lista.addEventListener('touchmove', function(){ mexeu = Date.now(); }, { passive: true });
@@ -160,9 +235,10 @@
           const ok = !pal.length || pal.every(function(w){ return textos[i].indexOf(w) >= 0; });
           el.hidden = !ok;
           if(ok) n++;
-          x.innerHTML = (pal.length && ok) ? acender(ps[i].t, pal) : esc(ps[i].t);
+          x.innerHTML = frases(ps[i], ok ? pal : null);
         });
         nEl.textContent = pal.length ? (n === 1 ? '1 trecho' : n + ' trechos') : '';
+        falaEl = null;   // a lista foi redesenhada: a frase acesa volta no próximo passo
         mexeu = pal.length ? Date.now() + 600000 : 0;   // buscando: a lista não corre sozinha
       }, 180);
     });
@@ -171,6 +247,16 @@
       const tb = e.target.closest('[data-vt-t]');
       if(tb){
         const t = Number(tb.getAttribute('data-vt-t')) || 0;
+        if(window.TutorMidia) window.TutorMidia.tocarEm(sec, t);
+        else { const pl = player(); if(pl) pl.ir(t); }
+        return;
+      }
+      // clicar numa frase leva o vídeo até ela (se o aluno não estiver selecionando o texto para copiar)
+      const fr = e.target.closest('.vb-trans-l');
+      if(fr){
+        const sel = window.getSelection ? window.getSelection() : null;
+        if(sel && !sel.isCollapsed) return;
+        const t = Math.floor(Number(fr.getAttribute('data-vt-a')) || 0);
         if(window.TutorMidia) window.TutorMidia.tocarEm(sec, t);
         else { const pl = player(); if(pl) pl.ir(t); }
         return;
@@ -199,5 +285,5 @@
     return out + (dentro ? '</mark>' : '');
   }
 
-  window.VideoTranscricao = { html: html, montar: montar, paragrafos: paragrafos };
+  window.VideoTranscricao = { html: html, botao: botao, montar: montar, paragrafos: paragrafos };
 })();
