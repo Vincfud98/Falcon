@@ -215,8 +215,14 @@
     // "Ler a transcrição" (coluna do vídeo): abre a barra e leva a tela até o vídeo com a transcrição embaixo
     if(verEl) verEl.querySelector('button').addEventListener('click', function(){
       if(corpo.hidden) abrir(true);
-      const alvo = sec && sec.classList.contains('vt-gruda') ? layout : box;
-      try{ alvo.scrollIntoView({ behavior: 'smooth', block: 'start' }); }catch(_){ }
+      // grudado: a barra da transcrição fica logo abaixo do vídeo (o vídeo gruda no alto e a página anda até ela);
+      // sem grudar: a barra vai para o alto (scroll-margin-top no CSS desconta a linha de cima)
+      try{
+        if(sec && sec.classList.contains('vt-gruda')){
+          const topo = parseFloat(getComputedStyle(layout).top) || 0;
+          window.scrollBy({ top: box.getBoundingClientRect().top - (topo + layout.offsetHeight + 8), behavior: 'smooth' });
+        } else box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }catch(_){ }
       setTimeout(function(){ try{ lista.focus({ preventScroll: true }); }catch(_){ } }, 450);
     });
     seguir.addEventListener('change', acompanhar);
