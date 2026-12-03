@@ -69,7 +69,8 @@
     '.vtr .btn-icon-sm:hover:not(:disabled){color:var(--accent);border-color:var(--accent-border)}',
     '.vtr .btn-icon-sm:disabled{opacity:.4;cursor:default}',
     '.vtr .vtr-vazio{padding:2.4rem 1rem;text-align:center;color:var(--text-dim);font-size:.86rem}',
-    '.vtr .vtr-erro-txt{display:block;margin-top:.25rem;font-size:.72rem;color:var(--red);line-height:1.4}'
+    '.vtr .vtr-erro-txt{display:block;margin-top:.25rem;font-size:.72rem;color:var(--red);line-height:1.4}',
+    '.vtr .vtr-erro-txt.is-aviso{color:var(--amber)}'
   ].join('\n');
   var IC = {
     busca: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>',
@@ -249,7 +250,7 @@
           : s === 'sem_legenda' ? '<span class="chip chip-warn">Sem legenda</span>'
           : s === 'erro' ? '<span class="chip chip-error">Erro</span>' : '<span class="chip">Falta buscar</span>';
         h += '<tr><td><span class="col-name">' + esc(l.titulo) + '</span><span class="col-sub">' + esc(l.onde.join(' · ')) + '</span>'
-          + (s === 'erro' && t && t.erro ? '<span class="vtr-erro-txt">' + esc(t.erro) + '</span>' : '') + '</td>'
+          + ((s === 'erro' || s === 'sem_legenda') && t && t.erro ? '<span class="vtr-erro-txt' + (s === 'sem_legenda' ? ' is-aviso' : '') + '">' + esc(t.erro) + '</span>' : '') + '</td>'   // sem legenda: o motivo (EF v1.1: legenda só em outro idioma, quase vazia)
           + '<td>' + chip + '</td>'
           + '<td class="col-num">' + esc(t ? minutos(t.duracao_seg) : '') + '</td>'
           + '<td class="col-num">' + (t && t.palavras ? Number(t.palavras).toLocaleString('pt-BR') : '') + '</td>'
