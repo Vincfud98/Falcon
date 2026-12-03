@@ -527,9 +527,11 @@
     S.unidPronta = false; S.secoes = []; S.secAtual = '';
     if(!u || u.modulo == null){ ub.innerHTML = ''; return; }
     const src = 'index.html?embed=estudio#/m/m' + encodeURIComponent(u.modulo) + '/u/u' + encodeURIComponent(u.id);
-    let fr = unidFrame();
-    if(!fr){ ub.innerHTML = '<iframe id="unidFrame" title="Unidade espelhada"></iframe>'; fr = unidFrame(); }
-    fr.src = src;
+    // cada unidade abre num quadro novo. Trocar só o endereço deixava a página da unidade anterior no lugar, e ela
+    // entendia o endereço novo como um link para fora dela: abria a unidade numa aba nova e o estúdio travava.
+    ub.innerHTML = '<iframe id="unidFrame" title="Unidade espelhada"></iframe>';
+    _unidWin = null;
+    unidFrame().src = src;
     ajustarUnid();
   }
   // a unidade conta as seções e a atual (window.EstudioEmbed, no index.html); cada troca durante a gravação vira capítulo
@@ -917,17 +919,61 @@
       if(vt){ S.camInfo = (cfg.width ? cfg.width + ' x ' + cfg.height : '') + (cfg.frameRate ? ', ' + Math.round(cfg.frameRate) + ' qps' : ''); S.dev.cam = cfg.deviceId || S.dev.cam; }
       const at = st.getAudioTracks()[0];
       if(at){ S.dev.mic = (at.getSettings().deviceId) || S.dev.mic; }
-      if(at){
-        const c = audio();
-        if(fonteMic) try{ fonteMic.disconnect(); }catch(_){}
-        analisador = c.createAnalyser(); analisador.fftSize = 256;
-        fonteMic = c.createMediaStreamSource(new MediaStream([at]));
-        fonteMic.connect(analisador);
-        Mixer.trocarMic(at);
-      } else { analisador = null; }
+      usarMic(at);
     }
     if(S.desfoque && st && st.getVideoTracks().length) await aplicarDesfoque();
     else { Desfoque.desligar(); mostrarCamera(); }
+    await listarDispositivos();
+    aplicar(true); renderFontes(); renderPainel(); renderBarra(); renderCenas();
+  }
+  // o microfone novo: o medidor de nível e o som da gravação passam a ouvir este
+  function usarMic(at){
+    if(!at){ analisador = null; return; }
+    const c = audio();
+    if(fonteMic) try{ fonteMic.disconnect(); }catch(_){}
+    analisador = c.createAnalyser(); analisador.fftSize = 256;
+    fonteMic = c.createMediaStreamSource(new MediaStream([at]));
+    fonteMic.connect(analisador);
+    Mixer.trocarMic(at);
+  }
+  // Trocar a câmera ou o microfone sem desligar o outro: o aparelho novo liga primeiro e só substitui o antigo quando já
+  // tem imagem. Antes, a troca desligava os dois e religava, e a gravação ficava com a imagem preta e o som mudo.
+  async function trocarAparelho(tipo){
+    const st = S.real.cam, cam = tipo === 'cam';
+    const velho = st ? (cam ? st.getVideoTracks()[0] : st.getAudioTracks()[0]) : null;
+    if(!velho || velho.readyState !== 'live'){ ligarCamera(); return; }
+    const id = cam ? S.dev.cam : S.dev.mic;
+    if(id && velho.getSettings && velho.getSettings().deviceId === id) return;
+    const q = QUAL[S.qualidade], filtros = !S.audio.musica;
+    let novo = null;
+    try{
+      const s2 = await navigator.mediaDevices.getUserMedia(cam
+        ? { video: Object.assign({ width: { ideal: q.w }, height: { ideal: q.h }, frameRate: { ideal: S.fps } }, id ? { deviceId: { exact: id } } : {}) }
+        : { audio: Object.assign({ echoCancellation: filtros && S.audio.eco, noiseSuppression: filtros && S.audio.ruido, autoGainControl: filtros && S.audio.ganho, channelCount: { ideal: 1 }, sampleRate: { ideal: 48000 } }, id ? { deviceId: { exact: id } } : {}) });
+      novo = cam ? s2.getVideoTracks()[0] : s2.getAudioTracks()[0];
+    }catch(e){
+      S.dev[tipo] = (velho.getSettings && velho.getSettings().deviceId) || S.dev[tipo]; gravarAparelho(); renderDispositivos();
+      toast('Não consegui trocar ' + (cam ? 'a câmera' : 'o microfone') + ' (' + ((e && e.message) || e) + '). Continua ' + (cam ? 'a câmera' : 'o microfone') + ' de antes.', true);
+      return;
+    }
+    if(!novo) return;
+    if(S.real.cam !== st){ novo.stop(); return; }   // outra troca começou no meio desta
+    novo.enabled = cam ? S.camOn : micAberto();
+    if(cam) await chegamQuadros(novo);
+    if(S.real.cam !== st){ novo.stop(); return; }
+    const fica = cam ? st.getAudioTracks() : st.getVideoTracks();
+    S.real.cam = new MediaStream(cam ? [novo].concat(fica) : fica.concat([novo]));
+    if(cam){
+      const cfg = novo.getSettings ? novo.getSettings() : {};
+      S.camInfo = (cfg.width ? cfg.width + ' x ' + cfg.height : '') + (cfg.frameRate ? ', ' + Math.round(cfg.frameRate) + ' qps' : '');
+      S.dev.cam = cfg.deviceId || S.dev.cam;
+      if(S.desfoque) await aplicarDesfoque(); else mostrarCamera();
+    } else {
+      S.dev.mic = (novo.getSettings && novo.getSettings().deviceId) || S.dev.mic;
+      usarMic(novo);
+    }
+    velho.stop();
+    gravarAparelho();
     await listarDispositivos();
     aplicar(true); renderFontes(); renderPainel(); renderBarra(); renderCenas();
   }
@@ -989,7 +1035,7 @@
   })();
 
   // ═══════════════════════════ GRAVAR ═══════════════════════════
-  const Grav = { aba: null, rec: null, chave: null, gravId: null, seq: 0, mime: '', ext: '', w: 0, h: 0, relogio: null, modo: '' };
+  const Grav = { aba: null, guarda: null, rec: null, chave: null, gravId: null, seq: 0, mime: '', ext: '', w: 0, h: 0, relogio: null, modo: '' };
   function escolherMime(){
     const L = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
     const t = L.find(function(x){ return window.MediaRecorder && MediaRecorder.isTypeSupported(x); }) || '';
@@ -1033,6 +1079,43 @@
     try{ await vt.applyConstraints({ width: { max: q.w }, height: { max: q.h }, frameRate: { max: S.fps } }); }catch(_){}
     return st;
   }
+  // O GUARDA: toda imagem da captura sai no mesmo tamanho (o da qualidade escolhida) antes de chegar ao gravador.
+  // Sem ele, qualquer mudança de tamanho do quadro na tela (a coluna rolando, Ampliar, a janela, o zoom) fazia o Chrome
+  // recriar o codificador no meio do arquivo, e o MP4 guarda só os parâmetros do primeiro: o vídeo parava de tocar no
+  // Mac e a imagem saía deslocada. Toda imagem é redesenhada, mesmo as que já chegam no tamanho certo: misturar imagens
+  // que passam direto com imagens redesenhadas mistura dois relógios, e o gravador perde pedaços do vídeo.
+  function criarGuarda(vt, W, H){
+    if(!window.MediaStreamTrackProcessor || !window.MediaStreamTrackGenerator || !window.OffscreenCanvas || !window.VideoFrame) return null;
+    let proc, gen;
+    try{ proc = new window.MediaStreamTrackProcessor({ track: vt, maxBufferSize: 30 }); gen = new window.MediaStreamTrackGenerator({ kind: 'video' }); }catch(_){ return null; }
+    const rd = proc.readable.getReader(), wr = gen.writable.getWriter();
+    const cv = new OffscreenCanvas(W, H), g = cv.getContext('2d', { alpha: false });
+    g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+    const forma = W / H;
+    let ativo = true, foraDesde = 0;
+    (async function(){
+      try{
+        for(;;){
+          const x = await rd.read(); if(x.done || !ativo){ if(x.value) x.value.close(); break; }
+          const f = x.value, fw = f.displayWidth, fh = f.displayHeight, ts = f.timestamp;
+          if(fw && fh && Math.abs((fw / fh) / forma - 1) <= 0.02){ foraDesde = 0; g.drawImage(f, 0, 0, W, H); }
+          else {
+            // chegou noutra forma (o quadro saiu um pouco da tela ou está mudando de tamanho): até 1 s, a gravação
+            // segura a última imagem boa; se passar disso, a imagem entra inteira, com faixas pretas, nunca esticada
+            if(!foraDesde) foraDesde = performance.now();
+            if(performance.now() - foraDesde < 1000 || !fw || !fh){ f.close(); continue; }
+            const e = Math.min(W / fw, H / fh), w = fw * e, h = fh * e;
+            g.fillRect(0, 0, W, H); g.drawImage(f, (W - w) / 2, (H - h) / 2, w, h);
+          }
+          f.close();
+          const o = new window.VideoFrame(cv, { timestamp: ts });
+          try{ await wr.write(o); }catch(_){ try{ o.close(); }catch(__){} break; }
+        }
+      }catch(_){}
+      try{ wr.releaseLock(); }catch(_){}
+    })();
+    return { track: gen, parar: function(){ ativo = false; try{ rd.cancel(); }catch(_){} try{ gen.stop(); }catch(_){} } };
+  }
   function carimbo(){ const d = new Date(), z = function(n){ return String(n).padStart(2, '0'); }; return d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + '-' + z(d.getHours()) + z(d.getMinutes()) + z(d.getSeconds()); }
   async function contagem(){
     S.rec = 'contando'; renderTopo(); renderBarra();
@@ -1057,7 +1140,7 @@
       toast('A gravação não começou: ' + ((e && e.message) || e), true); return;
     }
     Grav.aba = aba;
-    const vt = aba.getVideoTracks()[0];
+    const vt = aba.getVideoTracks()[0], semSomAba = !aba.getAudioTracks().length;
     vt.addEventListener('ended', function(){ if(gravando() && Grav.aba === aba) parar('O Chrome parou de gravar a aba (alguém clicou em "Parar de compartilhar"). O que foi gravado até aqui está salvo.'); });
     if(S.contagem) await contagem();
     const q = QUAL[S.qualidade];
@@ -1065,20 +1148,23 @@
     const caminho = S.uid + '/' + S.ev.id + '-' + carimbo() + '.' + m.ext;
     const set = vt.getSettings ? vt.getSettings() : {};
     const pr = $('#prog').getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
-    Grav.w = Math.round(set.width || pr.width * dpr); Grav.h = Math.round(set.height || pr.height * dpr);
+    // o vídeo sai sempre no tamanho escolhido (1080p = 1920 x 1080), pelo guarda; sem ele, no tamanho do quadro na tela
+    const guarda = criarGuarda(vt, q.w, q.h);
+    Grav.guarda = guarda;
+    Grav.w = guarda ? q.w : Math.round(set.width || pr.width * dpr); Grav.h = guarda ? q.h : Math.round(set.height || pr.height * dpr);
     const ins = await conteudo().from('estudio_gravacoes').insert({
       evento_id: S.ev.id, titulo: S.ev.titulo, descricao: S.ev.descricao || null, subject_id: S.ev.subject_id, unit_id: S.unidade ? S.unidade.id : null,
       caminho: caminho, mime: m.base, situacao: 'gravando', largura: Grav.w, altura: Grav.h, criado_por: S.uid,
     }).select('id').single();
     if(ins.error){
-      Mixer.parar(); aba.getTracks().forEach(function(t){ t.stop(); }); Grav.aba = null; S.rec = 'parado'; renderTopo(); renderBarra();
+      pararGuarda(); Mixer.parar(); aba.getTracks().forEach(function(t){ t.stop(); }); Grav.aba = null; S.rec = 'parado'; renderTopo(); renderBarra();
       toast('Não consegui começar a gravação no banco: ' + ins.error.message, true); return;
     }
     Grav.gravId = ins.data.id; Grav.chave = caminho; Grav.seq = 0; Grav.mime = m.base; Grav.ext = m.ext;
     await Envio.comecar({ chave: caminho, uid: S.uid, gravId: Grav.gravId, caminho: caminho, mime: m.base, titulo: S.ev.titulo, criado: Date.now() });
     let rec;
-    try{ rec = new MediaRecorder(new MediaStream([vt].concat(somTrack ? [somTrack] : [])), { mimeType: m.tipo, videoBitsPerSecond: q.vbps, audioBitsPerSecond: 128000 }); }
-    catch(e){ toast('O gravador do navegador não abriu: ' + e.message, true); await Envio.descartar(caminho); Mixer.parar(); aba.getTracks().forEach(function(t){ t.stop(); }); S.rec = 'parado'; renderTopo(); renderBarra(); return; }
+    try{ rec = new MediaRecorder(new MediaStream([guarda ? guarda.track : vt].concat(somTrack ? [somTrack] : [])), { mimeType: m.tipo, videoBitsPerSecond: q.vbps, audioBitsPerSecond: 128000 }); }
+    catch(e){ toast('O gravador do navegador não abriu: ' + e.message, true); await Envio.descartar(caminho); pararGuarda(); Mixer.parar(); aba.getTracks().forEach(function(t){ t.stop(); }); S.rec = 'parado'; renderTopo(); renderBarra(); return; }
     const chave = caminho;
     rec.ondataavailable = function(e){ if(e.data && e.data.size) Envio.pedaco(chave, Grav.seq++, e.data); };
     rec.onstop = function(){ finalizar(chave); };
@@ -1090,16 +1176,26 @@
     else if(S.conteudo === 'slides' && nSlides()) marcarSlide();
     clearInterval(Grav.relogio);
     Grav.relogio = setInterval(renderTopo, 500);
-    $('#prog').classList.add('gravando');
+    marcarGravando();
     renderTopo(); renderBarra(); renderPainel(); renderFontes(); renderDispositivos();
-    toast('Gravando' + (Grav.modo === 'recorte' ? ' (o que ficar por cima do quadro, como o teleprompter, também entra: deixe-o fora do quadro)' : '') + '.');
+    toast('Gravando' + (Grav.modo === 'recorte' ? ' (o que ficar por cima do quadro, como o teleprompter, também entra: deixe-o fora do quadro)' : '') + '.'
+      + (semSomAba ? ' Atenção: o Chrome não mandou o som desta aba, então o som da unidade (vídeos e áudios) não entra. Para entrar, pare, clique em Gravar de novo e deixe ligada a opção de compartilhar o áudio da guia.' : ''), semSomAba);
   }
   function pausar(){
     if(!Grav.rec) return;
     if(S.rec === 'gravando'){ S.tempoBase = tempo(); S.rec = 'pausado'; try{ Grav.rec.pause(); }catch(_){} }
     else if(S.rec === 'pausado'){ S.tempoDesde = performance.now(); S.rec = 'gravando'; try{ Grav.rec.resume(); }catch(_){} }
+    marcarGravando();
     renderTopo(); renderBarra();
   }
+  // gravando: a moldura de FORA do quadro fica vermelha e pulsa (em pausa, âmbar e parada) e os botões de mexer nas
+  // camadas somem; nada disso fica dentro do quadro, então nada disso entra na gravação
+  function marcarGravando(){
+    const g = gravando(), m = $('#progMoldura');
+    $('#prog').classList.toggle('gravando', g);
+    if(m){ m.classList.toggle('gravando', S.rec === 'gravando'); m.classList.toggle('pausado', S.rec === 'pausado'); }
+  }
+  function pararGuarda(){ if(Grav.guarda){ Grav.guarda.parar(); Grav.guarda = null; } }
   let _motivoParada = '';
   function parar(motivo){
     if(!Grav.rec) return;
@@ -1107,7 +1203,7 @@
     S.tempoBase = tempo(); S.rec = 'parado';
     clearInterval(Grav.relogio);
     try{ if(Grav.rec.state !== 'inactive') Grav.rec.stop(); }catch(_){ finalizar(Grav.chave); }
-    $('#prog').classList.remove('gravando');
+    marcarGravando();
     renderTopo(); renderBarra(); renderFontes(); renderDispositivos();
   }
   let _finalizado = {};
@@ -1115,6 +1211,7 @@
     if(_finalizado[chave]) return; _finalizado[chave] = true;
     const dur = Math.round(S.tempoBase), gravId = Grav.gravId;
     Grav.rec = null;
+    pararGuarda();
     if(Grav.aba){ Grav.aba.getTracks().forEach(function(t){ t.stop(); }); Grav.aba = null; }
     Mixer.parar();
     const caps = S.marcas.map(function(m){ return { t: m.t, titulo: m.titulo, tipo: m.tipo }; });
@@ -1699,9 +1796,9 @@
     if(S.pedindo) h += '<div class="caixa ouro"><h4>O Chrome está perguntando</h4><p>Logo abaixo da barra de endereço, à esquerda, o Chrome pergunta se a Falcon pode usar ' + esc(S.pedindo) + '. Clique em Permitir. Se o balão sumiu, clique no ícone da câmera na barra de endereço.</p></div>';
     h += avisoBloqueio();
     if(S.real.cam){
-      const bloq = gravando() ? ' disabled' : '';
-      h += '<div class="field"><label for="selCam">Câmera</label><select class="inp" id="selCam"' + bloq + '>' + (_disps.cams.length ? _disps.cams.map(function(d, i){ return '<option value="' + esc(d.deviceId) + '"' + (d.deviceId === S.dev.cam ? ' selected' : '') + '>' + esc(d.label || 'Câmera ' + (i + 1)) + '</option>'; }).join('') : '<option value="">Nenhuma câmera</option>') + '</select></div>'
-        + '<div class="field"><label for="selMic">Microfone</label><select class="inp" id="selMic"' + bloq + '>' + (_disps.mics.length ? _disps.mics.map(function(d, i){ return '<option value="' + esc(d.deviceId) + '"' + (d.deviceId === S.dev.mic ? ' selected' : '') + '>' + esc(d.label || 'Microfone ' + (i + 1)) + '</option>'; }).join('') : '<option value="">Nenhum microfone</option>') + '</select></div>'
+      // dá para trocar até gravando: a troca liga o aparelho novo antes de soltar o antigo (trocarAparelho)
+      h += '<div class="field"><label for="selCam">Câmera</label><select class="inp" id="selCam">' + (_disps.cams.length ? _disps.cams.map(function(d, i){ return '<option value="' + esc(d.deviceId) + '"' + (d.deviceId === S.dev.cam ? ' selected' : '') + '>' + esc(d.label || 'Câmera ' + (i + 1)) + '</option>'; }).join('') : '<option value="">Nenhuma câmera</option>') + '</select></div>'
+        + '<div class="field"><label for="selMic">Microfone</label><select class="inp" id="selMic">' + (_disps.mics.length ? _disps.mics.map(function(d, i){ return '<option value="' + esc(d.deviceId) + '"' + (d.deviceId === S.dev.mic ? ' selected' : '') + '>' + esc(d.label || 'Microfone ' + (i + 1)) + '</option>'; }).join('') : '<option value="">Nenhum microfone</option>') + '</select></div>'
         + (S.camInfo ? '<p class="dica">' + esc(S.camInfo) + '</p>' : '')
         + (gravando() ? '<p class="dica">Para trocar a câmera ou o microfone, pare a gravação.</p>' : '');
     }
@@ -1767,7 +1864,10 @@
     }
     const pr = $('#prog').getBoundingClientRect(), dpr = window.devicePixelRatio || 1, q = QUAL[S.qualidade];
     const red = Math.min(1, q.w / (pr.width * dpr || 1), q.h / (pr.height * dpr || 1)), w = Math.round(pr.width * dpr * red), h = Math.round(pr.height * dpr * red);
-    L.push(red < 1 || w >= q.w - 8 ? ['ok', 'O vídeo sai em ' + w + ' x ' + h + ' (' + S.qualidade + ').'] : w >= 1200 ? ['ok', 'O vídeo sai em ' + w + ' x ' + h + '. Para chegar a ' + S.qualidade + ', amplie a janela do Chrome ou use "Ampliar o quadro" (tecla F).'] : ['at', 'O vídeo sai pequeno (' + w + ' x ' + h + '). Amplie a janela do Chrome ou use "Ampliar o quadro" (tecla F).']);
+    // com o guarda (criarGuarda), o vídeo sai sempre no tamanho escolhido; o tamanho do quadro na tela muda só a nitidez
+    const guardaOk = !!(window.MediaStreamTrackProcessor && window.MediaStreamTrackGenerator && window.OffscreenCanvas && window.VideoFrame);
+    if(guardaOk) L.push(red < 1 || w >= q.w - 8 ? ['ok', 'O vídeo sai em ' + q.w + ' x ' + q.h + ' (' + S.qualidade + '), com toda a nitidez.'] : w >= 1200 ? ['ok', 'O vídeo sai em ' + q.w + ' x ' + q.h + ' (' + S.qualidade + '). O quadro na tela tem ' + w + ' x ' + h + ': para ficar ainda mais nítido, amplie a janela do Chrome ou use "Ampliar o quadro" (tecla F).'] : ['at', 'O quadro na tela é pequeno (' + w + ' x ' + h + '): o vídeo sai em ' + q.w + ' x ' + q.h + ', mas menos nítido. Amplie a janela do Chrome ou use "Ampliar o quadro" (tecla F).']);
+    else L.push(red < 1 || w >= q.w - 8 ? ['ok', 'O vídeo sai em ' + w + ' x ' + h + ' (' + S.qualidade + ').'] : w >= 1200 ? ['ok', 'O vídeo sai em ' + w + ' x ' + h + '. Para chegar a ' + S.qualidade + ', amplie a janela do Chrome ou use "Ampliar o quadro" (tecla F).'] : ['at', 'O vídeo sai pequeno (' + w + ' x ' + h + '). Amplie a janela do Chrome ou use "Ampliar o quadro" (tecla F).']);
     const net = linhaInternet(); if(net) L.push(net);
     if(S.espacoLivre != null) L.push(S.espacoLivre > 3221225472 ? ['ok', 'Espaço para a cópia de segurança: ' + tamanho(S.espacoLivre) + ' (cerca de ' + num(S.espacoLivre / 1073741824 / QUAL[S.qualidade].gbh) + ' h).'] : ['at', 'Pouco espaço no computador para a cópia de segurança (' + tamanho(S.espacoLivre) + '). A gravação sobe enquanto grava, mas libere espaço se puder.']);
     return L;
@@ -2075,6 +2175,7 @@
         else if(grupo === 'slUsar'){ S.slides.usar = v; S.slide = 0; slVez++; if(v === 'pdf') carregarPdfSalvo(); aplicar(true); renderFontes(); renderBarra(); renderPainel(); salvarEvento(); }
         else if(grupo === 'telaTipo'){ S.telaTipo = v; renderFontes(); }
         else if(grupo === 'temaUnid'){ S.temaUnid = v; try{ unidFrame().contentWindow.EstudioEmbed.tema(v); }catch(_){} salvarEvento(); }
+        else if((grupo === 'qualidade' || grupo === 'fps') && gravando()){ abrirConfig(); toast(grupo === 'fps' ? 'Para mudar os quadros por segundo, pare a gravação.' : 'Para mudar a qualidade, pare a gravação.'); }
         else if(grupo === 'qualidade'){ S.qualidade = v; gravarAparelho(); abrirConfig(); renderBarra(); ligarCamera(); }
         else if(grupo === 'fps'){ S.fps = Number(v); gravarAparelho(); abrirConfig(); renderBarra(); ligarCamera(); }
         return;
@@ -2096,8 +2197,8 @@
     document.addEventListener('change', function(e){
       const id = e.target.id;
       if(id === 'selUnid') escolherUnidade(e.target.value);
-      else if(id === 'selCam'){ S.dev.cam = e.target.value; gravarAparelho(); ligarCamera(); }
-      else if(id === 'selMic'){ S.dev.mic = e.target.value; gravarAparelho(); ligarCamera(); }
+      else if(id === 'selCam'){ S.dev.cam = e.target.value; gravarAparelho(); trocarAparelho('cam'); }
+      else if(id === 'selMic'){ S.dev.mic = e.target.value; gravarAparelho(); trocarAparelho('mic'); }
       else if(id === 'selCamada'){ S.sel = e.target.value; renderCenas(); }
       else if(id === 'slArquivo'){ const f = e.target.files && e.target.files[0]; e.target.value = ''; enviarPdf(f); }
     });
