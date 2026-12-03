@@ -64,7 +64,7 @@ as $$
 declare
   d jsonb; v_email text; v_nome text; v_tel text; v_cpf text;
   v_cli uuid; v_brand int; v_prod text; v_status text; v_pstatus text; v_paystatus text;
-  v_total numeric; v_order uuid; v_method text; v_paid timestamptz; v_created timestamptz; v_ref timestamptz;
+  v_total numeric; v_preco numeric; v_order uuid; v_method text; v_paid timestamptz; v_created timestamptz; v_ref timestamptz;
 begin
   select dados into d from vendas.greenn_vendas where id = p_id;
   if d is null or not (d ? 'client') then return 'sem detalhe'; end if;   -- espera o "detalhar"
@@ -75,7 +75,15 @@ begin
   v_cpf := nullif(coalesce(d->'client'->>'document', d->'client'->>'cpf_cnpj', d->'client'->>'cpf'), '');
   v_prod := coalesce(nullif(d->'product'->>'name', ''), nullif(d->'offer'->>'name', ''), 'Produto Greenn ' || coalesce(d->>'product_id', ''));
   v_brand := vendas._greenn_marca(v_prod);
-  v_total := round(coalesce(nullif(d->>'total', '')::numeric, nullif(d->>'amount', '')::numeric, 0) / 100.0, 2);
+  -- Valor PAGO (com cupom), em reais, como na Greenn. A API de vendas manda arredondado
+  -- (972); o webhook traz os centavos (972.3), então ele tem preferência.
+  v_total := round(coalesce(
+    (select nullif(e.payload->'sale'->>'total', '')::numeric from vendas.greenn_eventos e
+      where e.sale_id = p_id::text and e.payload->'sale'->>'total' ~ '^[0-9]+(\.[0-9]+)?$'
+      order by e.recebido_em desc limit 1),
+    nullif(d->>'total', '')::numeric, nullif(d->>'amount', '')::numeric, 0), 2);
+  -- preço cheio da oferta (antes do cupom) → subtotal/desconto do pedido
+  v_preco := greatest(v_total, coalesce(nullif(d->'offer'->>'amount_cents', '')::numeric / 100.0, v_total));
   v_created := coalesce(nullif(d->>'created_at', '')::timestamptz, now());
   v_paid := nullif(d->>'paid_at', '')::timestamptz;
   v_status := case lower(d->>'status')
@@ -110,7 +118,7 @@ begin
   if v_order is null then
     insert into vendas.orders (client_id, brand_id, subtotal, discount_amount, total, currency, status, payment_status,
                                placed_at, paid_at, cancelled_at, coupon_code_snapshot, notes, metadata)
-    values (v_cli, v_brand, v_total, 0, v_total, coalesce(nullif(d->>'currency', ''), 'BRL'), v_status, v_pstatus,
+    values (v_cli, v_brand, v_preco, v_preco - v_total, v_total, coalesce(nullif(d->>'currency', ''), 'BRL'), v_status, v_pstatus,
             v_created, case when v_status in ('paid', 'refunded') then coalesce(v_paid, v_created) end,
             case when v_status in ('refunded', 'cancelled') then v_ref end,
             nullif(d->>'coupon_code', ''), 'Greenn · venda ' || p_id || ' · ' || v_prod,
@@ -120,7 +128,7 @@ begin
     returning id into v_order;
   else
     update vendas.orders
-       set client_id = v_cli, brand_id = v_brand, subtotal = v_total, total = v_total,
+       set client_id = v_cli, brand_id = v_brand, subtotal = v_preco, discount_amount = v_preco - v_total, total = v_total,
            status = v_status, payment_status = v_pstatus,
            paid_at = case when v_status in ('paid', 'refunded') then coalesce(v_paid, paid_at, v_created) else null end,
            cancelled_at = case when v_status in ('refunded', 'cancelled') then coalesce(cancelled_at, v_ref) end,
@@ -137,11 +145,12 @@ begin
           case when v_status in ('paid', 'refunded') then coalesce(v_paid, v_created) end,
           v_ref, case when v_status = 'refunded' then v_total end,
           case when v_status = 'refunded' then 'Greenn: ' || coalesce(d->>'status', 'refunded') end,
-          jsonb_build_object('origem', 'greenn'))
+          jsonb_build_object('origem', 'greenn', 'taxa_greenn', nullif(d->>'fee', '')::numeric))
   on conflict (gateway, gateway_transaction_id) do update
      set order_id = excluded.order_id, amount = excluded.amount, method = excluded.method, installments = excluded.installments,
          status = excluded.status, gateway_status = excluded.gateway_status, paid_at = excluded.paid_at,
-         refunded_at = excluded.refunded_at, refund_amount = excluded.refund_amount, refund_reason = excluded.refund_reason;
+         refunded_at = excluded.refunded_at, refund_amount = excluded.refund_amount, refund_reason = excluded.refund_reason,
+         metadata = vendas.payments.metadata || excluded.metadata;
 
   update vendas.greenn_vendas set espelhado_em = now(), erro = null where id = p_id;
   return 'ok';
@@ -323,3 +332,25 @@ create trigger trg_pedido_reembolso_greenn
 
 grant select, insert, update, delete on vendas.greenn_vendas, vendas.greenn_falcoins, vendas.falcoins_pendentes to service_role;
 grant select on vendas.greenn_falcoins, vendas.falcoins_pendentes to authenticated;
+
+-- ── Correção única (03/12/2026): valores antigos estavam ÷100 ─────────────
+-- A Greenn manda o valor em reais; o espelho dividia por 100. Recalcula total,
+-- subtotal (preço cheio da oferta) e desconto (cupom) de todos os pedidos e
+-- pagamentos Greenn com o valor pago (webhook com centavos > API arredondada).
+-- Já rodado; idempotente se rodar de novo.
+-- with wh as (
+--   select distinct on (e.sale_id) e.sale_id, (e.payload->'sale'->>'total')::numeric val
+--   from vendas.greenn_eventos e where e.payload->'sale'->>'total' ~ '^[0-9]+(\.[0-9]+)?$'
+--   order by e.sale_id, e.recebido_em desc
+-- ), v as (
+--   select g.id::text sid, round(coalesce(wh.val, nullif(g.dados->>'total','')::numeric, nullif(g.dados->>'amount','')::numeric), 2) val,
+--          nullif(g.dados->'offer'->>'amount_cents','')::numeric / 100.0 preco, nullif(g.dados->>'fee','')::numeric fee
+--   from vendas.greenn_vendas g left join wh on wh.sale_id = g.id::text where g.dados ? 'client'
+-- )
+-- update vendas.orders o set total = v.val, subtotal = greatest(v.val, coalesce(v.preco, v.val)),
+--        discount_amount = greatest(v.val, coalesce(v.preco, v.val)) - v.val
+--   from v where o.metadata->>'greenn_sale_id' = v.sid;
+-- (mesmo CTE) update vendas.payments p set amount = v.val,
+--        refund_amount = case when p.refund_amount is not null then v.val end,
+--        metadata = coalesce(p.metadata,'{}') || jsonb_strip_nulls(jsonb_build_object('taxa_greenn', v.fee))
+--   from v where p.gateway = 'greenn' and p.gateway_transaction_id = v.sid;
