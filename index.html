@@ -29,6 +29,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
      própria tag. NÃO reintroduzir aqui sem antes checar se há uso real. -->
 <!-- Ubique Shared Store — espelha CRUD do admin -->
 <script src="ubique-shared.js?v=139"></script>
+<script>/* Estúdio de gravação (estudio.html): a unidade espelhada dentro do quadro. Ver o bloco "embed=estudio" (perto do embed=provas). */window.__embedEstudio=/[?&]embed=estudio(&|$)/.test(location.search);</script>
 <!-- Renderers de blocos de aprendizagem (compartilhados com admin) -->
 <script src="learning-blocks-render.js?v=86"></script>
 <script src="raiox-render.js?v=6"></script>
@@ -17753,6 +17754,7 @@ const Auth = (function(){
   function canAccessModule(moduleId){
     if(isAdmin && isAdmin()) return true;
     if(!window.COURSE) return true; // sem matéria ativa conhecida → não bloqueia
+    if(window.__embedEstudio && window.EstudioEmbed && window.EstudioEmbed.materiaDoProfessor(window.COURSE._subjectId)) return true;
     // Dono da matéria (compra ou cortesia) ou aluno de turma da mentoria com ela:
     // entra em todos os módulos; cada unidade decide o próprio cadeado.
     if(window.Commerce && Commerce.temMateria && Commerce.temMateria(window.COURSE.id)) return true;
@@ -18109,6 +18111,8 @@ const Commerce = (function(){
     if(!course) return false;
     // Admin enxerga tudo.
     if(window.Auth && Auth.isAdmin && Auth.isAdmin()) return true;
+    // No Estúdio (embed=estudio), o professor grava as matérias dele como dono (o banco já deixa o professor ler as dele).
+    if(window.__embedEstudio && window.EstudioEmbed && window.EstudioEmbed.materiaDoProfessor(course._subjectId)) return true;
     // Posse vem do acesso real (matrículas, via aluno.meu_acesso).
     const a = (window.Auth && Auth.loadAccessData) ? Auth.loadAccessData() : null;
     if(a && a.allowed){
@@ -69562,9 +69566,12 @@ Renderers.unit.mount = function(stageEl, route){
   // Y2 — mesmo override do render(); garante que o mount lê o mesmo conjunto
   // de groups/blocks que foi renderizado.
   const unit = _unitWithStoreOverride(found.unit);
-  Store.markUnitView(unit.id);
-  // estatísticas de acesso (SQL 162): a visita e o tempo ativo nesta unidade
-  if(window.VisitasUnidade) VisitasUnidade.entrar(Util.unitDbId(unit));
+  // estatísticas de acesso (SQL 162): a visita e o tempo ativo nesta unidade. No Estúdio (embed=estudio) não contam,
+  // nem o "Continue de onde parou": é o professor gravando a aula.
+  if(!window.__embedEstudio){
+    Store.markUnitView(unit.id);
+    if(window.VisitasUnidade) VisitasUnidade.entrar(Util.unitDbId(unit));
+  }
 
   // FASE 2: enquanto o banco COMPLETO ainda vem em 2º plano, busca só as
   // questões DESTA unidade pra elas aparecerem já (em conexão lenta é a
@@ -81377,6 +81384,81 @@ window.RaioX = RaioX;
     window.open(location.pathname + location.hash, '_blank', 'noopener');
     if(window.Router && Router.go) Router.go('/provas');
   });
+})();
+
+/* A unidade dentro do Estúdio de gravação (estudio.html, ?embed=estudio#/m/mX/u/uY), 03/12/2026.
+   A mesma página da unidade que o aluno vê, sem a barra de cima, a coluna Conteúdos, os botões flutuantes e os avisos
+   de entrada (tour, novidades, boas-vindas): tudo o que aparece aqui entra na gravação. Não conta tempo de estudo,
+   presença nem acesso (guardas com window.__embedEstudio no App.render, no mount da unidade e no roteador) e mostra uma
+   seção por vez (_aplicarModoLeitura), para cada troca de seção virar capítulo. O estúdio fala com esta página por
+   window.EstudioEmbed: as seções, a atual, ir para outra, o tema do quadro (sem gravar na conta) e se a matéria é do
+   professor (ele grava como dono; o banco já deixa o professor ler as matérias dele). Fora desta unidade, os links
+   abrem noutra aba e o quadro continua nela. */
+(function(){
+  if(!window.__embedEstudio) return;
+  document.documentElement.classList.add('embed-estudio');
+  const estilo = document.createElement('style');
+  estilo.textContent = 'html.embed-estudio{--topbar-h:0px !important;--nav-h:0px !important}'
+    + 'html.embed-estudio body > .topbar, html.embed-estudio body > .subj-bar, html.embed-estudio #breadcrumb, html.embed-estudio .st-float,'
+    + ' html.embed-estudio #ajdBtn, html.embed-estudio .ubqc, html.embed-estudio .rede-barra, html.embed-estudio .unit-sidebar,'
+    + ' html.embed-estudio .tutor-fab, html.embed-estudio .study-recommendations{display:none !important}'
+    + 'html.embed-estudio .unit-layout{grid-template-columns:minmax(0,1fr) !important;gap:0 !important}'
+    + 'html.embed-estudio{scrollbar-width:none}html.embed-estudio::-webkit-scrollbar{display:none}';
+  document.head.appendChild(estilo);
+  // a unidade deste quadro (o id vem do endereço: #/m/mX[/c/cY]/u/uZ)
+  const unidadeDe = function(h){ const m = /\/u\/([^/?#]+)/.exec(String(h || '')); return m ? m[1] : ''; };
+  const minha = unidadeDe(location.hash);
+  let ultimo = location.hash;
+  const daqui = function(h){ return !!minha && unidadeDe(h) === minha; };
+  document.addEventListener('click', function(e){
+    const a = e.target.closest && e.target.closest('a[href^="#/"]');
+    if(!a || daqui(a.getAttribute('href'))) return;
+    e.preventDefault(); e.stopPropagation();
+    window.open(location.pathname + a.getAttribute('href'), '_blank', 'noopener');
+  }, true);
+  window.addEventListener('hashchange', function(){
+    if(daqui(location.hash)){ ultimo = location.hash; return; }
+    window.open(location.pathname + location.hash, '_blank', 'noopener');
+    location.replace(location.pathname + location.search + ultimo);
+  });
+  // tema do quadro: o estúdio escolhe; as preferências da conta que chegam depois não trocam
+  let temaFixo = null;
+  new MutationObserver(function(){
+    if(temaFixo && document.documentElement.getAttribute('data-theme') !== temaFixo) document.documentElement.setAttribute('data-theme', temaFixo);
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  // matérias do professor logado (vazio para quem não é professor; o admin já vê tudo)
+  let materias = null;
+  function carregarMaterias(tent){
+    if(!window._sb){ if((tent || 0) < 40) setTimeout(function(){ carregarMaterias((tent || 0) + 1); }, 250); return; }
+    window._sb.rpc('professor_materias').then(function(r){
+      materias = new Set(((r && r.data) || []).map(String));
+      if(materias.size && window.App && App.render && /\/u\//.test(location.hash)) App.render();
+    }, function(){ materias = new Set(); });
+  }
+  carregarMaterias(0);
+  function secoes(){
+    return Array.from(document.querySelectorAll('.unit-sidebar .side-group[data-group-id]')).map(function(g){
+      const t = g.querySelector('.sg-txt');
+      return { id: g.getAttribute('data-group-id'), titulo: t ? t.textContent.trim() : '' };
+    });
+  }
+  function atual(){ const st = document.getElementById('blockStage'); return st ? (st.getAttribute('data-sec-atual') || '') : ''; }
+  function ir(id){
+    const base = String(location.hash || '').split('?')[0];
+    if(!daqui(base) || !id) return false;
+    location.hash = base + '?g=' + encodeURIComponent(id);
+    return true;
+  }
+  function passo(d){
+    const ss = secoes(), i = ss.findIndex(function(x){ return x.id === atual(); }), j = i + d;
+    return (i >= 0 && j >= 0 && j < ss.length) ? ir(ss[j].id) : false;
+  }
+  window.EstudioEmbed = {
+    materiaDoProfessor: function(sid){ return !!(materias && sid != null && materias.has(String(sid))); },
+    pronta: function(){ return !!document.getElementById('blockStage'); },
+    secoes: secoes, atual: atual, ir: ir, passo: passo,
+    tema: function(v){ temaFixo = v === 'light' ? 'light' : 'dark'; document.documentElement.setAttribute('data-theme', temaFixo); },
+  };
 })();
 
 /* "O que mais cai na prova" para a Sala dos professores (?embed=mais-cai&materia=N):
@@ -95190,7 +95272,8 @@ const FontSize = {
   }
 };
 function _aplicarModoLeitura(modo){
-  const m = modo === 'continua' ? 'continua' : 'secao';
+  // no Estúdio, sempre uma seção por vez: cada troca de seção vira capítulo da gravação
+  const m = (modo === 'continua' && !window.__embedEstudio) ? 'continua' : 'secao';
   document.documentElement.setAttribute('data-leitura', m);
   document.querySelectorAll('.lm-btn[data-leitura]').forEach(x => x.classList.toggle('active', x.getAttribute('data-leitura') === m));
 }
@@ -95245,6 +95328,7 @@ let _savePrefsTimer = null;
    aluno veria o tour de novo a cada mudança de aparência. */
 let _prefsExtra = {};
 window._saveUserPrefs = function(){
+  if(window.__embedEstudio) return;   // o Estúdio muda o tema e a leitura só no quadro, sem mexer na conta
   const u = (window.Auth && Auth.getUser) ? Auth.getUser() : null;
   if(!u || !_ueUuidOk(u.id) || !window._sb) return;
   clearTimeout(_savePrefsTimer);
@@ -95303,7 +95387,7 @@ window._tourJaVisto = function(){ return !!(_prefsExtra && _prefsExtra.tour_vist
 // As preferências da conta já chegaram? (o quadro de Novidades só decide depois de saber do tour)
 window._prefsProntas = function(){ return _prefsCarregado; };
 // Modal de boas-vindas dos Falcoins: mesma regra do tour (marca no banco; sem saber, não mostra).
-window._boasVindasPodeMostrar = function(){ return _prefsCarregado && !(_prefsExtra && _prefsExtra.boas_vindas_vista); };
+window._boasVindasPodeMostrar = function(){ return !window.__embedEstudio && _prefsCarregado && !(_prefsExtra && _prefsExtra.boas_vindas_vista); };
 window._marcarBoasVindasVista = function(){
   if(_prefsExtra && _prefsExtra.boas_vindas_vista) return;
   _prefsExtra = Object.assign({}, _prefsExtra, { boas_vindas_vista: true, boas_vindas_vista_em: new Date().toISOString() });
@@ -95329,6 +95413,7 @@ let _tourEsperando = false;
 // 'pagina' = a pessoa está numa tela onde o tour não entra (só a próxima página reavalia);
 // 'ocupada' = uma janela aberta ou prestes a abrir (vale esperar); '' = pode abrir.
 function _tourImpedimento(){
+  if(window.__embedEstudio) return 'pagina';   // dentro do Estúdio tudo o que aparece entra na gravação
   const u = (window.Auth && Auth.getUser) ? Auth.getUser() : null;
   if(!u) return 'pagina';
   // cadastro do primeiro acesso por fazer: a mesma regra do roteador, que leva a pessoa para Conta
@@ -95590,6 +95675,7 @@ const Novidades = (function(){
   }
   // Chamado a cada página (App.render) e quando as preferências da conta chegam.
   function talvez(){
+    if(window.__embedEstudio) return;   // dentro do Estúdio o quadro entraria na gravação
     const r0 = rota(); if(!r0 || r0.view !== 'novidades') marcadasNaPagina.clear();
     pintarTopo();
     const k = chaveDono(); if(!k) return;
@@ -96515,7 +96601,8 @@ const App = {
     // a fonte única — assim "estudando X" reflete o agora e nunca congela.
     {
       const _newUnit = (route && route.view === 'unit' && route.params && route.params.unitId) ? String(route.params.unitId) : null;
-      if(user && String(window._currentUnitId || '') !== String(_newUnit || '')){
+      // no Estúdio (embed=estudio) é o professor gravando, não um aluno estudando: nada de presença nem tempo de estudo
+      if(user && !window.__embedEstudio && String(window._currentUnitId || '') !== String(_newUnit || '')){
         window._currentUnitId = _newUnit;
         if(typeof _onUnitChange === 'function') _onUnitChange(_newUnit);
         // Auto-timer do tempo de estudo (Fase 1): entra na unidade → dispara;
@@ -96619,12 +96706,12 @@ const App = {
     // via a tela de nova senha).
     // Código especial guardado antes de a conta existir (#/c/CÓDIGO sem conta): depois de entrar ou
     // criar a conta, volta ao cartão do presente para resgatar (o cartão esquece o código guardado).
-    if(user && user.role !== 'admin' && route.view !== 'codigo' && route.view !== 'novaSenha' && window.Codigos){
+    if(user && user.role !== 'admin' && !window.__embedEstudio && route.view !== 'codigo' && route.view !== 'novaSenha' && window.Codigos){
       const _codPend = Codigos.pendente();
       if(_codPend){ location.hash = '#/c/' + encodeURIComponent(_codPend); route = Router.parse(); }
     }
     // (o cartão do código vem antes do cadastro do perfil: a pessoa chegou pelo presente)
-    if(user && user.role !== 'admin'
+    if(user && user.role !== 'admin' && !window.__embedEstudio
        && route.view !== 'account' && route.view !== 'login' && route.view !== 'novaSenha' && route.view !== 'codigo'
        && window.Profile && Profile.needsOnboarding(user.id)){
       location.hash = '#/conta';
