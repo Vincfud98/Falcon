@@ -44,6 +44,9 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 <script src="tutor-midia.js?v=4"></script>
 <link rel="stylesheet" href="video-transcricao.css?v=4">
 <script src="video-transcricao.js?v=5"></script>
+<!-- Anexos nos comentários (SQL 213, 04/12): só professor e equipe anexam; o aluno baixa. Também os links clicáveis. -->
+<link rel="stylesheet" href="comentario-anexos.css?v=1">
+<script src="comentario-anexos.js?v=1"></script>
 
 <!-- ═══════════════════════════════════════════════════════════════════
      1 · TOKENS — design system variables (copied from style guide §1)
@@ -5269,6 +5272,9 @@ html[data-theme="light"] .bf-select{color-scheme:light}
 .comments-block .cmt-thread{margin-top:.4rem}
 /* Rodapé do compose: checkbox (esq) + Publicar (dir) na mesma linha */
 .comments-block .cmt-compose-foot{display:flex;align-items:center;justify-content:space-between;gap:.8rem}
+/* à esquerda: o clipe de anexo (professor e equipe, SQL 213) e o "Publicar também no Fórum" */
+.comments-block .cmt-foot-esq{display:flex;align-items:center;flex-wrap:wrap;gap:.6rem .9rem;min-width:0}
+.comments-block .cmt-reply-compose .cmt-input-wrap .cmt-compose-foot .cmt-submit{align-self:center}
 .comments-bare .cmt-compose{margin-bottom:1rem}
 .comments-bare .cmt-count{margin-bottom:.6rem}
 /* Checkbox no padrão do design system (saas) */
@@ -19479,6 +19485,8 @@ const Store = (function(){
     }, 200);
   }
   function _emit(){ _rev++; _subs.forEach(fn => { try{ fn(_state); }catch(e){ console.error(e); } }); }
+  // comentários recém-publicados → a promessa da gravação no banco (Store.comentarioGravado; anexos, SQL 213)
+  const _comentariosGravando = new Map();
 
   // ────────────────────────────────────────────────────────────────────
   // Fase 4c — Supabase sync de respostas Quiz/Essay
@@ -19892,8 +19900,8 @@ const Store = (function(){
   // ────────────────────────────────────────────────────────────────────
   async function _syncCommentToSupabase(comment, unitId, blockId){
     const userId = _currentSupaUserId();
-    if(!userId || !window._sb) return;
-    if(!_UUID_RE.test(String(comment.id||''))) return; // só sincroniza comentários com UUID
+    if(!userId || !window._sb) return { error: 'Sem sessão ativa. Entre de novo.' };
+    if(!_UUID_RE.test(String(comment.id||''))) return {}; // só sincroniza comentários com UUID
     try{
       const row = {
         id: comment.id,
@@ -19903,11 +19911,13 @@ const Store = (function(){
         parent_id: (comment.parentId && _UUID_RE.test(comment.parentId)) ? comment.parentId : null,
         text: String(comment.text||''),
         metadata: Object.assign({ mentions: comment.mentions || [], author: comment.author || null },
-                                comment.videoT != null ? { video_t: comment.videoT } : {})
+                                comment.videoT != null ? { video_t: comment.videoT } : {},
+                                (comment.anexos && comment.anexos.length) ? { anexos: comment.anexos } : {})
       };
       const { error } = await window._sb.schema('aluno').from('discussion_comments').insert(row);
-      if(error) console.warn('[comment sync insert]', error);
-    }catch(e){ console.warn('[comment sync exception]', e); }
+      if(error){ console.warn('[comment sync insert]', error); return { error: error.message || String(error) }; }
+      return {};
+    }catch(e){ console.warn('[comment sync exception]', e); return { error: (e && e.message) || 'erro de rede' }; }
   }
 
   async function _syncCommentEditToSupabase(commentId, newText, comment){
@@ -19917,7 +19927,8 @@ const Store = (function(){
     try{
       const patch = { text: String(newText||''), edited_at: new Date().toISOString(), updated_at: new Date().toISOString() };
       if(comment) patch.metadata = Object.assign({ mentions: comment.mentions || [], author: comment.author || null },
-                                                 comment.videoT != null ? { video_t: comment.videoT } : {});
+                                                 comment.videoT != null ? { video_t: comment.videoT } : {},
+                                                 (comment.anexos && comment.anexos.length) ? { anexos: comment.anexos } : {});
       const { error } = await window._sb.schema('aluno').from('discussion_comments')
         .update(patch)
         .eq('id', commentId).eq('user_id', userId);
@@ -19927,16 +19938,17 @@ const Store = (function(){
 
   async function _syncCommentDeleteToSupabase(commentId){
     const userId = _currentSupaUserId();
-    if(!userId || !window._sb) return;
-    if(!_UUID_RE.test(String(commentId||''))) return;
+    if(!userId || !window._sb) return { error: 'sem sessão' };
+    if(!_UUID_RE.test(String(commentId||''))) return {};
     try{
       // o administrador apaga comentário de qualquer aluno (a regra do banco decide: is_admin()); o aluno, só o seu
       const admin = !!(window.Auth && Auth.isAdmin && Auth.isAdmin());
       let q = window._sb.schema('aluno').from('discussion_comments').delete().eq('id', commentId);
       if(!admin) q = q.eq('user_id', userId);
       const { error } = await q;
-      if(error) console.warn('[comment delete sync]', error);
-    }catch(e){ console.warn('[comment delete sync exception]', e); }
+      if(error){ console.warn('[comment delete sync]', error); return { error: error.message || String(error) }; }
+      return {};
+    }catch(e){ console.warn('[comment delete sync exception]', e); return { error: (e && e.message) || 'erro de rede' }; }
   }
 
   /** Hidrata comentários de um bloco específico (forum aberto: lê de TODOS
@@ -20019,7 +20031,8 @@ const Store = (function(){
           parentId: row.parent_id || null,
           createdAt: row.created_at ? new Date(row.created_at).getTime() : Date.now(),
           editedAt: row.edited_at ? new Date(row.edited_at).getTime() : null,
-          videoT: (meta.video_t != null && isFinite(meta.video_t)) ? Number(meta.video_t) : null
+          videoT: (meta.video_t != null && isFinite(meta.video_t)) ? Number(meta.video_t) : null,
+          anexos: Array.isArray(meta.anexos) ? meta.anexos.filter(a => a && typeof a.caminho === 'string' && a.caminho) : []
         };
       });
       // Preserva comentários LOCAIS (UUID) que ainda não chegaram ao banco
@@ -22631,15 +22644,22 @@ const Store = (function(){
         parentId: parentId || null,
         createdAt: Date.now(),
         // minuto do vídeo (comentários embaixo do vídeo, SQL 143)
-        videoT: (extra && extra.video_t != null && isFinite(extra.video_t)) ? Math.round(Number(extra.video_t)) : null
+        videoT: (extra && extra.video_t != null && isFinite(extra.video_t)) ? Math.round(Number(extra.video_t)) : null,
+        // anexos do professor ou da equipe (SQL 213): os arquivos já subiram; o banco confere quem anexa
+        anexos: (extra && Array.isArray(extra.anexos)) ? extra.anexos : []
       };
       _state.comments[blockId].push(comment);
       _persist(); _emit();
-      // Fase 4d — fire-and-forget sync Supabase
-      _syncCommentToSupabase(comment, unitId, blockId).catch(()=>{});
+      // Fase 4d — fire-and-forget sync Supabase (quem anexou espera a resposta: Store.comentarioGravado)
+      const _grav = _syncCommentToSupabase(comment, unitId, blockId).catch(e => ({ error: (e && e.message) || 'erro' }));
+      _comentariosGravando.set(String(cid), _grav);
+      _grav.then(() => setTimeout(() => _comentariosGravando.delete(String(cid)), 60000));
       // Notifica cada mencionado (não si mesmo) — passa por UbiqueStore
       if(window.Notifications){
-        const excerpt = String(text||'').slice(0, 160);
+        // comentário só com anexo: o aviso diz o que chegou
+        const _nAn = comment.anexos.length;
+        const excerpt = String(text||'').slice(0, 160)
+          || (_nAn ? (_nAn === 1 ? 'Enviou um arquivo: ' + (comment.anexos[0].nome || 'anexo') : 'Enviou ' + _nAn + ' arquivos') : '');
         // Resolve módulo/capítulo a partir da unidade (via UbiqueStore) para
         // montar a rota real no clique da notificação — sem depender só do
         // hash atual (que pode estar vazio em alguns contextos).
@@ -22763,12 +22783,28 @@ const Store = (function(){
     getComments(blockId){
       return (_state.comments||{})[blockId] || [];
     },
+    // A gravação de um comentário recém-publicado: { error } se o banco recusou (quem anexou arquivo espera por ela)
+    comentarioGravado(commentId){
+      return _comentariosGravando.get(String(commentId)) || Promise.resolve({});
+    },
     deleteComment(blockId, commentId){
       if(!_state.comments || !_state.comments[blockId]) return;
+      // Os arquivos anexados ao comentário e às respostas dele (que o banco apaga junto) saem do balde
+      // depois que o banco apagar o comentário (SQL 213). Quem não pode apagar um arquivo (o aluno, no
+      // arquivo do professor) não apaga: ele só deixa de abrir, porque não está mais em comentário nenhum.
+      const _todos = _state.comments[blockId];
+      const _ids = new Set([String(commentId)]);
+      for(let _mudou = true; _mudou;){
+        _mudou = false;
+        _todos.forEach(c => { if(c.parentId && _ids.has(String(c.parentId)) && !_ids.has(String(c.id))){ _ids.add(String(c.id)); _mudou = true; } });
+      }
+      const _caminhos = _todos.filter(c => _ids.has(String(c.id))).flatMap(c => (c.anexos || []).map(a => a && a.caminho).filter(Boolean));
       _state.comments[blockId] = _state.comments[blockId].filter(c => c.id !== commentId);
       _persist(); _emit();
       // Fase 4d — fire-and-forget sync Supabase
-      _syncCommentDeleteToSupabase(commentId).catch(()=>{});
+      _syncCommentDeleteToSupabase(commentId).then(r => {
+        if(!(r && r.error) && _caminhos.length && window.ComentarioAnexos) window.ComentarioAnexos.apagar(_caminhos);
+      }).catch(()=>{});
     },
     editComment(blockId, commentId, newText){
       if(!_state.comments || !_state.comments[blockId]) return;
@@ -32252,6 +32288,7 @@ function _buildCommentThread(block, ctx){
           ${c.editedAt ? '<span class="cmt-edited-tag">editado</span>' : ''}
         </div>
         <div class="cmt-text">${(typeof window.linkifyMentions === 'function') ? window.linkifyMentions((c.text||'').trim(), c.mentions) : Util.esc((c.text||'').trim())}</div>
+        ${(window.ComentarioAnexos && c.anexos && c.anexos.length) ? window.ComentarioAnexos.html(c.anexos) : ''}
         <div class="cmt-actions">
           <button class="cmt-action-btn" data-action="reply" data-comment-id="${Util.attr(c.id)}">Responder</button>
           ${isOwn ? `<button class="cmt-action-btn" data-action="edit-comment" data-comment-id="${Util.attr(c.id)}">Editar</button>` : ''}
@@ -32268,6 +32305,13 @@ function _buildCommentThread(block, ctx){
 }
 
 /* COMMENTS — forum/discussion block */
+// Anexo no comentário (SQL 213, 04/12): só a equipe (admin) e o professor com conta ligada veem o clipe.
+// O banco confere de novo (regras do balde e o gatilho aluno._comentario_anexos).
+function _podeAnexarComentario(){
+  if(!window.ComentarioAnexos || !window.MOCK_USER) return false;
+  if(window.Visitante && window.Visitante.ativo && window.Visitante.ativo()) return false;
+  return !!((window.Auth && Auth.isAdmin && Auth.isAdmin()) || (window._profDaConta && window._profDaConta(window.MOCK_USER.id)));
+}
 Blocks.comments = {
   render(block, ctx){
     const initials = window.MOCK_USER ? Util.initials(window.MOCK_USER.name) : '?';
@@ -32283,8 +32327,10 @@ Blocks.comments = {
         <div class="cmt-avatar" data-cmt-avatar-uid="${Util.attr((window.MOCK_USER && window.MOCK_USER.id)||'')}">${Util.esc(initials)}</div>
         <div class="cmt-input-wrap">
           <textarea class="cmt-textarea" id="cmtInput-${Util.attr(block.id)}" placeholder="Escreva seu comentário..."></textarea>
+          ${_podeAnexarComentario() ? window.ComentarioAnexos.escolhidosHtml() : ''}
           <div class="cmt-compose-foot">
-            ${(ctx && ctx.question) ? `<label class="ucheck cmt-forum-check"><input type="checkbox" class="cmt-forum-cb"><span class="ucheck-box"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></span><span>Publicar também no Fórum (com a questão anexada)</span></label>` : '<span></span>'}
+            <div class="cmt-foot-esq">${_podeAnexarComentario() ? window.ComentarioAnexos.botaoHtml() : ''}
+            ${(ctx && ctx.question) ? `<label class="ucheck cmt-forum-check"><input type="checkbox" class="cmt-forum-cb"><span class="ucheck-box"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></span><span>Publicar também no Fórum (com a questão anexada)</span></label>` : ''}</div>
             <button class="cmt-submit" data-action="post-comment">Publicar</button>
           </div>
         </div>
@@ -32347,7 +32393,34 @@ Blocks.comments = {
       const cntEl = wrap.querySelector('.cmt-count');
       if(cntEl) cntEl.textContent = built.count + ' comentário' + (built.count===1?'':'s');
       hydrateCmtAvatars(wrap);
+      if(window.ComentarioAnexos) window.ComentarioAnexos.montar(threadEl);   // miniaturas das imagens anexadas
       if(ctx && typeof ctx.aoMudar === 'function') ctx.aoMudar();   // a barra recolhida do vídeo
+    }
+    const _podeAnexar = _podeAnexarComentario();
+    if(_podeAnexar) window.ComentarioAnexos.ligarCompositor(wrap.querySelector('.cmt-compose'));
+    if(window.ComentarioAnexos) window.ComentarioAnexos.montar(wrap.querySelector('.cmt-thread'));
+    // Publicar com anexo (professor e equipe): os arquivos sobem primeiro; o comentário só fica se o banco
+    // aceitar (senão some da tela, os arquivos saem do balde e o texto volta para a caixa).
+    async function _publicarComAnexos(btn, caixa, text, parentId){
+      const arquivos = window.ComentarioAnexos.escolhidos(caixa);
+      const rotulo = btn.textContent;
+      const volta = () => { btn.textContent = rotulo; btn.disabled = false; btn.classList.remove('ca-enviando'); };
+      btn.disabled = true; btn.classList.add('ca-enviando');
+      const up = await window.ComentarioAnexos.enviar(arquivos, t => { btn.textContent = t; });
+      if(up.error){ volta(); if(window.ueToast) window.ueToast(up.error, 'error'); return false; }
+      btn.textContent = 'Publicando…';
+      // a lista só redesenha depois da resposta do banco: a caixa (com o texto e os arquivos) fica até lá
+      const c = Store.addComment(block.id, text, parentId, ctx && ctx.unitId, Object.assign({}, _extraDoComentario() || {}, { anexos: up.anexos }));
+      const g = await Store.comentarioGravado(c && c.id);
+      volta();
+      if(g && g.error){
+        Store.deleteComment(block.id, c.id);   // sai da memória; os arquivos saem do balde
+        if(window.ueToast) window.ueToast('O comentário não foi publicado: ' + g.error, 'error');
+        return false;
+      }
+      window.ComentarioAnexos.limpar(caixa);
+      refreshThread();
+      return true;
     }
 
     // Comentário embaixo do vídeo: guarda o minuto (quando o player informa) e o
@@ -32398,9 +32471,22 @@ Blocks.comments = {
     }
 
     // Post top-level comment
-    wrap.querySelector('[data-action="post-comment"]').addEventListener('click', () => {
+    wrap.querySelector('[data-action="post-comment"]').addEventListener('click', async (ev) => {
       const textarea = wrap.querySelector('.cmt-textarea');
       const text = textarea.value.trim();
+      const caixa = wrap.querySelector('.cmt-compose');
+      if(_podeAnexar && window.ComentarioAnexos.escolhidos(caixa).length){
+        const btn = ev.currentTarget;
+        if(btn.disabled) return;
+        if(!(await _publicarComAnexos(btn, caixa, text, null))) return;
+        const fcb = wrap.querySelector('.cmt-forum-cb');
+        if(fcb && fcb.checked && text && ctx && ctx.question && typeof window._forumPublishQuestionComment === 'function'){
+          window._forumPublishQuestionComment(ctx, text);
+          fcb.checked = false;
+        }
+        textarea.value = '';
+        return;
+      }
       if(!text) return;
       Store.addComment(block.id, text, null, ctx && ctx.unitId, _extraDoComentario());
       const fcb = wrap.querySelector('.cmt-forum-cb');
@@ -32477,8 +32563,13 @@ Blocks.comments = {
         form.setAttribute('data-for', parentId);
         form.innerHTML = '<div class="cmt-avatar" data-cmt-avatar-uid="'+Util.attr((window.MOCK_USER && window.MOCK_USER.id)||'')+'" style="width:28px;height:28px;font-size:.5rem">'+Util.esc(Util.initials(window.MOCK_USER.name))+'</div>'
           +'<div class="cmt-input-wrap"><textarea class="cmt-textarea" placeholder="Escreva sua resposta..."></textarea>'
-          +'<button class="cmt-submit" data-action="submit-reply" data-parent-id="'+Util.attr(parentId)+'">Responder</button></div>';
+          +(_podeAnexar
+            ? window.ComentarioAnexos.escolhidosHtml() + '<div class="cmt-compose-foot"><div class="cmt-foot-esq">' + window.ComentarioAnexos.botaoHtml() + '</div>'
+              + '<button class="cmt-submit" data-action="submit-reply" data-parent-id="'+Util.attr(parentId)+'">Responder</button></div>'
+            : '<button class="cmt-submit" data-action="submit-reply" data-parent-id="'+Util.attr(parentId)+'">Responder</button>')
+          +'</div>';
         item.after(form);
+        if(_podeAnexar) window.ComentarioAnexos.ligarCompositor(form);
         const replyTa = form.querySelector('.cmt-textarea');
         // Auto-preenche "@handle " do autor do comentário-pai. Assim a
         // resposta JÁ menciona a pessoa e ela é notificada pelo caminho de
@@ -32513,6 +32604,11 @@ Blocks.comments = {
         const parentId = submitReply.getAttribute('data-parent-id');
         const form = submitReply.closest('.cmt-reply-compose');
         const text = form.querySelector('.cmt-textarea').value.trim();
+        if(_podeAnexar && window.ComentarioAnexos.escolhidos(form).length){
+          if(submitReply.disabled) return;
+          _publicarComAnexos(submitReply, form, text, parentId);   // deu certo: a lista redesenha e a caixa some
+          return;
+        }
         if(!text) return;
         Store.addComment(block.id, text, parentId, ctx && ctx.unitId, _extraDoComentario());
         refreshThread();
@@ -32980,6 +33076,11 @@ window.parseMentions = parseMentions;
    Texto que não é menção continua escapado normalmente. Usado ao
    renderizar comentários. */
 function linkifyMentions(text, mentionsMeta){
+  // os links do texto viram clicáveis (pedido do dono, 04/12); as menções seguem como sempre, no resto do texto
+  if(window.ComentarioAnexos && window.ComentarioAnexos.linkificar) return window.ComentarioAnexos.linkificar(text, t => _mencoesHtml(t, mentionsMeta));
+  return _mencoesHtml(text, mentionsMeta);
+}
+function _mencoesHtml(text, mentionsMeta){
   const safe = Util.esc(text || '');
   return safe.replace(/@([a-z0-9_.]{3,24})/gi, (full, h) => {
     // Contato — "@admin" é reservado: chama todos os administradores.
