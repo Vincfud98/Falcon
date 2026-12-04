@@ -20454,6 +20454,7 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
       try{ if(typeof renderUnitCards === 'function') renderUnitCards(); }catch(e){ console.warn('[renderUnitCards]', e); }
       try{ if(typeof renderVerbeteCards === 'function') renderVerbeteCards(); }catch(e){ console.warn('[renderVerbeteCards]', e); }
       _hideBootOverlay();
+      try{ _abrirQuestaoDoEndereco(); }catch(e){ console.warn('[questao do endereço]', e); }
     });
   }
 
@@ -27134,6 +27135,18 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
   }
 
   document.getElementById('newQuestionBtn').addEventListener('click', () => openQuestionModal());
+  // "Abrir a questão" do aviso de gêmeas da importação (04/12/2026): admin.html?questao=<id> abre o editor da
+  // questão depois que o painel carregou, na aba Banco de questões. Abre numa aba nova do navegador, então a
+  // importação que estava na outra aba não se perde.
+  function _abrirQuestaoDoEndereco(){
+    let alvo = null;
+    try{ alvo = new URLSearchParams(location.search).get('questao'); }catch(_){}
+    if(!alvo) return;
+    const q = (questionsCache || []).find(function(x){ return String(x.id) === String(alvo); });
+    if(!q){ alert('Esta questão não está no Banco (pode ter sido apagada).'); return; }
+    document.querySelector('#group-questoes .tab[data-tab="questions"]')?.click();
+    openQuestionModal(q.id);
+  }
   // Q3b — "Criar nova no banco" a partir de uma unidade: abre o editor do banco
   // e, ao salvar, insere a referência no bloco (ver hook no save).
   // Pacote G — Criar uma DISCURSIVA no banco a partir da unidade.
@@ -67375,7 +67388,49 @@ No primeiro acesso, a plataforma vai pedir para você criar a sua senha nova.`;
     try{ parsed = JSON.parse(caixa.value); }
     catch(e){ return { estado: 'invalido', erro: e.message, caixa: caixa }; }
     if(typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return { estado: 'invalido', erro: 'o JSON deve ser um objeto { … }', caixa: caixa };
+    const importacao = _ueJsonCruImportacao(bid, parsed);
+    if(importacao) return { estado: 'invalido', importacao: true, erro: importacao, caixa: caixa };
     return { estado: 'valido', parsed: parsed, caixa: caixa };
+  }
+  // Formato de IMPORTAÇÃO colado na caixa do JSON de um bloco de questões (04/12/2026): grupos com as questões
+  // escritas dentro ("questions") não entram no Banco, e o bloco de discursivas nem os mostra. Recusa só o que é
+  // NOVO (bloco antigo que já estava gravado assim continua editável) e aponta o "+ Criar no banco".
+  function _ueQuestoesSoltas(content){
+    const c = content || {};
+    const soltas = [];
+    (Array.isArray(c.groups) ? c.groups : []).forEach(function(g){
+      if(g && g.bank_question_id == null && Array.isArray(g.questions) && g.questions.length) soltas.push(JSON.stringify(g));
+    });
+    (Array.isArray(c.ungrouped) ? c.ungrouped : []).forEach(function(q){
+      if(q && q.bank_question_id == null && q.bank_id == null) soltas.push(JSON.stringify(q));
+    });
+    return soltas;
+  }
+  function _ueJsonCruImportacao(bid, novo){
+    const b = (ueAllBlocksCache || []).find(function(x){ return String(x.id) === String(bid); })
+      || (ueBlocksCache || []).find(function(x){ return String(x.id) === String(bid); });
+    if(!b || ['objective_questions', 'quiz', 'essay'].indexOf(b.type) < 0) return '';
+    const antes = new Set(_ueQuestoesSoltas(b.content));
+    if(!_ueQuestoesSoltas(novo).some(function(x){ return !antes.has(x); })) return '';
+    return 'Este JSON está no formato de importação de questões. Colado aqui, ele não cria as questões no Banco'
+      + (b.type === 'essay' ? ' e o aluno não as vê' : ' (ficam soltas no bloco, fora do Banco)')
+      + '. Tire o JSON desta caixa e use o botão "+ Criar no banco" deste bloco: cole o JSON lá e clique em "Importar tudo".';
+  }
+  // Aviso logo abaixo da caixa do JSON (texto vazio = tira o aviso).
+  function _ueJsonCruAviso(bid, texto){
+    _ueJsonCruCaixas(bid).forEach(function(ta){
+      const prox = ta.nextElementSibling;
+      let av = (prox && prox.classList && prox.classList.contains('ue-json-aviso')) ? prox : null;
+      if(!texto){ if(av) av.remove(); return; }
+      if(!av){
+        av = document.createElement('div');
+        av.className = 'ue-json-aviso';
+        av.setAttribute('role', 'alert');
+        av.style.cssText = 'margin-top:.4rem;padding:.45rem .65rem;border-left:3px solid var(--red);background:var(--bg-elev);border-radius:var(--radius);font-size:.74rem;line-height:1.5;color:var(--text)';
+        ta.insertAdjacentElement('afterend', av);
+      }
+      av.textContent = texto;
+    });
   }
   // Reescreve as caixas de JSON cru com o conteúdo gravado — MENOS a que o admin
   // ainda está editando (marca manual), que só volta a ser sincronizada depois.
@@ -74424,6 +74479,120 @@ No primeiro acesso, a plataforma vai pedir para você criar a sua senha nova.`;
     }
     return null;
   }
+  // ── Onde estão as gêmeas (04/12/2026, pedido do dono): o aviso de "mesmo texto" diz quando cada uma
+  // foi criada, em que unidade está e traz o link para abrir a questão numa aba nova (a importação desta
+  // aba não se perde). Sem dado confiável das unidades, o aviso não afirma "em nenhuma unidade".
+  function _ueQuandoFoi(iso){
+    const d = iso ? new Date(iso) : null;
+    if(!d || isNaN(d.getTime())) return '';
+    const hoje = new Date();
+    const ontem = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - 1);
+    const igual = function(a, b){ return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate(); };
+    const dois = function(n){ return String(n).padStart(2, '0'); };
+    const hora = dois(d.getHours()) + 'h' + dois(d.getMinutes());
+    if(igual(d, hoje)) return 'hoje às ' + hora;
+    if(igual(d, ontem)) return 'ontem às ' + hora;
+    return 'em ' + dois(d.getDate()) + '/' + dois(d.getMonth() + 1) + '/' + d.getFullYear() + ' às ' + hora;
+  }
+  // Blocos de questões que apontam para cada id: { id: [bloco, …] }, lido do banco na hora (todas as páginas).
+  async function _ueOndeEstaoAsQuestoes(ids){
+    const alvo = new Set(ids.map(String));
+    const onde = {};
+    alvo.forEach(function(id){ onde[id] = []; });
+    const r = await _fetchAllRowsAdm(function(){
+      return conteudo().from('unit_blocks').select('id,unit_id,section_id,title,type,content').in('type', ['objective_questions', 'quiz', 'essay']);
+    }, 'id', 'unit_blocks (gêmeas da importação)');
+    if(r.error) return null;
+    (r.data || []).forEach(function(b){
+      const c = b.content || {};
+      const refs = [].concat(Array.isArray(c.groups) ? c.groups : [], Array.isArray(c.items) ? c.items : []);
+      const vistos = {};
+      refs.forEach(function(x){
+        const k = (x && x.bank_question_id != null) ? String(x.bank_question_id) : '';
+        if(k && alvo.has(k) && !vistos[k]){ vistos[k] = 1; onde[k].push(b); }
+      });
+    });
+    return onde;
+  }
+  function _ueRotuloDoUso(b){
+    const US = window.UbiqueStore;
+    const u = US ? (US.units.list() || []).find(function(x){ return String(x.id) === String(b.unit_id); }) : null;
+    const s = (US && US.unit_sections) ? (US.unit_sections.list() || []).find(function(x){ return String(x.id) === String(b.section_id); }) : null;
+    const nome = u ? (u.title || ('Unidade ' + (u.number || u.id))) : ('unidade ' + b.unit_id);
+    return '"' + nome + '"' + (s && s.title ? ', seção "' + s.title + '"' : '');
+  }
+  function _ueRotuloDoJson(html){
+    const t = String(html || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/\s+/g, ' ').trim();
+    return t.length > 90 ? t.slice(0, 88).replace(/\s+\S*$/, '') + '…' : t;
+  }
+  // Quantas assertivas do JSON a gêmea C/E tem com o texto idêntico.
+  function _ueItensIguais(qid, objQs){
+    const deles = new Set((tfItemsCache || []).filter(function(t){ return String(t.question_id) === String(qid); })
+      .map(function(t){ return _ueNormTexto(t.assertiva); }));
+    return objQs.filter(function(q){ return deles.has(_ueNormTexto(q.statement || q.assertion)); }).length;
+  }
+  function _ueAvisoGemeasHTML(gemeas, onde, target){
+    const itens = gemeas.map(function(x){
+      const q = x.questao;
+      const partes = [];
+      const quando = _ueQuandoFoi(q.created_at);
+      if(quando) partes.push('criada ' + quando);
+      if(onde){
+        const usos = onde[String(q.id)] || [];
+        partes.push(usos.length ? 'está em ' + usos.map(_ueRotuloDoUso).join('; ') : 'ainda em nenhuma unidade');
+      }
+      const iguais = (x.iguais != null) ? ' (' + x.iguais + ' de ' + x.total + ' itens com o mesmo texto)' : '';
+      return '<li style="margin:.15rem 0">"' + esc(x.rotulo || 'sem texto') + '"' + esc(iguais)
+        + (partes.length ? ': ' + esc(partes.join(', ')) : '') + '. '
+        + '<a href="admin.html?questao=' + encodeURIComponent(q.id) + '" target="_blank" rel="noopener" style="color:var(--accent);white-space:nowrap">Abrir a questão</a></li>';
+    }).join('');
+    const n = gemeas.length;
+    const destino = target === 'unit'
+      ? 'Ao continuar, nada é duplicado: elas entram <strong>neste bloco</strong> e recebem o que o JSON trouxer a mais (padrão da banca, critérios, gabaritos, modelos).'
+      : target === 'mock_exam'
+        ? 'Ao continuar, nada é duplicado: elas entram <strong>neste simulado</strong> e recebem o que o JSON trouxer a mais (padrão da banca, critérios, gabaritos, modelos).'
+        : 'Ao continuar, nada é duplicado e elas continuam <strong>só no Banco, em nenhuma unidade</strong>: esta janela foi aberta pelo Banco de questões, não pelo "+ Criar no banco" de um bloco.';
+    return '<strong>' + n + '</strong> ' + (n === 1 ? 'questão do seu JSON já existe' : 'questões do seu JSON já existem') + ' no Banco com o MESMO texto:'
+      + '<ul style="margin:.3rem 0 .4rem;padding-left:1.2rem;font-size:.76rem;color:var(--text-dim)">' + itens + '</ul>'
+      + destino
+      + '<div style="display:flex;gap:.5rem;margin-top:.6rem">'
+      + '<button type="button" class="btn" onclick="ueOqBulkImportConfirmar()" style="background:var(--accent);color:var(--bg);border:0;font-weight:600;padding:.35rem .9rem;border-radius:var(--radius);cursor:pointer">Continuar sem duplicar</button>'
+      + '<button type="button" class="btn btn-ghost" onclick="ueOqBulkImportCancelar()" style="padding:.35rem .9rem;cursor:pointer">Cancelar</button>'
+      + '</div>';
+  }
+  // Bloco de destino que não aceita as questões do JSON (04/12/2026): antes gravava no Banco assim mesmo e só
+  // avisava, miúdo, que não entraram no bloco. Agora a importação para ANTES de gravar e diz qual bloco usar.
+  // Devolve o HTML do aviso, ou '' quando pode seguir.
+  function _ueImportDestinoErro(blk, groups){
+    let objetivas = 0, discursivas = 0;
+    groups.forEach(function(g){
+      const qs = Array.isArray(g.questions) ? g.questions : [];
+      discursivas += qs.filter(function(q){ return q && q.type === 'essay'; }).length;
+      if(qs.some(function(q){ return q && q.type !== 'essay'; })) objetivas++;
+    });
+    const nada = '<strong>Nada foi importado.</strong> ';
+    if(!blk) return nada + 'O bloco desta importação não está aberto no editor. Feche esta janela, abra a seção do bloco e clique de novo no "+ Criar no banco" dele.';
+    const ehDisc = blk.type === 'essay';
+    const ehObj = blk.type === 'objective_questions' || blk.type === 'quiz';
+    if(!ehDisc && !ehObj) return nada + 'Este bloco não recebe questões. Use o "+ Criar no banco" de um bloco de questões.';
+    if(ehDisc && !objetivas) return '';
+    if(ehObj && !discursivas) return '';
+    const tiposCertos = ehDisc ? ['objective_questions', 'quiz'] : ['essay'];
+    const lista = (ueAllBlocksCache || []).filter(function(b){ return tiposCertos.indexOf(b.type) >= 0; }).map(function(b){
+      const s = (ueSectionsCache || []).find(function(x){ return String(x.id) === String(b.section_id); });
+      return '<li>"' + esc(b.title || '(sem título)') + '"' + (s && s.title ? ', na seção "' + esc(s.title) + '"' : '') + '</li>';
+    });
+    const nomeCerto = ehDisc ? 'Questões objetivas' : 'Questões discursivas';
+    const oQueTem = ehDisc
+      ? '<strong>' + objetivas + '</strong> grupo(s) de questões <strong>objetivas</strong> (Certo ou Errado ou múltipla escolha)'
+      : '<strong>' + discursivas + '</strong> questão(ões) <strong>discursiva(s)</strong>';
+    return nada + 'Este bloco é de questões <strong>' + (ehDisc ? 'discursivas' : 'objetivas') + '</strong> e o JSON tem ' + oQueTem + ', que ele não guarda. '
+      + 'Feche esta janela e use o "+ Criar no banco" de um bloco de ' + nomeCerto
+      + (lista.length
+        ? '. Nesta unidade:<ul style="margin:.3rem 0 0;padding-left:1.2rem;font-size:.76rem;color:var(--text-dim)">' + lista.join('') + '</ul>'
+        : '. Esta unidade ainda não tem nenhum: crie um bloco de ' + nomeCerto + ' na seção certa.')
+      + ((objetivas && discursivas) ? '<div style="margin-top:.35rem">O JSON mistura discursivas e objetivas: separe em dois, um para cada bloco.</div>' : '');
+  }
   // Completa um grupo C/E: adiciona SÓ os itens que faltam (dedup por identidade),
   // reusando os já existentes. Retorna { itemIds (os DESTA importação), gabAdded }.
   /* TF-NUM-INICIO */
@@ -75043,6 +75212,10 @@ No primeiro acesso, a plataforma vai pedir para você criar a sua senha nova.`;
     (parsed.ungrouped || []).forEach(function(q){ groups.push({ title: '', description: '', origin: '', reference_text: '', reference_image: '', ano: q.ano || null, concurso: q.concurso || '', questions: [q] }); });
     groups.forEach(function(g){ if(!g.concurso) g.concurso = parsed.concurso || ''; });
     if(!groups.length){ show('Nenhum grupo/questão encontrado no JSON.', false); return; }
+    if(target === 'unit'){
+      const erroDestino = _ueImportDestinoErro(ret ? _ueGetBlock(ret.bid) : null, groups);
+      if(erroDestino){ show(erroDestino, false); return; }
+    }
 
     // Caches frescos ANTES do import — o dedup por código do grupo e por item
     // (completar grupo existente sem duplicar) depende de questionsCache/tfItemsCache
@@ -75059,28 +75232,31 @@ No primeiro acesso, a plataforma vai pedir para você criar a sua senha nova.`;
     // Só vale pro caminho SEM origin (Ubique) — completar por código continua
     // silencioso, como sempre foi. Texto idêntico = mesma questão.
     if(!_bulkConfirmado){
-      let repetidas = 0;
+      const gemeas = [];               // { rotulo (do JSON), questao (a do Banco), iguais, total }
       for(const g of groups){
         const qs = Array.isArray(g.questions) ? g.questions : [];
         const codeG = (g.origin || '').trim();
         for(const q of qs.filter(function(x){ return x.type === 'essay'; })){
           const codeQ = String(q.origin || g.origin || '').trim();
-          if(!codeQ && _ueBankFindEssayTwin(g, q)) repetidas++;
+          const tw = codeQ ? null : _ueBankFindEssayTwin(g, q);
+          if(tw) gemeas.push({ rotulo: _ueRotuloDoJson(q.command || g.enunciado), questao: tw });
         }
         const obj = qs.filter(function(x){ return x.type !== 'essay'; });
         if(!codeG && obj.length){
           const qT = obj.some(function(x){ return x.type === 'multiple_choice'; }) ? 'multiple_choice' : 'true_false';
-          if(_ueBankFindGroupTwinByText(qT, obj, g)) repetidas++;
+          const tw = _ueBankFindGroupTwinByText(qT, obj, g);
+          if(tw) gemeas.push({
+            rotulo: _ueRotuloDoJson(qT === 'true_false' ? (obj[0].statement || obj[0].assertion) : (g.enunciado || obj[0].statement)),
+            questao: tw,
+            iguais: qT === 'true_false' ? _ueItensIguais(tw.id, obj) : null,
+            total: obj.length,
+          });
         }
       }
-      if(repetidas > 0){
-        show('<strong>' + repetidas + '</strong> questão(ões) do seu JSON já existe(m) no banco com o MESMO texto.<br>'
-          + 'Ao continuar, serão <strong>referenciadas neste material</strong> e complementadas com o que vier a mais '
-          + '(padrão da banca, critérios, gabaritos, modelos) — <strong>nada será duplicado</strong>.'
-          + '<div style="display:flex;gap:.5rem;margin-top:.6rem">'
-          + '<button type="button" class="btn" onclick="ueOqBulkImportConfirmar()" style="background:var(--accent);color:var(--bg);border:0;font-weight:600;padding:.35rem .9rem;border-radius:var(--radius);cursor:pointer">Continuar sem duplicar</button>'
-          + '<button type="button" class="btn btn-ghost" onclick="ueOqBulkImportCancelar()" style="padding:.35rem .9rem;cursor:pointer">Cancelar</button>'
-          + '</div>', true);
+      if(gemeas.length){
+        show('Conferindo onde estão as questões iguais…', true);
+        const onde = await _ueOndeEstaoAsQuestoes(gemeas.map(function(x){ return x.questao.id; }));
+        show(_ueAvisoGemeasHTML(gemeas, onde, target), true);
         return;                        // o finally destrava o botão
       }
     }
@@ -75246,6 +75422,8 @@ No primeiro acesso, a plataforma vai pedir para você criar a sua senha nova.`;
           mismatchWarn = ' <span style="color:var(--red)">Bloco de tipo "<code>' + esc(String(blkType||'?')) + '</code>" não suporta vínculo automático. Questões ficaram no banco.</span>';
         }
       }
+    } else if(!target){
+      destLabel = '<br><strong>Ficaram só no Banco, em nenhuma unidade</strong>: esta janela foi aberta pelo Banco de questões. Para pôr numa unidade, use o "+ Criar no banco" do bloco, na unidade.';
     } else if(target === 'mock_exam' && typeof addQuestionToMockExam === 'function'){
       // Para simulado: TODAS as refs (essay + objetiva) viram entries do draft.
       // addQuestionToMockExam é idempotente (ignora se a questão já está).
@@ -75319,8 +75497,9 @@ No primeiro acesso, a plataforma vai pedir para você criar a sua senha nova.`;
     }
     show(msg, allChildErrors.length === 0);
 
-    if(target === 'unit' && ret){ _ueRerenderBlockBody(ret.bid); window._ueOqCreateReturn = null; }
-    else if(target === 'mock_exam'){ window._ueOqCreateReturn = null; }
+    // O destino fica guardado enquanto a janela está aberta (04/12/2026): antes zerava aqui e a 2ª importação
+    // na mesma janela ia só para o Banco, sem dizer. Fechar a janela é que zera (closeQuestionModal).
+    if(target === 'unit' && ret) _ueRerenderBlockBody(ret.bid);
     if(window.ueToast) window.ueToast('Importação em massa concluída', allChildErrors.length === 0 ? 'success' : 'info');
     }finally{
       // Destrava SEMPRE — inclusive quando o JSON é inválido ou algo lança.
@@ -75456,6 +75635,14 @@ No primeiro acesso, a plataforma vai pedir para você criar a sua senha nova.`;
       else alert('JSON deve ser um objeto.');
       return;
     }
+    const importacao = _ueJsonCruImportacao(bid, parsed);
+    if(importacao){
+      _ueJsonCruAviso(bid, importacao);
+      if(typeof window.ueToast === 'function') window.ueToast('JSON não salvo: veja o aviso abaixo da caixa', 'error');
+      else alert(importacao);
+      return;
+    }
+    _ueJsonCruAviso(bid, '');
     delete ta.dataset.manual;          // aplicado — sincronizações voltam ao normal
     if(window.UbiqueStore){
       UbiqueStore.unit_blocks.update(bid, { content: parsed });
@@ -77276,7 +77463,7 @@ No primeiro acesso, a plataforma vai pedir para você criar a sua senha nova.`;
     }catch(e){
       console.warn('[autosave]', e);
       // JSON cru inválido vem com a explicação; erro de rede fica com o texto padrão.
-      _ueSetAutosaveStatus('error', (e && /JSON do bloco inválido/.test(e.message || '')) ? (e.message + ' Não salvo.') : null);
+      _ueSetAutosaveStatus('error', (e && e.selinho) ? e.selinho : (e && /JSON do bloco inválido/.test(e.message || '')) ? (e.message + ' Não salvo.') : null);
     }
   }
   window._ueScheduleAutosave = _ueScheduleAutosave;
@@ -77367,11 +77554,17 @@ No primeiro acesso, a plataforma vai pedir para você criar a sua senha nova.`;
     // fora do salvamento (só "Salvar JSON" aplicava, e nem ele gravava no banco).
     const cru = _ueJsonCruLer(bid);
     if(cru.estado === 'invalido'){
-      const msg = 'JSON do bloco inválido (' + cru.erro + '). Corrija a caixa "Edição direta do JSON" para salvar.';
-      if(opts.silent) throw new Error(msg);
+      const msg = cru.importacao ? cru.erro : ('JSON do bloco inválido (' + cru.erro + '). Corrija a caixa "Edição direta do JSON" para salvar.');
+      _ueJsonCruAviso(bid, msg);
+      if(opts.silent){
+        const erro = new Error(msg);
+        if(cru.importacao) erro.selinho = 'JSON não salvo: veja o aviso abaixo da caixa do JSON';
+        throw erro;
+      }
       alert(msg);
       return;
     }
+    _ueJsonCruAviso(bid, '');
     if(cru.estado === 'valido'){
       b.content = cru.parsed;
       _ueEspelharCamposSimples(bid, b.content);
