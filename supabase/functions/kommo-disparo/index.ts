@@ -89,14 +89,34 @@ Deno.serve(async (req) => {
     const ids = Object.keys(donoDoLead).map(Number);
     let leads: any[] = [];
     for (let i = 0; i < ids.length; i += 50) {
-      const ls = await api("GET", `/api/v4/leads?limit=50&${ids.slice(i, i + 50).map((x) => `filter[id][]=${x}`).join("&")}`);
+      const ls = await api("GET", `/api/v4/leads?with=contacts&limit=50&${ids.slice(i, i + 50).map((x) => `filter[id][]=${x}`).join("&")}`);
       leads = leads.concat(ls?._embedded?.leads || []);
     }
+
+    // O Salesbot manda a mensagem para TODOS os contatos do lead que têm WhatsApp.
+    // Lead com 2 contatos com telefone (contato repetido no Kommo) = mensagem em dobro.
+    // Conta quantos contatos com telefone cada lead tem; prefere lead com só 1.
+    const contatoIds = [...new Set(leads.flatMap((l) => (l._embedded?.contacts || []).map((x: any) => x.id)))];
+    const temFone: Record<number, boolean> = {};
+    for (let i = 0; i < contatoIds.length; i += 50) {
+      const cs = await api("GET", `/api/v4/contacts?limit=50&${contatoIds.slice(i, i + 50).map((x) => `filter[id][]=${x}`).join("&")}`);
+      for (const ct of cs?._embedded?.contacts || []) {
+        temFone[ct.id] = (ct.custom_fields_values || []).some((f: any) => f.field_code === "PHONE" && (f.values || []).length);
+      }
+    }
+    const comFone = (l: any) => (l._embedded?.contacts || []).filter((x: any) => temFone[x.id]).length;
     const aberto = (l: any) => l.status_id !== 142 && l.status_id !== 143 && !l.closed_at;
     leads.sort((a, b) =>
+      Number(comFone(b) <= 1) - Number(comFone(a) <= 1) ||
       Number(aberto(b)) - Number(aberto(a)) ||
       Number(b.pipeline_id === c.kommo_pipeline_id) - Number(a.pipeline_id === c.kommo_pipeline_id) ||
       (b.updated_at || 0) - (a.updated_at || 0));
+    if (leads[0] && comFone(leads[0]) > 1) {
+      // Todos os leads da pessoa têm 2+ contatos com telefone: não manda (sairia em dobro).
+      const motivo = `pulado: lead ${leads[0].id} tem ${comFone(leads[0])} contatos com telefone (sairia em dobro). Juntar os contatos repetidos no Kommo.`;
+      await db.from("disparos").update({ status: "pulado", erro: motivo, kommo_lead_id: leads[0].id }).eq("id", d.id);
+      return json({ ok: true, enviado: false, id: d.id, motivo });
+    }
     if (leads[0]) {
       leadId = leads[0].id;
       contatoId = donoDoLead[leadId!];
