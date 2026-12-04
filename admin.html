@@ -8633,6 +8633,7 @@
   margin-bottom:1.2rem;
 }
 .estat-chart-card canvas{ max-height:340px; }
+.estat-chart-card canvas#dash-revenue-chart{ max-height:none; } /* receita por preparatório: a legenda embaixo precisa de altura */
 /* Horário de pico da plataforma (30/11/2026): números do topo, mapa dia × hora e o que fazer com ele */
 .fpico-nums{ display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:.8rem; margin-bottom:1.3rem; }
 .fpico-num{ padding:.8rem .95rem; border:1px solid var(--border); border-radius:4px; background:var(--bg-elevated); text-align:left; font:inherit; color:inherit; }
@@ -11502,7 +11503,7 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
         <header class="estat-hero" data-a="1">
           <span class="s-label">Visão geral</span>
           <h1 class="estat-hero-title">Estatísticas <em>comerciais</em></h1>
-          <p class="estat-hero-lede">Performance financeira e movimento do funil de conversão da Ubique.</p>
+          <p class="estat-hero-lede">Performance financeira e movimento do funil de conversão da Ubique CACD.</p>
         </header>
 
         <!-- Filtro de período — controla TODOS os KPIs/gráficos do Comercial -->
@@ -11531,7 +11532,7 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
               <span class="estat-sec-num">01 · Indicadores</span>
               <h2 class="estat-sec-title">Vendas e receita</h2>
             </div>
-            <p class="estat-sec-note">Use o filtro de período acima. Filtros de marca ficam em Pedagógico → Estatísticas.</p>
+            <p class="estat-sec-note">Use o filtro de período acima. Números só da Ubique CACD.</p>
           </div>
 
           <div class="estat-cards-grid">
@@ -11586,16 +11587,16 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
               <span class="estat-sec-num">02 · Receita</span>
               <h2 class="estat-sec-title">Evolução temporal</h2>
             </div>
-            <p class="estat-sec-note">Receita mensal segmentada por marca.</p>
+            <p class="estat-sec-note">Receita mensal separada por preparatório. Passe o mouse num mês para ver quanto cada um vendeu.</p>
           </div>
 
           <div class="sub-h">
             <span class="sub-h-text">Receita ao longo do tempo</span>
             <span class="sub-h-rule"></span>
-            <span class="estat-hint">por mês, segmentado por marca</span>
+            <span class="estat-hint">por mês, por preparatório</span>
           </div>
           <div class="estat-chart-card">
-            <canvas id="dash-revenue-chart"></canvas>
+            <div style="position:relative;height:420px"><canvas id="dash-revenue-chart"></canvas></div>
           </div>
         </section>
 
@@ -11612,7 +11613,7 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
           <div class="estat-duo">
             <div class="estat-panel">
               <div class="sub-h">
-                <span class="sub-h-text">Top ofertas</span>
+                <span class="sub-h-text">Top preparatórios</span>
                 <span class="sub-h-rule"></span>
                 <span class="estat-hint">mais vendidas no período</span>
               </div>
@@ -11642,7 +11643,7 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
           <div class="sub-h">
             <span class="sub-h-text">Funil de conversão</span>
             <span class="sub-h-rule"></span>
-            <span class="estat-hint">leads → clientes, segmentado por marca</span>
+            <span class="estat-hint">leads → clientes</span>
           </div>
           <div class="estat-chart-card">
             <div id="dash-funnel"></div>
@@ -47075,7 +47076,35 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
     });
   }
 
+  // Comercial = só Ubique CACD (Impugnare, Ubique Junior e Ubique News saíram do painel).
+  function _dashSoCacd(){
+    if(dashFilters.brand_id.length) return;
+    const cacd = brandsCache.filter(b => /cacd/i.test(b.name || '')).map(b => String(b.id));
+    dashFilters.brand_id = cacd.length ? cacd : ['1'];
+  }
+
+  // Nome do preparatório de um pedido: as vendas da Greenn trazem em metadata.produto;
+  // as do checkout próprio têm itens (order_items).
+  function _orderProduto(o){
+    const m = o && o.metadata;
+    let nome = m && (m.produto || m.product_name || m.product);
+    if(!nome){
+      if(!_orderProduto._itens || _orderProduto._n !== orderItemsCache.length){
+        _orderProduto._itens = new Map();
+        for(const oi of orderItemsCache) if(!_orderProduto._itens.has(oi.order_id)) _orderProduto._itens.set(oi.order_id, oi);
+        _orderProduto._n = orderItemsCache.length;
+      }
+      const it = _orderProduto._itens.get(o.id);
+      if(it){
+        const p = productsCache.find(x => x.id === it.product_id);
+        nome = (p && p.name) || it.product_name_snapshot || it.offer_name_snapshot;
+      }
+    }
+    return String(nome || 'Sem produto').trim();
+  }
+
   function renderDashboard(){
+    _dashSoCacd();
     // Falcon (estatísticas pedagógicas) renderiza por initFalconStats —
     // não aqui, pra não acoplar ao dashboard comercial.
     // Cada widget é isolado: se um falhar, não derruba os outros.
@@ -49076,56 +49105,62 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
     }
 
     const f = dashFilters;
-    // Quantos meses mostrar: baseado no período
-    const monthsToShow = Math.max(3, Math.ceil(f.period_days / 30));
-    const now = new Date();
+    // Meses no eixo: o período escolhido, com no mínimo 6 meses de contexto (Ano = 12).
+    const w = _dashWindow();
+    const fimJ = new Date(w.endISO);
+    const iniJ = new Date(w.startISO);
+    const mesesPeriodo = (fimJ.getFullYear() - iniJ.getFullYear()) * 12 + (fimJ.getMonth() - iniJ.getMonth()) + 1;
+    const monthsToShow = Math.min(24, Math.max(6, mesesPeriodo));
     const months = [];
     for(let i = monthsToShow - 1; i >= 0; i--){
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const d = new Date(fimJ.getFullYear(), fimJ.getMonth() - i, 1);
       months.push({
-        year: d.getFullYear(),
-        month: d.getMonth(),
-        label: d.toLocaleDateString('pt-BR', { month: 'short', year: '2-digit' }),
+        label: d.toLocaleDateString('pt-BR', { month: 'short', year: '2-digit' }).replace('.', '').replace(' de ', '/'),
         key: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`,
       });
     }
+    const idxMes = Object.fromEntries(months.map((m, i) => [m.key, i]));
 
-    // Determinar quais marcas vão virar datasets
-    const targetBrands = f.brand_id.length > 0
-      ? brandsCache.filter(b => f.brand_id.includes(String(b.id)))
-      : brandsCache.slice().sort((a, b) => (a.ordem || 0) - (b.ordem || 0));
-
-    // Agrupar pedidos pagos por mês+marca
-    const datasetsData = {};
-    for(const brand of targetBrands){
-      datasetsData[brand.id] = months.map(() => 0);
-    }
-
+    // Receita por preparatório (só Ubique CACD — ver _dashSoCacd)
+    const porProd = {};
     for(const order of ordersCache){
       if(order.status !== 'paid') continue;
       if(f.brand_id.length > 0 && !f.brand_id.includes(String(order.brand_id))) continue;
       const dateRef = order.paid_at || order.placed_at;
       if(!dateRef) continue;
       const d = new Date(dateRef);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      const monthIdx = months.findIndex(m => m.key === key);
-      if(monthIdx === -1) continue;
-      if(datasetsData[order.brand_id]){
-        datasetsData[order.brand_id][monthIdx] += parseFloat(order.total || 0);
-      }
+      const i = idxMes[`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`];
+      if(i === undefined) continue;
+      const nome = _orderProduto(order);
+      (porProd[nome] = porProd[nome] || months.map(() => 0))[i] += parseFloat(order.total || 0);
     }
 
-    const datasets = targetBrands.map(brand => {
-      const color = brand.color || '#c8a97e';
+    // Os 7 que mais faturaram no gráfico; o resto vira "Outros"
+    const TOP = 7;
+    const ranking = Object.entries(porProd).map(([nome, arr]) => [nome, arr, arr.reduce((a, b) => a + b, 0)])
+      .sort((a, b) => b[2] - a[2]);
+    const series = ranking.slice(0, TOP).map(([nome, arr]) => ({ nome, arr }));
+    if(ranking.length > TOP){
+      const outros = months.map(() => 0);
+      ranking.slice(TOP).forEach(([, arr]) => arr.forEach((v, i) => { outros[i] += v; }));
+      series.push({ nome: `Outros (${ranking.length - TOP})`, arr: outros, outros: true });
+    }
+    const PALETA = ['#c8a97e', '#7f9cc9', '#8fb58a', '#d08f6f', '#a98bc8', '#6fb3b0', '#d4c27a'];
+    const curto = (n) => n.length > 38 ? n.slice(0, 36).trim() + '…' : n;
+    const datasets = series.map((s, i) => {
+      const color = s.outros ? '#5e5a52' : PALETA[i % PALETA.length];
       return {
-        label: brand.name,
-        data: datasetsData[brand.id] || [],
-        backgroundColor: color + 'cc',
+        label: curto(s.nome),
+        nomeCompleto: s.nome,
+        data: s.arr,
+        backgroundColor: color + 'd9',
         borderColor: color,
-        borderWidth: 1,
-        borderRadius: 3,
+        borderWidth: 0,
+        borderRadius: 2,
+        maxBarThickness: 64,
       };
     });
+    const totaisMes = months.map((_, i) => series.reduce((s, x) => s + x.arr[i], 0));
 
     // Renderizar chart
     dashChartInstance = new Chart(canvas.getContext('2d'), {
@@ -49137,10 +49172,11 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
         plugins: {
           legend: {
-            position: 'top',
-            align: 'end',
+            position: 'bottom',
+            align: 'start',
             labels: {
               color: getComputedStyle(document.documentElement).getPropertyValue('--chart-legend-text').trim() || '#8a8577',
               font: { family: 'Outfit, system-ui, sans-serif', size: 11, weight: 300 },
@@ -49158,8 +49194,17 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
             bodyColor: getComputedStyle(document.documentElement).getPropertyValue('--text').trim() || '#e8e3d8',
             bodyFont: { family: 'JetBrains Mono, monospace', size: 12 },
             padding: 10,
+            itemSort: (a, b) => b.parsed.y - a.parsed.y,
+            filter: (item) => item.parsed.y > 0,
+            footerColor: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#c8a97e',
+            footerFont: { family: 'JetBrains Mono, monospace', size: 12, weight: '500' },
             callbacks: {
-              label: (ctx) => `${ctx.dataset.label}: ${fmtBRL(ctx.parsed.y)}`,
+              label: (ctx) => {
+                const tot = totaisMes[ctx.dataIndex] || 0;
+                const pct = tot > 0 ? Math.round(ctx.parsed.y / tot * 100) : 0;
+                return ` ${ctx.dataset.nomeCompleto || ctx.dataset.label}: ${fmtBRL(ctx.parsed.y)} (${pct}%)`;
+              },
+              footer: (items) => items.length ? `Total do mês: ${fmtBRL(totaisMes[items[0].dataIndex] || 0)}` : '',
             },
           },
         },
@@ -49220,6 +49265,16 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
       offerStats[key].revenue += parseFloat(oi.subtotal || 0);
       offerStats[key].count += semOferta ? 1 : (oi.quantity || 1);
     }
+    // Pedidos sem itens (vendas da Greenn): agrupa pelo preparatório do pedido
+    const comItens = new Set(itemsInPeriod.map(oi => oi.order_id));
+    for(const o of current){
+      if(comItens.has(o.id)) continue;
+      const nome = _orderProduto(o);
+      const key = 'n:' + nome;
+      if(!offerStats[key]) offerStats[key] = { offer_id: null, name: nome, revenue: 0, count: 0 };
+      offerStats[key].revenue += parseFloat(o.total || 0);
+      offerStats[key].count += 1;
+    }
 
     const top = Object.values(offerStats)
       .sort((a, b) => b.revenue - a.revenue)
@@ -49237,7 +49292,7 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
         <div class="dash-list-row"${stats.offer_id != null ? ` data-offer-id="${stats.offer_id}"` : ''}>
           <div>
             <span class="dash-list-title">${esc(stats.name)}</span>
-            <span class="dash-list-sub">${brand ? esc(brand.name) : ''} · ${stats.count} ${stats.count === 1 ? 'venda' : 'vendas'}</span>
+            <span class="dash-list-sub">${stats.count} ${stats.count === 1 ? 'venda' : 'vendas'}</span>
           </div>
           <div class="dash-list-right">
             <span class="dash-list-value accent">${fmtBRL(stats.revenue)}</span>
