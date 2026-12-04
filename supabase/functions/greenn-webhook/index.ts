@@ -45,27 +45,41 @@ Deno.serve(async (req) => {
   const { data, error } = await db.rpc("aplicar_venda_greenn", { p: corpo });
   if (error) return new Response("erro: " + error.message, { status: 500 });   // 500 → a Greenn tenta de novo
 
-  // Comprou e ainda não tem conta na Falcon → cria a conta e manda o convite por e-mail
-  // ("Criar minha senha"), igual ao Kajabi. Ao criar o usuário, crm.handle_new_user liga a
-  // ficha da compra à conta nova, então o acesso já aparece quando ele entra.
-  // Falha aqui nunca derruba o webhook: o acesso já foi liberado e ele ainda pode criar a conta sozinho.
+  // Toda compra liberada manda o e-mail "Seu acesso à Falcon está liberado":
+  //  · sem conta → convite (modelo "Invite user", botão "Criar minha senha"). Ao criar o
+  //    usuário, crm.handle_new_user liga a ficha da compra à conta nova.
+  //  · já tem conta (ex.: criou a conta antes de o pagamento cair) → link de entrada
+  //    (modelo "Magic link", mesmo visual, botão "Entrar na Falcon").
+  // Falha aqui nunca derruba o webhook: o acesso já foi liberado.
   const res = (data || {}) as Record<string, unknown>;
-  if (res.acao === "liberado" && !res.conta) {
+  if (res.acao === "liberado") {
     const c = (corpo.client || corpo.customer || {}) as Record<string, unknown>;
     const email = String(c.email || "").trim().toLowerCase();
     const nome = String(c.name || "").trim();
     if (/^[^\s@]+@[^\s@]+$/.test(email)) {
-      try {
-        const auth = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-        const { error: e } = await auth.auth.admin.inviteUserByEmail(email, {
-          redirectTo: "https://falcon.grupoubique.com/",
-          data: nome ? { full_name: nome } : {},
+      const auth = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+        { auth: { persistSession: false, autoRefreshToken: false } });
+      const avisarQuemTemConta = async () => {
+        const { error: e } = await auth.auth.signInWithOtp({
+          email, options: { shouldCreateUser: false, emailRedirectTo: "https://falcon.grupoubique.com/" },
         });
-        res.convite = e ? "falhou: " + e.message : "enviado";
+        return e ? "falhou: " + e.message : "enviado (já tinha conta)";
+      };
+      try {
+        if (!res.conta) {
+          const { error: e } = await auth.auth.admin.inviteUserByEmail(email, {
+            redirectTo: "https://falcon.grupoubique.com/",
+            data: nome ? { full_name: nome } : {},
+          });
+          // conta criada por fora entre a compra e o aviso → manda o e-mail de quem já tem conta
+          res.email = !e ? "convite enviado" : /already|registered|exists/i.test(e.message) ? await avisarQuemTemConta() : "falhou: " + e.message;
+        } else {
+          res.email = await avisarQuemTemConta();
+        }
       } catch (ex) {
-        res.convite = "falhou: " + String((ex as Error)?.message || ex);
+        res.email = "falhou: " + String((ex as Error)?.message || ex);
       }
-      console.log("[greenn-webhook] convite", email, res.convite);
+      console.log("[greenn-webhook] e-mail de acesso liberado", email, res.email);
     }
   }
   return new Response(JSON.stringify(res), { status: 200, headers: { "Content-Type": "application/json" } });
