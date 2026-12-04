@@ -67,7 +67,7 @@
     '@media (max-width:640px){.nvp-dupla{grid-template-columns:minmax(0,1fr)}}'
   ].join('\n');
 
-  var ROT = { novo: 'Novo', melhoria: 'Melhoria', correcao: 'Correção' };
+  var ROT = { novo: 'Novo', melhoria: 'Melhoria', correcao: 'Correção', news: 'News' };
   var TELAS = [['news', 'Tela animada: News (The Peregrine Herald)'], ['verbetes', 'Tela animada: Verbetes'], ['quadro', 'Tela animada: Quadro do tutor']];
   var DESTINOS = [['', 'Sem botão'], ['#/news', 'News · a edição mais nova'], ['#/verbetes', 'Verbetes'], ['tutor', 'Tutor'], ['#/banco', 'Banco de questões'],
     ['#/inicio', 'Início'], ['#/performance', 'Desempenho'], ['#/edital', 'Edital'], ['#/cadernos', 'Cadernos'], ['#/flashcards', 'Flashcards'], ['#/provas', 'Provas'], ['outro', 'Outro endereço da plataforma']];
@@ -299,6 +299,7 @@
       + '<li>Nunca no meio de uma prova, de um simulado, de uma unidade ou do Banco: espera o aluno sair.</li>'
       + '<li>Conta nova vê o tour, não as novidades antigas. Quem ainda não viu o tour vê o tour primeiro.</li>'
       + '<li>Até 4 páginas de cada vez, a mais nova primeiro; com "Também mudou", 3 próprias e a lista. O resto fica na página Novidades.</li>'
+      + '<li>"Extra! Extra!": quando uma edição da News é publicada, o anúncio dela nasce sozinho e abre em primeiro. Quando sai a seguinte, o anterior fica só na página Novidades.</li>'
       + '<li>Correção pequena pode ir só para a página, sem abrir o quadro.</li>'
       + '<li>Quem pede menos movimento no aparelho vê a tela parada.</li></ul></div>';
     return h;
@@ -311,6 +312,15 @@
     var f = S.f;
     if(!f) return '<div class="nvp-cx"><p class="nvp-vazio">Escolha uma novidade na lista, ou clique em "+ Contar uma novidade".</p></div>';
     var st = f.id ? estado({ publicar_em: f.publicarEm }) : 'rascunho';
+    // o anúncio da News (SQL 211) é da edição: aqui só se vê; o banco recusa mudar por aqui
+    if(f.tipo === 'news') return '<div class="nvp-cx"><div class="nvp-topo"><h3>Anúncio da edição</h3>'
+      + '<a class="btn btn-sm" href="index.html#/novidades?previa=' + f.id + '" target="_blank" rel="noopener" data-nvp="previa">Ver como aluno</a></div>'
+      + '<p style="font-size:.95rem;margin-bottom:.6rem">' + esc(f.titulo) + '</p>'
+      + '<p class="nvp-ajuda" style="margin-bottom:.6rem">' + (st === 'publicada' ? 'No ar desde ' + esc(quando(f.publicarEm)) + '.' : 'Fora do ar: a edição não está publicada.') + '</p>'
+      + '<p class="nvp-ajuda">O "Extra! Extra!" nasce sozinho quando a edição é publicada e abre em primeiro no quadro, uma vez para cada aluno com conta. '
+      + 'A manchete, a foto, o período e as outras notícias vêm da própria edição: para mudar, corrija a edição em Falcon News. '
+      + 'Quando sai a edição seguinte, este anúncio sai do quadro e fica na página Novidades. Se a edição sair do ar, ele sai junto.</p>'
+      + '<div class="nvp-acoes" style="margin-top:.9rem"><button type="button" class="btn btn-ghost" data-nvp="fechar">Fechar</button></div></div>';
     var n = String(f.texto || '').length;
     var h = '<div class="nvp-cx"><div class="nvp-topo"><h3>' + (f.id ? 'Editar a novidade' : 'Nova novidade') + '</h3>'
       + (f.id ? '<a class="btn btn-sm" href="index.html#/novidades?previa=' + f.id + '" target="_blank" rel="noopener" data-nvp="previa">Ver como aluno</a>' : '') + '</div>'
