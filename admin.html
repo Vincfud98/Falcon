@@ -5270,6 +5270,9 @@
   .btn-icon.sm{
     width:26px;height:26px;
   }
+  /* Editar matéria: subir/descer módulos e capítulos (04/12); a seta que não tem para onde ir fica apagada */
+  #csModulesList .cs-ordem{display:inline-flex;gap:.3rem;align-items:center;flex-shrink:0}
+  #csModulesList .btn-icon:disabled{opacity:.28;cursor:default;pointer-events:none}
   .btn-icon.sm svg{
     width:12px;height:12px;
   }
@@ -23236,6 +23239,9 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
   // ═══════════════════════════════════════════════════════════
   let csEditingId = null;     // null = criar, número/string = editar
   let csModulesState = [];    // [{ tempId, title, cover_url, description, chapters: [{tempId, title, description}] }]
+  const csModsFechados = new Set();   // módulos recolhidos (▶) pelo tempId: continuam recolhidos quando a lista se redesenha
+  const CS_SETA_CIMA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>';
+  const CS_SETA_BAIXO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
   let csConcursosState = new Set(); // ids dos exams selecionados
   let csTempIdCounter = 0;
 
@@ -23299,11 +23305,12 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
     csConcursosState = new Set(subj.concurso_ids || []);
     csRenderConcursos();
 
-    // Módulos (busca no UbiqueStore)
+    // Módulos (busca no UbiqueStore), na ordem gravada: a mesma da numeração e do organizador de unidades.
+    // (Antes vinham na ordem da lista do Store; com as setas de ordem, a ordem salva voltaria trocada ao reabrir.)
     if(window.UbiqueStore){
-      const mods = UbiqueStore.modules.list().filter(m => m.subject_id === subj.id);
+      const mods = window.modulesOfSubjectInOrder(subj.id);
       mods.forEach(m => {
-        const chs = UbiqueStore.chapters.list().filter(c => c.module_id === m.id);
+        const chs = window.chaptersOfModuleInOrder(m.id);
         csModulesState.push({
           tempId: csNewTempId(),
           dbId: m.id,
@@ -23485,6 +23492,7 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
     document.getElementById('csAliasesList').innerHTML = '';
     csConcursosState = new Set();
     csModulesState = [];
+    csModsFechados.clear();
     document.getElementById('csScheduleBlock').style.display = 'none';
     clearMsg('csModalMsg');
   }
@@ -23691,6 +23699,7 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
         ? ` style="${MOD_COVER};background-image:url('${esc(driveImg(mod.cover_url))}')"`
         : ` style="${MOD_COVER}"`;
       const coverText = mod.cover_url ? '' : 'sem capa';
+      const fechado = csModsFechados.has(mod.tempId);
       const chapsHtml = mod.chapters.map((ch, ci) => `
         <div data-chapter-temp-id="${ch.tempId}" data-chap-row="1" style="${CHAP_ROW}">
           <span style="${CHAP_NUM}">${mi+1}.${ci+1}</span>
@@ -23700,18 +23709,26 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
           <div class="field" style="margin:0">
             <input data-chap-desc="1" placeholder="Descrição" value="${esc(ch.description||'')}" style="${CHAP_INPUT}">
           </div>
-          <button type="button" class="btn btn-danger btn-sm" onclick="csRemoveChapter('${mod.tempId}','${ch.tempId}')" title="remover capítulo">×</button>
+          <div class="cs-ordem">
+            <button type="button" class="btn-icon sm" data-cap-mover="-1" onclick="csMoveChapter('${mod.tempId}','${ch.tempId}',-1)"${ci === 0 ? ' disabled' : ''} title="Subir o capítulo" aria-label="Subir o capítulo">${CS_SETA_CIMA}</button>
+            <button type="button" class="btn-icon sm" data-cap-mover="1" onclick="csMoveChapter('${mod.tempId}','${ch.tempId}',1)"${ci === mod.chapters.length - 1 ? ' disabled' : ''} title="Descer o capítulo" aria-label="Descer o capítulo">${CS_SETA_BAIXO}</button>
+            <button type="button" class="btn btn-danger btn-sm" onclick="csRemoveChapter('${mod.tempId}','${ch.tempId}')" title="remover capítulo">×</button>
+          </div>
         </div>`).join('');
 
       return `
         <div data-module-temp-id="${mod.tempId}" data-mod-card="1" style="${MOD_CARD}">
           <div class="sub-h" style="margin:0 0 .5rem">
-            <button type="button" data-mod-toggle="${mod.tempId}" style="${TOGGLE_BTN}">▼</button>
+            <button type="button" data-mod-toggle="${mod.tempId}" style="${TOGGLE_BTN}">${fechado ? '▶' : '▼'}</button>
             <span class="sub-h-text" style="${MOD_NUM}">Módulo ${String(mi+1).padStart(2,'0')}</span>
             <input data-mod-title="1" placeholder="Nome do módulo" value="${esc(mod.title||'')}" style="${MOD_TITLE_INPUT}">
+            <span class="cs-ordem">
+              <button type="button" class="btn-icon sm" data-mod-mover="-1" onclick="csMoveModule('${mod.tempId}',-1)"${mi === 0 ? ' disabled' : ''} title="Subir o módulo" aria-label="Subir o módulo">${CS_SETA_CIMA}</button>
+              <button type="button" class="btn-icon sm" data-mod-mover="1" onclick="csMoveModule('${mod.tempId}',1)"${mi === csModulesState.length - 1 ? ' disabled' : ''} title="Descer o módulo" aria-label="Descer o módulo">${CS_SETA_BAIXO}</button>
+            </span>
             <button type="button" onclick="csRemoveModule('${mod.tempId}')" title="remover módulo" style="${ICON_BTN_DANGER}">×</button>
           </div>
-          <div data-mod-body="1" style="${MOD_BODY}">
+          <div data-mod-body="1" style="${MOD_BODY}${fechado ? ';display:none' : ''}">
             <div style="${MOD_FIELDS}">
               <div>
                 <div data-mod-cover="1"${coverStyleAttr}>${coverText}</div>
@@ -23740,6 +23757,7 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
         const isCollapsed = body.style.display === 'none';
         body.style.display = isCollapsed ? '' : 'none';
         btn.textContent = isCollapsed ? '▼' : '▶';
+        if(isCollapsed) csModsFechados.delete(btn.dataset.modToggle); else csModsFechados.add(btn.dataset.modToggle);
       });
     });
 
@@ -23905,6 +23923,36 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
     csSyncStateFromDOM();
     csModulesState = csModulesState.filter(m => m.tempId !== tempId);
     csRenderModules();
+  };
+
+  // Subir/descer (04/12): muda só a lista da tela; a ordem vai para o banco no "Salvar matéria"
+  // (position = lugar na lista) e lá as unidades da matéria são renumeradas. Cancelar desfaz.
+  function csMover(lista, i, dir){
+    const j = i + dir;
+    if(i < 0 || j < 0 || j >= lista.length) return false;
+    const x = lista[i]; lista[i] = lista[j]; lista[j] = x;
+    return true;
+  }
+  // depois de redesenhar, o foco fica na mesma seta (dá para apertar de novo) e o item à vista
+  function csFocoNaSeta(sel){
+    const b = document.querySelector(sel);
+    if(!b) return;
+    const alvo = b.disabled ? b.parentElement.querySelector('.btn-icon:not(:disabled)') : b;
+    if(alvo) alvo.focus({ preventScroll: true });
+    b.closest('[data-chap-row],[data-mod-card]').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+  window.csMoveModule = function(tempId, dir){
+    csSyncStateFromDOM();
+    if(!csMover(csModulesState, csModulesState.findIndex(m => m.tempId === tempId), dir)) return;
+    csRenderModules();
+    csFocoNaSeta('[data-module-temp-id="' + tempId + '"] [data-mod-mover="' + dir + '"]');
+  };
+  window.csMoveChapter = function(modTempId, chapTempId, dir){
+    csSyncStateFromDOM();
+    const mod = csModulesState.find(m => m.tempId === modTempId);
+    if(!mod || !csMover(mod.chapters, mod.chapters.findIndex(c => c.tempId === chapTempId), dir)) return;
+    csRenderModules();
+    csFocoNaSeta('[data-chapter-temp-id="' + chapTempId + '"] [data-cap-mover="' + dir + '"]');
   };
 
   window.csAddChapter = function(modTempId){
