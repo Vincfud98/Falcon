@@ -11,7 +11,10 @@
    entra numa sala de vídeo do Cloudflare RealtimeKit (estudio-rede.js; o token vem da função estudio-ingresso). Quem
    está no PALCO aparece no quadro e é ouvido na gravação; fora do palco, a sala vê e ouve, a gravação não. O dono e quem
    gerencia dirigem (cena, palco, o que mostrar) e gravam, um de cada vez; a gravação continua sendo a aba de quem grava,
-   recortada no quadro, com o som de quem está no palco. O convidado vê o mesmo quadro, sincronizado por mensagens. */
+   recortada no quadro, com o som de quem está no palco. O convidado vê o mesmo quadro, sincronizado por mensagens.
+   Link para quem não tem conta (04/12/2026, SQL 214): o dono cria no Convidar um link com código (?e=<evento>&v=<código>);
+   quem abre sem conta cai em estudio-visita.js (nome, cargo, sala de espera e uma sala só com as pessoas). Aqui, essa
+   pessoa aparece com o nome e o cargo guardados no banco (estudio_visitantes_do_evento) e não recebe o quadro. */
 (function(){
   'use strict';
 
@@ -2132,7 +2135,7 @@
       + '<li><b>Durante a gravação.</b> As setas trocam de seção ou de slide, e cada troca vira um capítulo. P pausa; M marca um momento; O marca um erro para cortar depois; A, D, T e B são o apontador, a caneta, o marca-texto e a borracha. Com o microfone desligado, segure a barra de espaço para falar.</li>'
       + '<li><b>Pare e salve.</b> Clique em "Parar e salvar", dê um título e confira os capítulos. A gravação sobe para a Falcon enquanto você grava; se a internet cair, ela fica guardada no computador e termina de subir depois.</li>'
       + '</ol>'
-      + '<div class="caixa ouro"><h4>Gravar com convidados</h4><p>' + (S.sala && S.sala.papel !== 'dono' ? 'O dono da gravação convida' : 'No botão Convidar, no alto, chame') + ' até 7 admins ou professores da Falcon; o convite chega por e-mail. Quem entra passa pela sala de espera (aba Sala) e começa fora do palco: a sala vê e ouve, a gravação não. O olho, na coluna da esquerda, põe a pessoa no palco (até 4): só quem está no palco aparece e é ouvido no vídeo.</p><p>Com convidados, há mais duas cenas: Conversa (tecla 6, quem fala em destaque) e Mesa (tecla 7, todos do mesmo tamanho). Quem gerencia a gravação escolhe a cena e o que mostrar, e também grava; um de cada vez. O som tocado dentro da unidade não entra na gravação da sala: para um vídeo com som, compartilhe a aba dele.</p></div>'
+      + '<div class="caixa ouro"><h4>Gravar com convidados</h4><p>' + (S.sala && S.sala.papel !== 'dono' ? 'O dono da gravação convida' : 'No botão Convidar, no alto, chame') + ' até 7 admins ou professores da Falcon; o convite chega por e-mail. Quem entra passa pela sala de espera (aba Sala) e começa fora do palco: a sala vê e ouve, a gravação não. O olho, na coluna da esquerda, põe a pessoa no palco (até 4): só quem está no palco aparece e é ouvido no vídeo.</p><p>Para alguém de fora da Falcon, o Convidar tem o "Link para quem não tem conta": a pessoa digita o nome e o cargo, espera na sala de espera e, lá dentro, vê e ouve só as pessoas (não vê o quadro nem a plataforma).</p><p>Com convidados, há mais duas cenas: Conversa (tecla 6, quem fala em destaque) e Mesa (tecla 7, todos do mesmo tamanho). Quem gerencia a gravação escolhe a cena e o que mostrar, e também grava; um de cada vez. O som tocado dentro da unidade não entra na gravação da sala: para um vídeo com som, compartilhe a aba dele.</p></div>'
       + '<div class="caixa"><h4>Para sair bonito</h4><p>Luz na frente do rosto, nunca atrás. Fone de ouvido, se for mostrar um vídeo com som. A janela do Chrome grande, ou o quadro maior: "Ampliar o quadro" (tecla F), ou recolha as colunas (teclas [ e ]) e puxe para baixo a alça embaixo do quadro. O vídeo sai em ' + esc(S.qualidade) + ' quando o quadro tem esse tamanho na tela. Não minimize a janela durante a gravação.</p></div>'
       + '<div class="caixa"><h4>Onde fica a gravação</h4><p>No botão Gravações, no alto, e no painel (Sala dos professores, aba Estúdio), onde dá para assistir, baixar, ligar a uma unidade e apagar. Só você e a equipe da Falcon veem as suas gravações.</p></div>'
       + '<div class="jan-pe"><button class="btn btn-primary" type="button" data-fechar="1">Entendi</button></div>', true);
@@ -3015,17 +3018,26 @@
       return /-dono$/.test(pr) ? 'dono' : /-gerente$/.test(pr) ? 'gerente' : 'convidado';
     }
     const dirigeUid = function(uid){ const p = papelDe(uid); return p === 'dono' || p === 'gerente'; };
+    // quem entrou pelo link sem conta: o id na sala vem do servidor ("v-" e o número da entrada, SQL 214)
+    const ehVisitante = function(uid){ return /^v-/.test(String(uid || '')); };
     const convite = function(uid){ return (S.sala.convites || []).find(function(c){ return c.user_id === uid; }) || null; };
     function identidade(uid){
       if(!S.sala) return { nome: S.nomeTxt || S.profNome, cargo: S.cargoTxt, foto: S.profFoto };
       if(uid === S.sala.dono) return { nome: S.nomeTxt || S.sala.donoNome, cargo: S.cargoTxt, foto: S.sala.fotos[uid] || (uid === S.uid ? S.profFoto : '') };
       if(uid === S.uid) return { nome: S.sala.eu.nome || 'Você', cargo: S.sala.eu.cargo || '', foto: S.sala.eu.foto || '' };
+      if(ehVisitante(uid)){
+        // o nome e o cargo da entrada, guardados no banco; o que a pessoa manda depois não muda o que aparece
+        const r = S.sala.visitantes[uid.slice(2)] || {}, pv = S.sala.pessoas.get(uid), w = S.sala.espera.find(function(x){ return x.uid === uid; });
+        return { nome: r.nome || (pv && pv.nome) || (w && w.nome) || 'Convidado', cargo: r.cargo || '', foto: (pv && pv.foto) || (w && w.foto) || '' };
+      }
       const p = S.sala.pessoas.get(uid), c = convite(uid), e = (p && p.eu) || {};
       return { nome: e.nome || (p && p.nome) || (c && c.nome) || 'Convidado', cargo: e.cargo || '', foto: S.sala.fotos[uid] || (p && p.foto) || '' };
     }
     // quem é da equipe da Falcon e entrou sem convite (SQL 212) passou pela sala de espera: aparece como visita
-    const visita = function(uid){ return !!(S.sala.convitesLidos && uid !== S.sala.dono && papelDe(uid) === 'convidado' && !convite(uid)); };
-    const rotuloPapel = function(uid){ const p = papelDe(uid); return p === 'dono' ? 'Dono' : p === 'gerente' ? 'Gerencia' : visita(uid) ? 'Visita da equipe, sem convite' : 'Convidado'; };
+    const visita = function(uid){ return !!(S.sala.convitesLidos && uid !== S.sala.dono && !ehVisitante(uid) && papelDe(uid) === 'convidado' && !convite(uid)); };
+    // quem entrou pelo link: o cargo e se veio sem conta
+    const rotuloVisitante = function(uid){ const r = S.sala.visitantes[String(uid).slice(2)] || {}; return (r.cargo ? r.cargo + ' · ' : '') + (r.comConta ? 'com conta, pelo link' : 'sem conta'); };
+    const rotuloPapel = function(uid){ const p = papelDe(uid); return p === 'dono' ? 'Dono' : p === 'gerente' ? 'Gerencia' : ehVisitante(uid) ? rotuloVisitante(uid) : visita(uid) ? 'Visita da equipe, sem convite' : 'Convidado'; };
     const presentes = function(){ return [S.uid].concat(Array.from(S.sala.pessoas.keys())); };
     const noPalco = function(){ return S.sala.palco.filter(function(u){ return u === S.uid || S.sala.pessoas.has(u); }); };
     const estouNoPalco = function(){ return S.sala.palco.indexOf(S.uid) >= 0; };
@@ -3053,7 +3065,7 @@
         palco: Array.isArray(est.palco) && est.palco.length ? est.palco.slice(0, MAX_PALCO) : [info.dono || S.ev.criado_por],
         destaque: est.destaque || '', seguirFala: est.seguirFala !== false, falaCena: '', trocaFala: 0, falando: '',
         pediu: false, grava: null, telaDe: '', mira: null, v: 0, vol: {}, estado: 'fora', semRede: '', remotoAte: 0, rolagem: null,
-        semConvite: !!info.sem_convite, convitesLidos: false,
+        semConvite: !!info.sem_convite, convitesLidos: false, visitantes: {},
       };
       if(est.letra) S.letraUnid = Number(est.letra) || 1;
       if(!cenas().some(function(c){ return c.id === S.cena; })) S.cena = 'lado';
@@ -3179,6 +3191,7 @@
         if(S.sala.grava && S.sala.grava.por === x.uid) S.sala.grava = null;
       });
       diag.maxPessoas = Math.max(diag.maxPessoas, novo.size + 1);
+      conhecerVisitantes();
       somDaSala(); atualizarTela(); camadas();
       if(gravando()) Mixer.sala();
       aplicar(false); renderDispositivos(); renderTopo(); renderBarra(); renderSala();
@@ -3187,8 +3200,28 @@
       if(!conn) return;
       const L = conn.espera();
       S.sala.espera = L;
-      if(dirige()) L.forEach(function(p){ if(!conheciEspera.has(p.peer)){ conheciEspera.add(p.peer); toast(p.nome + (S.sala.convitesLidos && !convite(p.uid) ? ' (da equipe, sem convite)' : '') + ' está na sala de espera. Deixe entrar, ou não, na aba Sala.'); } });
+      if(dirige()) L.forEach(function(p){ if(!conheciEspera.has(p.peer)){ conheciEspera.add(p.peer); toast(p.nome + (ehVisitante(p.uid) ? ' (pelo link, sem conta)' : S.sala.convitesLidos && !convite(p.uid) ? ' (da equipe, sem convite)' : '') + ' está na sala de espera. Deixe entrar, ou não, na aba Sala.'); } });
+      conhecerVisitantes();
       renderSala();
+    }
+    // quem entrou pelo link: o nome e o cargo guardados no banco na entrada (estudio_visitantes_do_evento, SQL 214).
+    // Cada pessoa nova é procurada uma vez; quem chegar durante a busca entra na próxima.
+    const _visTentados = new Set();
+    let _visBuscando = false;
+    function conhecerVisitantes(){
+      if(!S.sala || _visBuscando) return;
+      const novos = Array.from(S.sala.pessoas.keys()).concat(S.sala.espera.map(function(p){ return p.uid; }))
+        .filter(function(u){ return ehVisitante(u) && !S.sala.visitantes[u.slice(2)] && !_visTentados.has(u); });
+      if(!novos.length) return;
+      novos.forEach(function(u){ _visTentados.add(u); });
+      _visBuscando = true;
+      conteudo().rpc('estudio_visitantes_do_evento', { p_evento: S.ev.id }).then(function(r){
+        _visBuscando = false;
+        if(r.error){ console.warn('[sala] quem entrou pelo link', r.error.message); return; }
+        (r.data || []).forEach(function(v){ S.sala.visitantes[v.id] = { nome: v.nome || '', cargo: v.cargo || '', comConta: !!v.com_conta }; });
+        aplicar(false); renderDispositivos(); renderSala();
+        conhecerVisitantes();
+      });
     }
 
     // ── as camadas das outras pessoas no quadro (criadas uma vez por pessoa: o vídeo nunca sai do lugar) ──
@@ -3318,13 +3351,25 @@
       if(!para) S.sala.v = Math.max(S.sala.v + 1, Date.now());   // o relógio de cada computador pode estar adiantado: vale sempre o mais novo que já se viu, mais um
       if(!conn || S.sala.estado !== 'dentro') return;
       diag.enviadas++;
-      conn.enviar('q', estadoQuadro(), para ? { para: [para] } : { assunto: 'q' });
+      conn.enviar('q', estadoQuadro(), para ? { para: [para] } : { assunto: 'q', so: 'equipe' });
       const h = hashLista();
       if(para || h !== hashSlides){ hashSlides = h; mandarSlides(para); }
+      if(!para) mandarPalcoVisitas();
+    }
+    // quem entrou pelo link não recebe o quadro: só quem está no palco (para saber se aparece na gravação)
+    let ultimoPv = '';
+    function mandarPalcoVisitas(para){
+      if(!conn || !S.sala || S.sala.estado !== 'dentro' || !dirige()) return;
+      const o = { v: S.sala.v, palco: S.sala.palco, destaque: S.sala.destaque };
+      if(para){ conn.enviar('pv', o, { para: [para] }); return; }
+      const j = JSON.stringify([o.palco, o.destaque]);
+      if(j === ultimoPv) return;
+      ultimoPv = j;
+      conn.enviar('pv', o, { assunto: 'pv', so: 'visitas' });
     }
     function mandarSlides(para){
       const L = slLista(), h = hashLista();
-      L.forEach(function(s, i){ conn.enviar('sl', { h: h, n: L.length, i: i, s: s }, para ? { para: [para] } : { assunto: 'sl' + i }); });
+      L.forEach(function(s, i){ conn.enviar('sl', { h: h, n: L.length, i: i, s: s }, para ? { para: [para] } : { assunto: 'sl' + i, so: 'equipe' }); });
     }
     function receberSlides(o){
       const R0 = S.sala.slEsperando = S.sala.slEsperando && S.sala.slEsperando.h === o.h ? S.sala.slEsperando : { h: o.h, n: o.n, L: [] };
@@ -3388,7 +3433,7 @@
       const o = { u: S.unidade.id, y: Math.round(w.scrollY || 0), s: S.secAtual || '' }, j = JSON.stringify(o);
       if(j === ultimoSec) return;
       ultimoSec = j;
-      conn.enviar('sec', o, { assunto: 'sec' });
+      conn.enviar('sec', o, { assunto: 'sec', so: 'equipe' });
     }
     function receberRolagem(o, de){
       if(!dirigeUid(de) || !o || !S.unidade || String(o.u) !== String(S.unidade.id)) return;
@@ -3417,7 +3462,7 @@
       o.k = k;
       if(o.add) o.add = { id: o.add.id, tipo: o.add.tipo, cor: o.add.cor, w: r4(o.add.w), pts: o.add.pts.map(function(q){ return [r4(q[0]), r4(q[1])]; }) };
       diag.enviadas++;
-      conn.enviar('tr', o);
+      conn.enviar('tr', o, { so: 'equipe' });
     }
     function receberTracos(o, de){
       if(!dirigeUid(de) || !o || !o.k) return;
@@ -3427,7 +3472,7 @@
       else if(o.del) S.tracos[o.k] = L.filter(function(t){ return o.del.indexOf(t.id) < 0; });
       redesenhar(); if(dirige()) renderFerr();
     }
-    function mira(p){ if(!conn || !dirige() || S.sala.estado !== 'dentro') return; conn.enviar('mira', { p: [r4(p[0]), r4(p[1])] }, { assunto: 'mira' }); }
+    function mira(p){ if(!conn || !dirige() || S.sala.estado !== 'dentro') return; conn.enviar('mira', { p: [r4(p[0]), r4(p[1])] }, { assunto: 'mira', so: 'equipe' }); }
 
     // ── a vez de gravar: um de cada vez; todos veem quem grava ──
     function anunciarGravacao(){
@@ -3467,13 +3512,18 @@
       else if(tipo === 'eu'){
         const p = S.sala.pessoas.get(de); if(!p || !o) return;
         const pediuAntes = !!(p.eu && p.eu.pediu);
-        p.eu = { nome: String(o.nome || '').slice(0, 80), cargo: String(o.cargo || '').slice(0, 120), enq: o.enq && typeof o.enq === 'object' ? { x: clamp(Number(o.enq.x) || 50, 0, 100), y: clamp(Number(o.enq.y) || 50, 0, 100), z: clamp(Number(o.enq.z) || 1, 1, 2.5) } : null, espelho: !!o.espelho, pediu: !!o.pediu };
+        p.eu = { nome: ehVisitante(de) ? '' : String(o.nome || '').slice(0, 80), cargo: ehVisitante(de) ? '' : String(o.cargo || '').slice(0, 120), enq: o.enq && typeof o.enq === 'object' ? { x: clamp(Number(o.enq.x) || 50, 0, 100), y: clamp(Number(o.enq.y) || 50, 0, 100), z: clamp(Number(o.enq.z) || 1, 1, 2.5) } : null, espelho: !!o.espelho, pediu: !!o.pediu };
         p.pediu = p.eu.pediu && S.sala.palco.indexOf(de) < 0;
         if(p.pediu && !pediuAntes && dirige()) toast(identidade(de).nome + ' pediu para subir ao palco.');
         aplicar(false); renderDispositivos(); renderSala();
       }
       else if(tipo === 'oi'){
         mandarEu(true);
+        if(ehVisitante(de)){
+          if(souPrincipal()) mandarPalcoVisitas(de);
+          if(gravando()) conn.enviar('grava', { st: S.rec, por: S.uid }, { para: [de] });
+          return;
+        }
         if(souPrincipal()){
           mandarQuadro(de);
           Object.keys(S.tracos).forEach(function(k){ (S.tracos[k] || []).forEach(function(t){ conn.enviar('tr', { k: k, add: t }, { para: [de] }); }); });
@@ -3541,9 +3591,51 @@
         + '<div class="jan-pe" style="margin-top:.2rem"><span class="esp"></span><button class="btn btn-primary" type="button" data-acao="convEnviar" disabled id="convEnviar">Convidar e avisar por e-mail</button></div>'
         + '<div style="height:1.2rem"></div><div class="blk-t"><span class="lab">Já convidados</span><span class="sub" id="convN"></span></div><div id="convLista"></div>'
         + '<div class="field" style="margin-top:1rem"><label for="convLink">Link da sala</label><div class="link-sala"><input class="inp" id="convLink" readonly value="' + esc(location.origin + location.pathname + '?e=' + S.ev.id) + '"><button class="btn btn-sm" type="button" data-acao="convCopiar">Copiar</button></div><p class="dica">O link só abre para quem foi convidado aqui. Quem não foi vê "Sem acesso".</p></div>'
+        + '<div class="caixa" id="convVisita" style="margin-top:1.2rem"></div>'
         + '<div class="jan-pe"><button class="btn" type="button" data-fechar="1">Fechar</button></div>', true);
       buscarPessoas('');
       pintarConvites();
+      _linkVisita = undefined; pintarLinkVisita();
+      conteudo().rpc('estudio_link_visita', { p_evento: S.ev.id, p_acao: 'ver' }).then(function(r){
+        if(r.error){ console.warn('[sala] link', r.error.message); _linkVisita = null; }
+        else _linkVisita = (r.data && r.data.codigo) || '';
+        pintarLinkVisita();
+      });
+    }
+    // ── o link para quem não tem conta (SQL 214): só o dono cria, troca e desliga ──
+    let _linkVisita;   // undefined: carregando · null: não abriu · '': sem link · o código
+    const urlVisita = function(c){ return location.origin + location.pathname + '?e=' + S.ev.id + '&v=' + c; };
+    function pintarLinkVisita(){
+      const box = $('#convVisita'); if(!box) return;
+      const c = _linkVisita;
+      let h = '<h4>Link para quem não tem conta</h4>';
+      if(c === undefined) h += '<p>Carregando…</p>';
+      else if(c === null) h += '<p>O link não abriu agora. Feche e abra esta janela de novo.</p>';
+      else if(!c) h += '<p>Para chamar alguém de fora da Falcon (um convidado, um entrevistado), crie um link. Quem abre digita o nome e o cargo e espera na sala de espera até você deixar entrar. Lá dentro, vê e ouve só as pessoas (não vê o quadro nem a plataforma) e só aparece na gravação quando você puser no palco.</p><button class="btn btn-sm btn-primary" type="button" data-acao="linkGerar">Criar o link</button>';
+      else h += '<p>Quem abre este link digita o nome e o cargo e espera na sala de espera até você (ou quem gerencia) deixar entrar. Lá dentro, vê e ouve só as pessoas da sala.</p>'
+        + '<div class="link-sala"><input class="inp" id="convLinkVisita" readonly value="' + esc(urlVisita(c)) + '"><button class="btn btn-sm" type="button" data-acao="linkCopiar">Copiar</button></div>'
+        + '<div class="duo-bt" style="margin-top:.7rem"><button class="mini-tog" type="button" data-acao="linkTrocar">Trocar por outro link</button><button class="mini-tog" type="button" data-acao="linkDesligar">Desligar o link</button></div>'
+        + '<p class="dica">Trocar ou desligar faz este link parar de abrir. Quem já está na sala continua.</p>';
+      box.innerHTML = h;
+    }
+    async function linkVisitaAcao(acao, bt){
+      // trocar e desligar pedem um segundo clique
+      if((acao === 'gerar' && _linkVisita) || acao === 'desligar'){
+        if(!bt.dataset.conf){ const t = bt.textContent; bt.dataset.conf = '1'; bt.classList.add('conf'); bt.textContent = 'Clique de novo para confirmar'; setTimeout(function(){ if(bt.isConnected){ delete bt.dataset.conf; bt.classList.remove('conf'); bt.textContent = t; } }, 4000); return; }
+      }
+      bt.disabled = true;
+      const r = await conteudo().rpc('estudio_link_visita', { p_evento: S.ev.id, p_acao: acao });
+      bt.disabled = false;
+      if(r.error){ toast(/so_o_dono/.test(r.error.message) ? 'Só o dono da gravação cria o link.' : 'Não deu: ' + r.error.message, true); return; }
+      const antes = _linkVisita;
+      _linkVisita = (r.data && r.data.codigo) || '';
+      pintarLinkVisita();
+      if(acao === 'desligar'){ toast('Link desligado: ele não abre mais.'); return; }
+      toast(antes ? 'Link trocado: o antigo não abre mais. Copie o novo.' : 'Link criado. Copie e mande para quem vai entrar.');
+      if(S.sala) return;
+      // o primeiro link num estúdio sem convidados: o estúdio vira sala (para ter a sala de espera)
+      const eu = await conteudo().rpc('estudio_eu', { p_evento: S.ev.id });
+      if(!eu.error && eu.data && eu.data.papel){ ligar(eu.data); renderTudo(); entrar(); }
     }
     async function buscarPessoas(q){
       const r = await conteudo().rpc('estudio_pessoas', { p_busca: q || '' });
@@ -3686,7 +3778,7 @@
       if(X.somBloqueado) h += '<div class="caixa ouro"><h4>O som da sala está parado</h4><p>O Chrome só toca som depois de um clique nesta página.</p><button class="btn btn-sm btn-primary" type="button" data-acao="salaOuvir">Ouvir a sala</button></div>';
       const go = gravandoOutro();
       if(go) h += '<div class="caixa verm"><p><b>' + esc(go.nome) + '</b> está ' + (go.st === 'pausado' ? 'com a gravação em pausa' : 'gravando') + '. Quem está no palco aparece e é ouvido.</p></div>';
-      if(dirige() && X.espera.length) h += '<div class="caixa ouro"><h4>Sala de espera</h4>' + X.espera.map(function(p){ return '<div class="pess solta"><span class="av"><span class="ini">' + esc(iniciais(p.nome)) + '</span></span><div class="tx"><b>' + esc(p.nome) + '</b><span>' + (X.convitesLidos && !convite(p.uid) ? 'quer entrar sem convite (é da equipe da Falcon)' : 'quer entrar') + '</span></div></div><div class="duo-bt"><button class="btn btn-sm btn-primary" type="button" data-aceitar="' + esc(p.peer) + '">Deixar entrar</button><button class="btn btn-sm" type="button" data-recusar="' + esc(p.peer) + '">Recusar</button></div>'; }).join('') + '</div>';
+      if(dirige() && X.espera.length) h += '<div class="caixa ouro"><h4>Sala de espera</h4>' + X.espera.map(function(p){ return '<div class="pess solta"><span class="av"><span class="ini">' + esc(iniciais(p.nome)) + '</span></span><div class="tx"><b>' + esc(p.nome) + '</b><span>' + (ehVisitante(p.uid) ? rotuloVisitante(p.uid) + ' · quer entrar' : X.convitesLidos && !convite(p.uid) ? 'quer entrar sem convite (é da equipe da Falcon)' : 'quer entrar') + '</span></div></div><div class="duo-bt"><button class="btn btn-sm btn-primary" type="button" data-aceitar="' + esc(p.peer) + '">Deixar entrar</button><button class="btn btn-sm" type="button" data-recusar="' + esc(p.peer) + '">Recusar</button></div>'; }).join('') + '</div>';
       const pedidos = Array.from(X.pessoas.keys()).filter(function(u){ const p = X.pessoas.get(u); return p.pediu && X.palco.indexOf(u) < 0; });
       if(dirige() && pedidos.length) h += '<div class="caixa ouro"><h4>Pediu para subir ao palco</h4>' + pedidos.map(function(u){ return '<div class="pess solta">' + retrato(u) + '<div class="tx"><b>' + esc(identidade(u).nome) + '</b><span>está fora do palco, na sala</span></div></div><div class="duo-bt"><button class="btn btn-sm btn-primary" type="button" data-palco="' + esc(u) + '">Pôr no palco</button><button class="btn btn-sm" type="button" data-negar="' + esc(u) + '">Agora não</button></div>'; }).join('') + '</div>';
       const nPalco = noPalco().length;
@@ -3736,6 +3828,9 @@
     function acao(ac, a){
       if(ac === 'convidar'){ abrirConvidar(); return true; }
       if(ac === 'convEnviar'){ convidar(); return true; }
+      if(ac === 'linkGerar' || ac === 'linkTrocar'){ linkVisitaAcao('gerar', a); return true; }
+      if(ac === 'linkDesligar'){ linkVisitaAcao('desligar', a); return true; }
+      if(ac === 'linkCopiar'){ const i = $('#convLinkVisita'); if(navigator.clipboard) navigator.clipboard.writeText(i.value).then(function(){ toast('Link copiado.'); }, function(){ i.select(); toast('Selecionei o link: copie com Cmd+C (ou Ctrl+C).'); }); else { i.select(); toast('Selecionei o link: copie com Cmd+C (ou Ctrl+C).'); } return true; }
       if(ac === 'convCopiar'){ const i = $('#convLink'); if(navigator.clipboard) navigator.clipboard.writeText(i.value).then(function(){ toast('Link copiado.'); }, function(){ i.select(); toast('Selecionei o link: copie com Cmd+C (ou Ctrl+C).'); }); else { i.select(); toast('Selecionei o link: copie com Cmd+C (ou Ctrl+C).'); } return true; }
       if(!S.sala) return false;
       if(ac === 'salaPedir'){ pedir(); return true; }
@@ -3809,29 +3904,37 @@
   async function iniciar(){
     const sessao = await sb.auth.getSession();
     const sess = sessao.data && sessao.data.session;
-    if(!sess){ telaCheia('Entre na Falcon primeiro', '<p>O estúdio usa a sua conta da Falcon. Entre no painel e abra o estúdio por lá.</p>'); return; }
+    const qs = new URLSearchParams(location.search), id = Number(qs.get('e'));
+    // o link para quem não tem conta (SQL 214): o código vai junto, e quem decide se vale é a função estudio-ingresso
+    const codigoVisita = /^[0-9a-f]{32}$/.test(qs.get('v') || '') ? qs.get('v') : '';
+    if(!sess){
+      if(id && codigoVisita){ window.EstudioVisita.abrir({ sb: sb, evento: id, codigo: codigoVisita, sessao: null }); return; }
+      telaCheia('Entre na Falcon primeiro', '<p>O estúdio usa a sua conta da Falcon. Entre no painel e abra o estúdio por lá.</p>'); return;
+    }
     S.uid = sess.user.id;
-    const id = Number(new URLSearchParams(location.search).get('e'));
     if(!id){ telaCheia('Escolha um evento', '<p>O estúdio abre a partir de um evento: na Sala dos professores, aba Estúdio, ou na aba Estúdio do painel, clique em "Entrar no estúdio".</p>'); return; }
     const [er, eu] = await Promise.all([
       conteudo().from('estudio_eventos').select('*').eq('id', id).maybeSingle(),
       conteudo().rpc('estudio_eu', { p_evento: id }),
     ]);
     const info = (eu && !eu.error && eu.data) || {};
+    // logado, mas sem papel neste evento (um aluno, ou alguém de fora da equipe) e com o link: entra como quem não tem
+    // conta, com o nome e a foto da conta
+    if(!info.papel && codigoVisita && !eu.error){ window.EstudioVisita.abrir({ sb: sb, evento: id, codigo: codigoVisita, sessao: sess }); return; }
     if(!info.papel){
       telaCheia(er.data ? 'Sem acesso a este estúdio' : 'Não achei este evento', er.data ? '<p>Este estúdio é de outro professor. Para entrar, peça a ele um convite (no estúdio, botão Convidar).</p>' : '<p>Ele pode ter sido apagado, ou o convite para ele pode ter sido tirado.</p>');
       return;
     }
     if(er.error || !er.data){ telaCheia('Não achei este evento', '<p>Ele pode ter sido apagado, ou o convite para ele pode ter sido tirado.</p>'); return; }
     S.ev = er.data;
-    // quem é da equipe e não foi convidado (SQL 212) passa pela sala de espera; num evento sem convidados não há sala,
-    // então não há quem deixe entrar
-    if(info.papel === 'convidado' && info.sem_convite && !(Number(info.convites) > 0)){
+    // quem é da equipe e não foi convidado (SQL 212) passa pela sala de espera; num evento sem convidados (e sem o link
+    // para quem não tem conta) não há sala, então não há quem deixe entrar
+    if(info.papel === 'convidado' && info.sem_convite && !(Number(info.convites) > 0) && !info.link_visita){
       telaCheia('Esta gravação é de ' + (info.dono_nome || 'outro professor'), '<p>' + esc(info.dono_nome || 'Quem criou o evento') + ' grava este evento sem sala de convidados. Para entrar, peça um convite (no estúdio, botão Convidar).</p><p class="dica">As gravações deste evento ficam no painel, na aba Estúdio, em Gravações.</p>', '<a class="btn" href="admin.html">Ir para o painel</a>');
       return;
     }
-    // sala: o evento tem convidados, ou quem abre não é o dono (convidado ou quem gerencia)
-    const modoSala = info.papel !== 'dono' || Number(info.convites) > 0;
+    // sala: o evento tem convidados (ou o link para quem não tem conta), ou quem abre não é o dono
+    const modoSala = info.papel !== 'dono' || Number(info.convites) > 0 || !!info.link_visita;
     const soAssiste = modoSala && info.papel === 'convidado';
     if(soAssiste && !(navigator.mediaDevices && window.RTCPeerConnection)){
       telaCheia('Use o Google Chrome ou o Microsoft Edge no computador', '<p>A sala de gravação funciona no Chrome e no Edge, no computador.</p>');

@@ -1,0 +1,547 @@
+/* Falcon · Estúdio: quem entra pelo LINK, sem conta (04/12/2026; SQL 214 + função estudio-ingresso v1.1).
+   O dono do evento cria, na janela Convidar, um link com um código secreto (estudio.html?e=<evento>&v=<código>). Quem
+   abre o link sem conta (ou com uma conta que não é da equipe nem foi convidada) digita o nome (obrigatório) e o cargo
+   (pode ficar vazio), vê como aparece na câmera e pede para entrar. A pessoa fica na sala de espera até o dono (ou quem
+   gerencia) deixar. Lá dentro ela vê e ouve SÓ as pessoas da sala: não vê o quadro, a unidade, os slides nem a tela
+   compartilhada (essas mensagens nem chegam a ela: estudio-rede.js manda o quadro só para a equipe). Liga e desliga a
+   câmera e o microfone, pede para subir ao palco e sai. Não grava, não dirige, não compartilha a tela, não convida.
+   Quem já tem conta e está logado entra com o nome e a foto da conta (quem decide é a função, no servidor).
+   O estúdio (estudio.js) chama EstudioVisita.abrir quando o link tem v= e não há conta, ou a conta não tem papel no
+   evento. */
+(function(){
+  'use strict';
+  const LIVRE = 25000;                              // sem notícia de quem grava há 25 s: a gravação acabou
+  const GUARDA = 'falcon-estudio-visita';           // o nome e o cargo digitados, para a próxima vez neste navegador
+  const $ = function(s, r){ return (r || document).querySelector(s); };
+  const $$ = function(s, r){ return Array.from((r || document).querySelectorAll(s)); };
+  const esc = function(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  const iniciais = function(n){ return String(n || '').split(/\s+/).filter(Boolean).slice(0, 2).map(function(x){ return x[0]; }).join('').toUpperCase(); };
+  const limpo = function(v, max){ return String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f​-‏‪-‮⁦-⁩<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max); };
+  const IC = {
+    mic: '<svg class="ic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4"/></svg>',
+    micOff: '<svg class="ic" viewBox="0 0 24 24"><path d="M1 1l22 22M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V5a3 3 0 0 0-5.94-.6M17 16.95A7 7 0 0 1 5 12v-1m14 0v1a7 7 0 0 1-.11 1.23M12 19v3"/></svg>',
+    cam: '<svg class="ic" viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-4v12l-6-4z"/></svg>',
+    camOff: '<svg class="ic" viewBox="0 0 24 24"><path d="M1 1l22 22M16 16v1a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2m4 0h4a2 2 0 0 1 2 2v3l6-4v12"/></svg>',
+    erguer: '<svg class="ic" viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-4 0M14 10V4a2 2 0 0 0-4 0v2M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-6-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>',
+    ajustes: '<svg class="ic" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>',
+    som: '<svg class="ic" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>',
+  };
+  const ERROS = {
+    link_invalido: ['Este link não vale mais', '<p>Quem organiza a gravação trocou ou desligou o link. Peça o link novo a essa pessoa.</p>'],
+    nao_configurado: ['A sala ainda não está ligada', '<p>A sala de vídeo da Falcon ainda não foi ligada, então a gravação ainda não abre. Avise quem chamou você; quando a sala estiver ligada, este mesmo link funciona.</p>'],
+    muitas_entradas: ['Muitas entradas por este link', '<p>Este link foi usado muitas vezes em poucos minutos. Espere uns 10 minutos e tente de novo.</p>'],
+    cloudflare: ['A sala não respondeu', '<p>A sala de vídeo não respondeu agora. Tente de novo em instantes.</p>'],
+    falha: ['Não deu para entrar', '<p>Não consegui abrir a sala agora. Confira a internet e tente de novo.</p>'],
+  };
+
+  let sb = null, X = null;
+
+  function toast(t, erro){
+    const d = document.createElement('div'); d.className = 'toast' + (erro ? ' erro' : ''); d.setAttribute('role', 'status'); d.textContent = t;
+    $$('.toast').forEach(function(x){ x.remove(); });
+    document.body.appendChild(d); setTimeout(function(){ d.remove(); }, erro ? 7000 : 4200);
+  }
+  async function funcao(corpo){
+    const r = await sb.functions.invoke('estudio-ingresso', { body: corpo });
+    let d = r.data;
+    if(r.error){ try{ d = await r.error.context.json(); }catch(_){ d = null; } }
+    return d || { ok: false, erro: 'falha' };
+  }
+
+  // ── a página: o cabeçalho fica; o corpo e a barra de baixo mudam com a fase ──
+  function montar(){
+    document.body.classList.add('modo-visita');
+    let v = $('#visita');
+    if(!v){ v = document.createElement('div'); v.id = 'visita'; v.className = 'visita'; document.body.insertBefore(v, $('#janelas')); }
+    v.innerHTML = '<header class="topo"><span class="marca">Falcon <em>Estúdio</em></span><div class="sala-nome"><b id="vsTitulo">Estúdio</b><span id="vsSub"></span></div><div class="esp"></div><span class="rec-st parado" id="vsRec" hidden><i></i><span id="vsRecTxt"></span></span><span class="chip" id="vsEu" hidden></span><button class="btn btn-sm" type="button" data-va="sair" id="vsSair" hidden>Sair</button></header>'
+      + '<main class="vs-corpo" id="vsCorpo"></main><footer class="ctrl vs-ctrl" id="vsCtrl" hidden></footer><div id="vsSom" hidden></div>';
+    v.addEventListener('click', clique);
+    $('#janelas').addEventListener('click', clique);
+    document.addEventListener('change', mudou);
+    window.addEventListener('resize', medirGrade);
+    window.addEventListener('pagehide', function(){ if(X && X.conn){ const c = X.conn; X.conn = null; c.sair(); } });
+    $('#carregando').hidden = true;
+  }
+  function cabecalho(){
+    const i = X.info || {};
+    document.title = (i.titulo || 'Gravação') + ' · Estúdio · Falcon';
+    $('#vsTitulo').textContent = i.titulo || 'Gravação';
+    $('#vsSub').textContent = ['Gravação de ' + (i.dono_nome || 'um professor da Falcon'), i.materia || ''].filter(Boolean).join(' · ');
+    const dentro = X.fase === 'dentro';
+    const eu = $('#vsEu'); eu.hidden = !dentro;
+    if(dentro) eu.textContent = 'Você: ' + X.nome + (X.cargo ? ' · ' + X.cargo : '') + (X.comConta ? '' : ' · sem conta');
+    $('#vsSair').hidden = !(dentro || X.fase === 'esperando');
+    pintarGrava();
+  }
+  // um aviso no lugar do corpo (link vencido, saiu, recusado...)
+  function aviso(titulo, texto, botoes){
+    pararSala();
+    X.fase = 'fim';
+    $('#vsCtrl').hidden = true;
+    $('#vsCorpo').innerHTML = '<div class="vs-aviso"><span class="lab">Estúdio · Falcon</span><h1>' + esc(titulo) + '</h1>' + texto + '<div class="vs-bts">' + (botoes || '') + '</div></div>';
+    cabecalho();
+  }
+  const btNovo = '<button class="btn" type="button" data-va="recarregar">Entrar de novo</button>';
+
+  // ── a câmera e o microfone deste computador ──
+  async function ligarAparelhos(){
+    pararAparelhos();
+    if(!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)){ X.semAparelho = 'Este navegador não liga a câmera.'; pintarPrevia(); return; }
+    const pedir = function(video, audio){ return navigator.mediaDevices.getUserMedia({
+      video: video ? (X.camId ? { deviceId: { exact: X.camId }, width: { ideal: 1280 }, height: { ideal: 720 } } : { width: { ideal: 1280 }, height: { ideal: 720 } }) : false,
+      audio: audio ? (X.micId ? { deviceId: { exact: X.micId }, echoCancellation: true, noiseSuppression: true, autoGainControl: true } : { echoCancellation: true, noiseSuppression: true, autoGainControl: true }) : false,
+    }); };
+    X.ligando = true; pintarPrevia();
+    try{ X.cam = await pedir(true, true); X.semAparelho = ''; }
+    catch(e){
+      // sem câmera (ou sem microfone): tenta só um dos dois
+      try{ X.cam = await pedir(false, true); X.semAparelho = 'A câmera não ligou: você entra só com o microfone.'; }
+      catch(_){
+        try{ X.cam = await pedir(true, false); X.semAparelho = 'O microfone não ligou: você entra só com a câmera.'; }
+        catch(_x){ X.cam = null; X.semAparelho = e && e.name === 'NotAllowedError' ? 'O navegador não deixou usar a câmera e o microfone. Para liberar, clique no cadeado ao lado do endereço da página e permita.' : 'A câmera e o microfone não ligaram.'; }
+      }
+    }
+    X.ligando = false;
+    aplicarLigados();
+    await listarAparelhos();
+    pintarPrevia();
+    if(X.fase === 'dentro') mandarMidia();
+  }
+  function pararAparelhos(){ if(X.cam){ X.cam.getTracks().forEach(function(t){ t.stop(); }); X.cam = null; } }
+  // ligado ou desligado: a faixa continua (trocar de novo é instantâneo); só para de mandar
+  function aplicarLigados(){
+    if(!X.cam) return;
+    X.cam.getVideoTracks().forEach(function(t){ t.enabled = X.camOn; });
+    X.cam.getAudioTracks().forEach(function(t){ t.enabled = X.micOn; });
+  }
+  const temVideo = function(){ return !!(X.cam && X.cam.getVideoTracks().some(function(t){ return t.readyState === 'live'; })); };
+  const temAudio = function(){ return !!(X.cam && X.cam.getAudioTracks().some(function(t){ return t.readyState === 'live'; })); };
+  async function listarAparelhos(){
+    try{
+      const L = await navigator.mediaDevices.enumerateDevices();
+      X.cams = L.filter(function(d){ return d.kind === 'videoinput'; });
+      X.mics = L.filter(function(d){ return d.kind === 'audioinput'; });
+      const v = X.cam && X.cam.getVideoTracks()[0], a = X.cam && X.cam.getAudioTracks()[0];
+      if(v && v.getSettings) X.camId = v.getSettings().deviceId || X.camId;
+      if(a && a.getSettings) X.micId = a.getSettings().deviceId || X.micId;
+    }catch(_){ X.cams = []; X.mics = []; }
+  }
+  function opcoesAparelhos(){
+    const sel = function(id, L, atual, rot){ return L.length > 1 ? '<div class="field"><label for="' + id + '">' + rot + '</label><select class="inp" id="' + id + '">' + L.map(function(d, i){ return '<option value="' + esc(d.deviceId) + '"' + (d.deviceId === atual ? ' selected' : '') + '>' + esc(d.label || (rot + ' ' + (i + 1))) + '</option>'; }).join('') + '</select></div>' : ''; };
+    return sel('vsCamSel', X.cams || [], X.camId, 'Câmera') + sel('vsMicSel', X.mics || [], X.micId, 'Microfone');
+  }
+  // a prévia (no formulário e na sala de espera)
+  function pintarPrevia(){
+    const v = $('#vsPrevia'); if(!v) return;
+    const tem = X.camOn && temVideo();
+    if(tem && v.srcObject !== X.cam){ v.srcObject = X.cam; v.play().catch(function(){}); }
+    v.hidden = !tem;
+    v.classList.toggle('espelho', !!X.espelho);
+    const ini = $('#vsPreviaIni'); if(ini) ini.textContent = iniciais(X.nome || ($('#vsNome') && $('#vsNome').value) || '') || '·';
+    const d = $('#vsPreviaDica');
+    if(d) d.textContent = X.ligando ? 'Ligando a câmera e o microfone… Se o navegador perguntar, clique em Permitir.' : X.semAparelho ? X.semAparelho : !X.camOn ? 'A câmera está desligada: ninguém vê você.' : 'É assim que você aparece.';
+    const bts = $('#vsPreviaBts');
+    if(bts) bts.innerHTML = botoesMidia();
+    const ap = $('#vsAparelhos'); if(ap) ap.innerHTML = opcoesAparelhos();
+  }
+  function botoesMidia(){
+    const micOk = temAudio(), camOk = temVideo();
+    return '<button class="rbtn ' + (X.micOn && micOk ? '' : 'off') + '" type="button" data-va="mic" title="' + (X.micOn ? 'Desligar o microfone' : 'Ligar o microfone') + '" aria-label="' + (X.micOn ? 'Desligar o microfone' : 'Ligar o microfone') + '"' + (micOk ? '' : ' disabled') + '>' + (X.micOn && micOk ? IC.mic : IC.micOff) + '</button>'
+      + '<button class="rbtn ' + (X.camOn && camOk ? '' : 'off') + '" type="button" data-va="cam" title="' + (X.camOn ? 'Desligar a câmera' : 'Ligar a câmera') + '" aria-label="' + (X.camOn ? 'Desligar a câmera' : 'Ligar a câmera') + '"' + (camOk ? '' : ' disabled') + '>' + (X.camOn && camOk ? IC.cam : IC.camOff) + '</button>';
+  }
+
+  // ── 1. o formulário: nome, cargo e a câmera ──
+  function formulario(){
+    X.fase = 'form';
+    $('#vsCtrl').hidden = true;
+    const i = X.info, conta = X.contaNome;
+    $('#vsCorpo').innerHTML = '<div class="vs-entrada">'
+      + '<div class="vs-col-cam"><div class="espera-cam vs-previa"><span class="cam-ini" id="vsPreviaIni"></span><video autoplay muted playsinline id="vsPrevia" hidden></video></div>'
+      + '<div class="vs-previa-bts" id="vsPreviaBts"></div><p class="dica" id="vsPreviaDica"></p><div id="vsAparelhos"></div></div>'
+      + '<form class="vs-col-form" id="vsForm" novalidate><span class="lab">Convite para uma gravação</span><h1>Entrar na gravação</h1>'
+      + '<p class="sub"><b>' + esc(i.dono_nome || 'Um professor da Falcon') + '</b> chamou você para <b>' + esc(i.titulo || 'uma gravação') + '</b>' + (i.quando ? ', ' + esc(quando(i.quando)) : '') + '. Você vê e ouve as pessoas da sala; quem dirige decide quando você entra e quando aparece na gravação.</p>'
+      + (conta
+        ? '<div class="caixa"><p>Você entra com a sua conta da Falcon, como <b>' + esc(conta) + '</b>.</p></div>'
+        : '<div class="field"><label for="vsNome">Seu nome</label><input class="inp" id="vsNome" maxlength="60" autocomplete="name" required value="' + esc(X.nome) + '" placeholder="Como deve aparecer na gravação"></div>')
+      + '<div class="field"><label for="vsCargo">Cargo <span class="opc">pode ficar em branco</span></label><input class="inp" id="vsCargo" maxlength="80" autocomplete="organization-title" value="' + esc(X.cargo) + '" placeholder="Ex.: Diplomata, professora de Direito"></div>'
+      + '<p class="dica">O nome e o cargo aparecem para quem está na sala e embaixo da sua câmera, na gravação.</p>'
+      + '<p class="vs-erro" id="vsErro" role="alert" hidden></p>'
+      + '<div class="vs-bts"><button class="btn btn-primary" type="submit" id="vsEntrar">Pedir para entrar</button></div>'
+      + (X.sessao ? '' : '<p class="vs-conta">Já tem conta na Falcon? <a href="index.html" target="_blank" rel="noopener">Entre nela</a> (abre em outra aba) e depois <button type="button" class="vs-link" data-va="recarregar">volte e continue por aqui</button>.</p>')
+      + '</form></div>';
+    $('#vsForm').addEventListener('submit', function(e){ e.preventDefault(); pedirParaEntrar(); });
+    const n = $('#vsNome');
+    if(n){
+      n.addEventListener('input', function(){ $('#vsErro').hidden = true; const ini = $('#vsPreviaIni'); if(ini) ini.textContent = iniciais(n.value) || '·'; });
+      if(!n.value) n.focus();
+    }
+    cabecalho();
+    pintarPrevia();
+    if(!X.cam && !X.ligando) ligarAparelhos();
+  }
+  function quando(iso){
+    const d = new Date(iso); if(isNaN(d)) return '';
+    return 'em ' + d.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' }) + ', às ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  }
+  function erroForm(t){ const e = $('#vsErro'); if(e){ e.textContent = t; e.hidden = false; } }
+
+  // ── 2. pedir para entrar: a função valida o link e o nome e devolve o ingresso; a sala de espera vem em seguida ──
+  async function pedirParaEntrar(){
+    if(X.entrando) return;
+    const nome = X.contaNome ? X.contaNome : limpo($('#vsNome') && $('#vsNome').value, 60);
+    const cargo = limpo($('#vsCargo') && $('#vsCargo').value, 80);
+    if(!nome){ erroForm('Escreva o seu nome: é como você aparece para a sala e na gravação.'); const n = $('#vsNome'); if(n) n.focus(); return; }
+    X.entrando = true;
+    const b = $('#vsEntrar'); if(b){ b.disabled = true; b.textContent = 'Entrando…'; }
+    try{ localStorage.setItem(GUARDA, JSON.stringify({ nome: X.contaNome ? '' : nome, cargo: cargo })); }catch(_){}
+    const d = await funcao({ acao: 'visitante', evento: X.evento, codigo: X.codigo, nome: nome, cargo: cargo });
+    X.entrando = false;
+    if(!d.ok){
+      if(d.erro === 'sem_nome'){ if(b){ b.disabled = false; b.textContent = 'Pedir para entrar'; } erroForm('Escreva o seu nome: é como você aparece para a sala e na gravação.'); return; }
+      const e = ERROS[d.erro] || ERROS.falha;
+      aviso(e[0], e[1], d.erro === 'link_invalido' ? '' : '<button class="btn" type="button" data-va="recarregar">Tentar de novo</button>');
+      return;
+    }
+    X.uid = d.uid; X.nome = d.nome || nome; X.cargo = d.cargo != null ? d.cargo : cargo; X.foto = d.foto || ''; X.comConta = !!d.com_conta;
+    X.dono = d.dono || ''; X.token = d.token;
+    if(d.dono_nome) X.info.dono_nome = d.dono_nome;
+    await conectar();
+  }
+  async function conectar(){
+    try{
+      const c = await window.EstudioRede.conectar(X.token);
+      X.conn = c;
+      c.on('estado', mudouEstado);
+      c.on('pessoas', atualizarPessoas);
+      c.on('mensagem', receber);
+      c.on('calado', function(){ X.micOn = false; aplicarLigados(); mandarMidia(); pintarBarra(); pintarGrade(); toast('Quem dirige a gravação desligou o seu microfone. Para falar de novo, ligue no botão do microfone, embaixo.'); });
+      mudouEstado(c.estado());
+    }catch(e){
+      console.error('[visita]', e);
+      aviso('Não deu para entrar', '<p>' + esc((e && e.message) || e) + '</p>', '<button class="btn" type="button" data-va="recarregar">Tentar de novo</button>');
+    }
+  }
+  function mudouEstado(st){
+    const antes = X.fase;
+    if(st === 'esperando'){ esperando(); return; }
+    if(st === 'dentro'){ dentro(antes); return; }
+    if(st === 'entrando') return;
+    if(st === 'expulso') aviso('Você saiu da sala', '<p>Quem dirige a gravação tirou você da sala.</p>');
+    else if(st === 'recusado') aviso('Não foi desta vez', '<p>Quem dirige a gravação não deixou entrar agora. Se foi engano, peça para abrirem a sala e entre de novo.</p>', btNovo);
+    else if(st === 'encerrada') aviso('A sala foi encerrada', '<p>Quem dirige a gravação encerrou a sala. Obrigado por participar.</p>');
+    else if(X.fase === 'dentro' || X.fase === 'esperando'){
+      // caiu: tenta de novo sozinho, com o mesmo ingresso (quem já entrou não volta para a sala de espera)
+      const c = X.conn; X.conn = null; if(c) c.sair();
+      X.quedas = (X.quedas || 0) + 1;
+      if(X.quedas > 5){ aviso('A conexão caiu', '<p>A conexão com a sala caiu várias vezes. Confira a internet e entre de novo.</p>', btNovo); return; }
+      toast('A conexão com a sala caiu. Entrando de novo…', true);
+      setTimeout(conectar, 2500);
+    }
+  }
+
+  // ── 3. a sala de espera ──
+  function esperando(){
+    X.fase = 'esperando';
+    $('#vsCtrl').hidden = true;
+    $('#vsCorpo').innerHTML = '<div class="vs-espera"><span class="lab">Sala de espera</span><h1>Esperando para entrar</h1>'
+      + '<p>Você está na sala de espera da gravação de <b>' + esc(X.info.dono_nome || 'um professor da Falcon') + '</b>. Assim que quem dirige deixar, você entra.</p>'
+      + '<div class="espera-cam vs-previa"><span class="cam-ini" id="vsPreviaIni"></span><video autoplay muted playsinline id="vsPrevia" hidden></video></div>'
+      + '<div class="vs-previa-bts" id="vsPreviaBts"></div><p class="dica" id="vsPreviaDica"></p>'
+      + '<p class="dica">Se ninguém responder, quem dirige ainda não abriu o estúdio. Pode esperar com esta página aberta.</p></div>';
+    cabecalho();
+    pintarPrevia();
+  }
+
+  // ── 4. dentro: só as pessoas ──
+  function dentro(antes){
+    X.fase = 'dentro';
+    X.chegada = performance.now();
+    if(antes === 'esperando') toast('Você entrou na sala. Você começa fora do palco: a sala vê e ouve você; a gravação, não.');
+    $('#vsCorpo').innerHTML = '<div class="vs-grade" id="vsGrade"></div>';
+    $('#vsCtrl').hidden = false;
+    cabecalho();
+    atualizarPessoas();
+    mandarMidia();
+    X.conn.enviar('oi', { v: 1 });
+    clearInterval(X.vigiaT); X.vigiaT = setInterval(vigiar, 2000);
+    clearInterval(X.falaT); X.falaT = setInterval(medirFala, 250);
+  }
+  // as pessoas da sala (a pessoa guarda o que mandou em "eu": o nome, o cargo, se pediu para subir)
+  function atualizarPessoas(){
+    if(!X.conn || X.fase !== 'dentro') return;
+    const novo = new Map(), antes = X.pessoas;
+    X.conn.pessoas().forEach(function(p){
+      if(p.uid === X.uid) return;
+      const v = antes.get(p.uid);
+      p.eu = v ? v.eu : null;
+      novo.set(p.uid, p);
+    });
+    if(performance.now() - X.chegada > 4000){
+      novo.forEach(function(p, uid){ if(!antes.has(uid)) toast(nomeDe(uid) + ' entrou na sala.'); });
+      antes.forEach(function(p, uid){ if(!novo.has(uid)) toast(nomeDe(uid, p) + ' saiu da sala.'); });
+    }
+    antes.forEach(function(p, uid){ if(!novo.has(uid) && X.grava && X.grava.por === uid) X.grava = null; });
+    X.pessoas = novo;
+    somDaSala(); pintarGrade(); pintarBarra(); pintarGrava();
+  }
+  const dirigeUid = function(uid){ const p = X.pessoas.get(uid); return !!p && /-(dono|gerente)$/.test(p.preset || ''); };
+  // o nome: quem entrou pelo link aparece com o nome que o servidor guardou (o da entrada); a equipe, com o que mandou
+  function nomeDe(uid, pp){
+    const p = pp || X.pessoas.get(uid); if(!p) return 'Alguém';
+    if(/^v-/.test(uid)) return p.nome || 'Convidado';
+    return (p.eu && p.eu.nome) || p.nome || 'Alguém da equipe';
+  }
+  const cargoDe = function(uid){ const p = X.pessoas.get(uid); return (p && p.eu && p.eu.cargo) || ''; };
+  const noPalco = function(uid){ return X.palco.indexOf(uid) >= 0; };
+
+  // ── mensagens: o palco (pv), quem grava, o nome e o cargo de cada um, o "agora não" ──
+  function receber(tipo, o, de){
+    if(!de || !o) return;
+    if(tipo === 'pv'){
+      // vale o mais novo (v começa em -1: o primeiro vale mesmo quando quem dirige ainda não mexeu em nada, v = 0)
+      if(!dirigeUid(de) || !(Number(o.v) > X.v)) return;
+      X.v = Number(o.v);
+      const antes = noPalco(X.uid);
+      X.palco = Array.isArray(o.palco) ? o.palco.slice(0, 4).map(String) : [];
+      X.destaque = String(o.destaque || '');
+      const agora = noPalco(X.uid);
+      if(agora && X.pediu){ X.pediu = false; mandarEu(); }
+      if(agora !== antes) toast(agora ? 'Você subiu ao palco: aparece e é ouvido na gravação.' : 'Você saiu do palco: continua na sala, vendo e conversando, mas fora da gravação.');
+      pintarGrade(); pintarBarra(); pintarGrava();
+    }
+    else if(tipo === 'grava'){
+      if(!dirigeUid(de)) return;
+      if(o.st === 'parado'){ if(X.grava && X.grava.por === de) X.grava = null; }
+      else X.grava = { st: o.st === 'pausado' ? 'pausado' : 'gravando', por: de, visto: Date.now() };
+      pintarGrava();
+    }
+    else if(tipo === 'eu'){
+      const p = X.pessoas.get(de); if(!p) return;
+      p.eu = { nome: limpo(o.nome, 80), cargo: limpo(o.cargo, 120), pediu: !!o.pediu, espelho: !!o.espelho };
+      pintarGrade();
+    }
+    else if(tipo === 'negar'){
+      if(!dirigeUid(de) || o.uid !== X.uid) return;
+      X.pediu = false; mandarEu(); pintarBarra();
+      toast(nomeDe(de) + ': agora não. Você continua na sala, fora do palco.');
+    }
+    else if(tipo === 'oi') mandarEu(true);
+  }
+  function mandarEu(forcar){
+    if(!X.conn || X.fase !== 'dentro') return;
+    const o = { nome: X.nome, cargo: X.cargo, enq: { x: 50, y: 50, z: 1 }, espelho: !!X.espelho, pediu: !!X.pediu };
+    const j = JSON.stringify(o);
+    if(j === X.ultimoEu && !forcar) return;
+    X.ultimoEu = j;
+    X.conn.enviar('eu', o, { assunto: 'eu' });
+  }
+  function mandarMidia(){
+    if(!X.conn || X.fase !== 'dentro') return;
+    const v = X.camOn && X.cam ? X.cam.getVideoTracks().find(function(t){ return t.readyState === 'live'; }) : null;
+    const a = X.micOn && X.cam ? X.cam.getAudioTracks().find(function(t){ return t.readyState === 'live'; }) : null;
+    X.conn.camera(v || null);
+    X.conn.microfone(a || null);
+    mandarEu();
+  }
+
+  // ── a grade de pessoas (cada vídeo nasce uma vez e fica no lugar) ──
+  function ordem(){
+    const L = [X.uid].concat(Array.from(X.pessoas.keys()));
+    const pos = function(u){ const i = X.palco.indexOf(u); return i >= 0 ? i : 10 + (u === X.uid ? 0 : 1); };
+    return L.sort(function(a, b){ return pos(a) - pos(b); });
+  }
+  function pintarGrade(){
+    const g = $('#vsGrade'); if(!g) return;
+    const L = ordem();
+    $$('.vs-p', g).forEach(function(el){ if(L.indexOf(el.dataset.uid) < 0) el.remove(); });
+    L.forEach(function(uid, i){
+      let el = g.querySelector('.vs-p[data-uid="' + CSS.escape(uid) + '"]');
+      if(!el){
+        el = document.createElement('div'); el.className = 'vs-p'; el.dataset.uid = uid;
+        el.innerHTML = '<video autoplay muted playsinline></video><div class="vs-sem"><span class="vs-ini"></span></div><span class="vs-palco">No palco</span><span class="vs-pediu">Pediu para subir</span><span class="vs-mudo">' + IC.micOff + '</span><div class="vs-nome"><b></b><span></span></div>';
+        g.appendChild(el);
+      }
+      if(g.children[i] !== el) g.insertBefore(el, g.children[i] || null);
+      const eu = uid === X.uid, p = X.pessoas.get(uid);
+      const tr = eu ? (X.camOn && X.cam ? X.cam.getVideoTracks().find(function(t){ return t.readyState === 'live'; }) : null) : (p && p.video);
+      const v = el.querySelector('video');
+      if(tr){ if(v._track !== tr){ v._track = tr; v.srcObject = new MediaStream([tr]); v.play().catch(function(){}); } }
+      else if(v._track){ v._track = null; v.srcObject = null; }
+      v.hidden = !tr;
+      v.classList.toggle('espelho', eu ? !!X.espelho : !!(p && p.eu && p.eu.espelho));
+      const nome = eu ? X.nome : nomeDe(uid), cargo = eu ? X.cargo : cargoDe(uid), foto = eu ? X.foto : (p && p.foto) || '';
+      const sem = el.querySelector('.vs-sem'); sem.hidden = !!tr;
+      const ini = el.querySelector('.vs-ini');
+      if(foto){ if(!ini.querySelector('img') || ini.querySelector('img').getAttribute('src') !== foto) ini.innerHTML = '<img src="' + esc(foto) + '" alt="">'; }
+      else ini.textContent = iniciais(nome);
+      el.querySelector('.vs-palco').hidden = !noPalco(uid);
+      el.querySelector('.vs-pediu').hidden = noPalco(uid) || !(eu ? X.pediu : p && p.eu && p.eu.pediu);
+      el.querySelector('.vs-mudo').hidden = eu ? (X.micOn && temAudio()) : !!(p && p.audio);
+      el.querySelector('.vs-nome b').textContent = eu ? nome + ' (você)' : nome;
+      el.querySelector('.vs-nome span').textContent = cargo;
+      el.querySelector('.vs-nome span').hidden = !cargo;
+      el.classList.toggle('eu', eu);
+      el.classList.toggle('no-palco', noPalco(uid));
+      el.classList.toggle('fala', X.falando === uid);
+    });
+    medirGrade();
+  }
+  // quantas colunas: a que deixa cada vídeo (16:9) maior no espaço que sobra
+  function medirGrade(){
+    const g = $('#vsGrade'); if(!g) return;
+    const cs = getComputedStyle(g), gap = 12;
+    const W = g.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2, H = g.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 2;
+    const n = g.children.length || 1;
+    let melhor = { c: 1, w: 0 };
+    for(let c = 1; c <= n; c++){
+      const r = Math.ceil(n / c);
+      const w = Math.floor(Math.min((W - gap * (c - 1)) / c, ((H - gap * (r - 1)) / r) * 16 / 9));
+      if(w > melhor.w) melhor = { c: c, w: w };
+    }
+    g.style.setProperty('--vs-w', Math.max(160, melhor.w) + 'px');
+  }
+
+  // ── o som: cada voz num <audio> próprio ──
+  function somDaSala(){
+    const box = $('#vsSom'); if(!box) return;
+    const quer = new Map();
+    X.pessoas.forEach(function(p, uid){ if(p.audio) quer.set(uid, p.audio); });
+    $$('audio', box).forEach(function(a){ const t = quer.get(a.dataset.k); if(!t || a._track !== t){ a.srcObject = null; a.remove(); } });
+    quer.forEach(function(t, k){
+      if(box.querySelector('audio[data-k="' + CSS.escape(k) + '"]')) return;
+      const a = document.createElement('audio'); a.dataset.k = k; a.autoplay = true; a._track = t; a.srcObject = new MediaStream([t]); box.appendChild(a);
+      a.play().catch(function(){ X.somBloqueado = true; pintarBarra(); });
+    });
+  }
+  function liberarSom(){ X.somBloqueado = false; $$('#vsSom audio').forEach(function(a){ a.play().catch(function(){}); }); pintarBarra(); }
+  // quem está falando: a borda dourada no vídeo
+  function medirFala(){
+    if(X.fase !== 'dentro') return;
+    const buf = new Uint8Array(64);
+    let melhor = '', nivel = 16;
+    const medir = function(uid, track){
+      let a = X.analisadores.get(uid);
+      if(!track){ if(a){ try{ a.src.disconnect(); }catch(_){} X.analisadores.delete(uid); } return; }
+      if(!a || a.track !== track){
+        if(a) try{ a.src.disconnect(); }catch(_){}
+        try{
+          X.ac = X.ac || new (window.AudioContext || window.webkitAudioContext)();
+          const an = X.ac.createAnalyser(); an.fftSize = 128;
+          const src = X.ac.createMediaStreamSource(new MediaStream([track])); src.connect(an);
+          a = { track: track, an: an, src: src }; X.analisadores.set(uid, a);
+        }catch(_){ return; }
+      }
+      a.an.getByteFrequencyData(buf);
+      const v = buf.reduce(function(x, y){ return x + y; }, 0) / buf.length;
+      if(v > nivel){ nivel = v; melhor = uid; }
+    };
+    X.pessoas.forEach(function(p, uid){ medir(uid, p.audio); });
+    medir(X.uid, X.micOn && X.cam ? X.cam.getAudioTracks().find(function(t){ return t.readyState === 'live'; }) : null);
+    X.analisadores.forEach(function(a, uid){ if(uid !== X.uid && !X.pessoas.has(uid)){ try{ a.src.disconnect(); }catch(_){} X.analisadores.delete(uid); } });
+    if(melhor !== X.falando){ X.falando = melhor; $$('#vsGrade .vs-p').forEach(function(el){ el.classList.toggle('fala', el.dataset.uid === melhor); }); }
+  }
+
+  // ── a barra de baixo e o aviso de gravação ──
+  function pintarBarra(){
+    const c = $('#vsCtrl'); if(!c || X.fase !== 'dentro') return;
+    const no = noPalco(X.uid);
+    c.innerHTML = '<div class="gr">' + botoesMidia() + '</div>'
+      + '<div class="gr">' + (no ? '<span class="chip verde">No palco · você aparece e é ouvido na gravação</span>'
+        : '<span class="chip">Fora do palco · a gravação não pega você</span><button class="btn btn-sm" type="button" data-va="pedir">' + IC.erguer + (X.pediu ? 'Cancelar o pedido' : 'Pedir para subir') + '</button>') + '</div>'
+      + '<div class="esp"></div>'
+      + (X.somBloqueado ? '<button class="btn btn-sm btn-primary" type="button" data-va="ouvir">' + IC.som + 'Ouvir a sala</button>' : '')
+      + '<button class="rbtn" type="button" data-va="ajustes" title="Câmera e microfone" aria-label="Câmera e microfone">' + IC.ajustes + '</button>';
+  }
+  function pintarGrava(){
+    const st = $('#vsRec'); if(!st) return;
+    const g = X.grava && Date.now() - X.grava.visto < LIVRE ? X.grava : null;
+    st.hidden = !(g && X.fase === 'dentro');
+    if(!g) return;
+    st.className = 'rec-st ' + (g.st === 'pausado' ? 'pausado' : 'gravando');
+    $('#vsRecTxt').textContent = (g.st === 'pausado' ? 'Gravação em pausa' : 'Gravando') + (noPalco(X.uid) ? ' · você aparece' : ' · você não aparece');
+  }
+  function vigiar(){
+    if(X.grava && Date.now() - X.grava.visto >= LIVRE) X.grava = null;
+    pintarGrava();
+  }
+
+  // ── a janela de câmera e microfone (dentro da sala) ──
+  function abrirAjustes(){
+    $('#janelas').innerHTML = '<div class="fundo" data-va-fundo="1"><div class="janela" role="dialog" aria-modal="true"><span class="lab">Câmera e microfone</span><h2>Como você aparece</h2>'
+      + '<div id="vsAparelhos">' + opcoesAparelhos() + '</div>'
+      + '<div class="tog' + (X.espelho ? ' on' : '') + '" data-va="espelho"><span>Espelhar a câmera<small>Como num espelho. Desligue se houver texto atrás de você.</small></span><span class="tg"></span></div>'
+      + '<div class="caixa" style="margin-top:1rem"><h4>Para sair bonito</h4><p>Use fone de ouvido: sem ele, a voz da sala sai pela caixa e volta pelo seu microfone. Luz na frente do rosto, nunca atrás.</p></div>'
+      + '<div class="jan-pe"><button class="btn btn-primary" type="button" data-va="fechar">Pronto</button></div></div></div>';
+  }
+  const fecharJanela = function(){ $('#janelas').innerHTML = ''; };
+
+  // ── cliques e campos ──
+  function clique(e){
+    const t = e.target;
+    if(t.closest('[data-va-fundo]') && t === t.closest('[data-va-fundo]')){ fecharJanela(); return; }
+    const b = t.closest('[data-va]'); if(!b) return;
+    const a = b.dataset.va;
+    if(a === 'recarregar'){ location.reload(); return; }
+    if(a === 'sair'){ sair(); return; }
+    if(a === 'fechar'){ fecharJanela(); return; }
+    if(a === 'mic'){ X.micOn = !X.micOn; aplicarLigados(); mandarMidia(); pintarPrevia(); pintarBarra(); pintarGrade(); return; }
+    if(a === 'cam'){ X.camOn = !X.camOn; aplicarLigados(); mandarMidia(); pintarPrevia(); pintarBarra(); pintarGrade(); return; }
+    if(a === 'pedir'){
+      if(!X.conn || X.fase !== 'dentro') return;
+      X.pediu = !X.pediu; mandarEu(); pintarBarra(); pintarGrade();
+      toast(X.pediu ? 'Pedido enviado: quem dirige vê e decide.' : 'Pedido cancelado.');
+      return;
+    }
+    if(a === 'ouvir'){ liberarSom(); return; }
+    if(a === 'ajustes'){ abrirAjustes(); return; }
+    if(a === 'espelho'){ X.espelho = !X.espelho; b.classList.toggle('on', X.espelho); try{ localStorage.setItem(GUARDA + '-espelho', X.espelho ? '1' : '0'); }catch(_){} mandarEu(); pintarPrevia(); pintarGrade(); return; }
+  }
+  function mudou(e){
+    const t = e.target;
+    if(t.id === 'vsCamSel'){ X.camId = t.value; ligarAparelhos(); }
+    else if(t.id === 'vsMicSel'){ X.micId = t.value; ligarAparelhos(); }
+  }
+  function pararSala(){
+    clearInterval(X.vigiaT); clearInterval(X.falaT);
+    const c = X.conn; X.conn = null; if(c) c.sair();
+    X.pessoas = new Map(); X.grava = null;
+    X.analisadores.forEach(function(a){ try{ a.src.disconnect(); }catch(_){} }); X.analisadores.clear();
+    const box = $('#vsSom'); if(box){ $$('audio', box).forEach(function(a){ a.srcObject = null; a.remove(); }); }
+    pararAparelhos();
+    fecharJanela();
+  }
+  function sair(){
+    aviso('Você saiu da gravação', '<p>Obrigado por participar. Se quiser voltar, use o mesmo link.</p>', btNovo);
+  }
+
+  // ── a entrada: o estúdio chama aqui ──
+  async function abrir(o){
+    sb = o.sb;
+    let guardado = {};
+    try{ guardado = JSON.parse(localStorage.getItem(GUARDA) || '{}') || {}; }catch(_){ guardado = {}; }
+    let espelho = true; try{ espelho = localStorage.getItem(GUARDA + '-espelho') !== '0'; }catch(_){}
+    const md = (o.sessao && o.sessao.user && o.sessao.user.user_metadata) || {};
+    X = {
+      evento: o.evento, codigo: o.codigo, sessao: o.sessao || null, info: null,
+      contaNome: o.sessao ? limpo(md.full_name || md.name || '', 60) : '',
+      nome: limpo(guardado.nome, 60), cargo: limpo(guardado.cargo, 80), foto: '', comConta: !!o.sessao,
+      uid: '', dono: '', token: '', fase: 'abrindo', entrando: false, quedas: 0,
+      cam: null, camOn: true, micOn: true, camId: '', micId: '', cams: [], mics: [], espelho: espelho, semAparelho: '', ligando: false,
+      conn: null, pessoas: new Map(), palco: [], destaque: '', v: -1, pediu: false, grava: null, somBloqueado: false,
+      falando: '', analisadores: new Map(), ac: null, ultimoEu: '', chegada: 0, vigiaT: null, falaT: null,
+    };
+    montar();
+    $('#vsCorpo').innerHTML = '<div class="vs-aviso"><span class="lab">Estúdio · Falcon</span><p>Abrindo o convite…</p></div>';
+    if(!(navigator.mediaDevices && window.RTCPeerConnection)){
+      aviso('Use um navegador atualizado', '<p>A sala de gravação funciona no Google Chrome, no Microsoft Edge, no Firefox e no Safari atualizados. Abra este mesmo link num deles.</p>');
+      return;
+    }
+    const d = await funcao({ acao: 'visita', evento: o.evento, codigo: o.codigo });
+    if(!d.ok){ const e = ERROS[d.erro] || ERROS.falha; aviso(e[0], e[1], d.erro === 'link_invalido' ? '' : '<button class="btn" type="button" data-va="recarregar">Tentar de novo</button>'); return; }
+    X.info = d;
+    if(d.ligada === false){ cabecalho(); const e = ERROS.nao_configurado; aviso(e[0], e[1]); return; }
+    formulario();
+  }
+
+  window.EstudioVisita = { abrir: abrir };
+})();

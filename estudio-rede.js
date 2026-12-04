@@ -6,7 +6,10 @@
    arquivo; nada dele conhece o RealtimeKit.
    Mensagens: o RealtimeKit aceita valores simples e umas 5 por segundo; aqui cada mensagem vira { j: JSON } e passa por
    uma fila de no máximo 4 por segundo, em que as do mesmo assunto (a rolagem, o apontador, o quadro) ficam só com a
-   última. */
+   última.
+   Quem entrou pelo link sem conta (SQL 214: o id dele na sala começa com "v-") vê só as pessoas: o que é do quadro (a
+   unidade, os slides, os traços, a rolagem) vai só para a equipe ({ so: 'equipe' }) e o palco vai à parte para essas
+   pessoas ({ so: 'visitas' }). Quem recebe cada uma é decidido na hora de mandar, não na hora de entrar na fila. */
 (function(){
   'use strict';
   const SDK = 'vendor/realtimekit-2.2.0.js';
@@ -24,6 +27,9 @@
     });
     return _carga;
   }
+
+  // quem entrou pelo link sem conta (o id na sala vem do servidor: "v-" e o número da entrada)
+  const ehVisita = function(p){ return /^v-/.test(String(p.customParticipantId || '')); };
 
   // uma pessoa da sala, como o estúdio enxerga
   function pessoaDe(p){
@@ -90,8 +96,16 @@
       enviados = enviados.filter(function(t){ return agora - t < 1000; });
       if(enviados.length >= POR_SEGUNDO){ tique = setTimeout(bombear, 1000 - (agora - enviados[0]) + 10); return; }
       const m = fila.shift();
+      let para = m.para;
+      if(m.so){
+        // decidido agora: quem está na sala neste momento
+        const todos = Array.from(P.joined.values()), vis = todos.filter(ehVisita);
+        if(m.so === 'visitas') para = vis.map(function(p){ return p.id; });
+        else if(vis.length) para = todos.filter(function(p){ return !ehVisita(p); }).map(function(p){ return p.id; });
+        if((m.so === 'visitas' || vis.length) && !para.length){ tique = setTimeout(bombear, 0); return; }   // ninguém para receber: não gasta a vez
+      }
       enviados.push(agora);
-      const alvo = m.para && m.para.length ? { participantIds: m.para } : undefined;
+      const alvo = para && para.length ? { participantIds: para } : undefined;
       P.broadcastMessage(m.tipo, { j: JSON.stringify(m.obj) }, alvo).catch(function(e){ console.warn('[sala] mensagem não saiu', m.tipo, e && e.message); });
       if(fila.length) tique = setTimeout(bombear, 1000 / POR_SEGUNDO);
     }
@@ -101,11 +115,13 @@
       const assunto = o.assunto === undefined ? null : o.assunto;
       const para = o.para ? o.para.map(function(uid){ const p = Array.from(P.joined.values()).find(function(x){ return (x.customParticipantId || x.id) === uid; }); return p ? p.id : null; }).filter(Boolean) : null;
       if(o.para && !para.length) return;
+      const so = !o.para && (o.so === 'equipe' || o.so === 'visitas') ? o.so : null;
+      const item = { tipo: tipo, obj: obj, assunto: assunto, para: para, so: so };
       if(assunto !== null){
         const i = fila.findIndex(function(m){ return m.assunto === assunto; });
-        if(i >= 0){ fila[i] = { tipo: tipo, obj: obj, assunto: assunto, para: para }; return; }
+        if(i >= 0){ fila[i] = item; return; }
       }
-      fila.push({ tipo: tipo, obj: obj, assunto: assunto, para: para });
+      fila.push(item);
       if(!tique) tique = setTimeout(bombear, 0);
     }
 
