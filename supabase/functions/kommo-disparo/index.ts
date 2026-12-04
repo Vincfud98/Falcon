@@ -117,7 +117,8 @@ Deno.serve(async (req) => {
     const campos = [{ field_id: c.kommo_campo_msg_id, values: [{ value: d.mensagem }] }];
     const tags = [{ name: "falcon-disparo" }, { name: "falcon-" + d.regra.replace(/_/g, "-") }];
     if (leadId) {
-      await api("PATCH", `/api/v4/leads/${leadId}`, { custom_fields_values: campos, _embedded: { tags } });
+      // tags_to_add SOMA as tags; _embedded.tags no PATCH SUBSTITUI todas (apagava as do aluno).
+      await api("PATCH", `/api/v4/leads/${leadId}`, { custom_fields_values: campos, tags_to_add: tags });
     } else {
       const nl = await api("POST", "/api/v4/leads", [{
         name: `Falcon · ${d.nome || "contato"}${d.curso ? " · " + d.curso : ""}`.slice(0, 250),
