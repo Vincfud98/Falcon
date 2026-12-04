@@ -1,0 +1,165 @@
+/* Falcon · Estúdio, a sala com convidados (fase 2), 04/12/2026.
+   Adaptador fino do Cloudflare RealtimeKit (SDK Core 2.2.0, Apache-2.0, vendor/realtimekit-2.2.0.js, carregado só quando
+   o estúdio vira sala). Entra na sala com o token que a função estudio-ingresso devolve e entrega ao estúdio, já
+   traduzido: quem está na sala (pelo id da conta da Falcon), a câmera, o microfone e a tela de cada um, quem espera para
+   entrar e as mensagens do estúdio (o quadro, a rolagem da unidade, os traços). O estúdio (estudio.js) só fala com este
+   arquivo; nada dele conhece o RealtimeKit.
+   Mensagens: o RealtimeKit aceita valores simples e umas 5 por segundo; aqui cada mensagem vira { j: JSON } e passa por
+   uma fila de no máximo 4 por segundo, em que as do mesmo assunto (a rolagem, o apontador, o quadro) ficam só com a
+   última. */
+(function(){
+  'use strict';
+  const SDK = 'vendor/realtimekit-2.2.0.js';
+  const POR_SEGUNDO = 4;
+  let _carga = null;
+  function carregar(){
+    if(window.RealtimeKitClient) return Promise.resolve();
+    if(_carga) return _carga;
+    _carga = new Promise(function(ok, falha){
+      const s = document.createElement('script');
+      s.src = SDK; s.async = true;
+      s.onload = function(){ if(window.RealtimeKitClient) ok(); else { _carga = null; falha(new Error('O programa da sala não abriu.')); } };
+      s.onerror = function(){ _carga = null; s.remove(); falha(new Error('O programa da sala não baixou. Confira a internet e tente de novo.')); };
+      document.head.appendChild(s);
+    });
+    return _carga;
+  }
+
+  // uma pessoa da sala, como o estúdio enxerga
+  function pessoaDe(p){
+    const tela = p.screenShareTracks || {};
+    return {
+      peer: p.id, uid: p.customParticipantId || p.userId || p.id, nome: p.name || '', foto: p.picture || '', preset: p.presetName || '',
+      video: p.videoEnabled && p.videoTrack ? p.videoTrack : null,
+      audio: p.audioEnabled && p.audioTrack ? p.audioTrack : null,
+      telaVideo: p.screenShareEnabled && tela.video ? tela.video : null,
+      telaAudio: p.screenShareEnabled && tela.audio ? tela.audio : null,
+    };
+  }
+
+  async function conectar(token){
+    await carregar();
+    const ouvintes = {};
+    const emitir = function(ev){ const a = Array.prototype.slice.call(arguments, 1); (ouvintes[ev] || []).slice().forEach(function(f){ try{ f.apply(null, a); }catch(e){ console.error('[sala]', ev, e); } }); };
+    const meeting = await window.RealtimeKitClient.init({
+      authToken: token,
+      defaults: { audio: false, video: false, mediaConfiguration: { screenshare: { frameRate: { ideal: 30, max: 30 }, selfBrowserSurface: 'exclude' } } },
+    });
+    const eu = meeting.self, P = meeting.participants;
+    let saiu = false, enviados = [];   // a hora das últimas mensagens (o limite por segundo)
+    let camAtual = null, micAtual = null, mexendoMic = false;   // o que eu mando agora (e se estou trocando o microfone)
+
+    // ── quem está ──
+    const avisarPessoas = function(){ emitir('pessoas'); };
+    P.joined.on('participantJoined', avisarPessoas);
+    P.joined.on('participantLeft', avisarPessoas);
+    P.joined.on('videoUpdate', avisarPessoas);
+    P.joined.on('audioUpdate', avisarPessoas);
+    P.joined.on('screenShareUpdate', avisarPessoas);
+    const avisarEspera = function(){ emitir('espera'); };
+    P.waitlisted.on('participantJoined', avisarEspera);
+    P.waitlisted.on('participantLeft', avisarEspera);
+
+    // ── o estado da minha entrada: esperando, dentro, fora ──
+    eu.on('waitlisted', function(){ emitir('estado', 'esperando'); });
+    eu.on('roomJoined', function(){ emitir('estado', 'dentro'); emitir('pessoas'); emitir('espera'); });
+    eu.on('roomLeft', function(x){
+      const st = (x && x.state) || 'left';
+      if(saiu) return;
+      emitir('estado', st === 'kicked' ? 'expulso' : st === 'rejected' ? 'recusado' : st === 'ended' ? 'encerrada' : st === 'disconnected' || st === 'failed' ? 'caiu' : 'fora');
+    });
+    eu.on('screenShareUpdate', function(x){ emitir('minhaTela', !!(x && x.screenShareEnabled)); });
+    // o som desligado por quem dirige (eu não pedi: o microfone ainda estava indo)
+    eu.on('audioUpdate', function(x){ if(x && !x.audioEnabled && micAtual && !mexendoMic){ micAtual = null; emitir('calado'); } });
+
+    // ── mensagens ──
+    P.on('broadcastedMessage', function(m){
+      if(!m || m.peerId === eu.id) return;
+      let obj = null;
+      try{ obj = JSON.parse((m.payload && m.payload.j) || 'null'); }catch(_){ return; }
+      const de = P.joined.get(m.peerId);
+      emitir('mensagem', m.type, obj, de ? (de.customParticipantId || de.id) : null, m.peerId);
+    });
+    // a fila: uma vaga por assunto (a mais nova fica); 'tr' e afins (sem assunto) entram em ordem
+    const fila = [];
+    let tique = null;
+    function bombear(){
+      tique = null;
+      if(saiu || !fila.length) return;
+      const agora = Date.now();
+      enviados = enviados.filter(function(t){ return agora - t < 1000; });
+      if(enviados.length >= POR_SEGUNDO){ tique = setTimeout(bombear, 1000 - (agora - enviados[0]) + 10); return; }
+      const m = fila.shift();
+      enviados.push(agora);
+      const alvo = m.para && m.para.length ? { participantIds: m.para } : undefined;
+      P.broadcastMessage(m.tipo, { j: JSON.stringify(m.obj) }, alvo).catch(function(e){ console.warn('[sala] mensagem não saiu', m.tipo, e && e.message); });
+      if(fila.length) tique = setTimeout(bombear, 1000 / POR_SEGUNDO);
+    }
+    function enviar(tipo, obj, opcoes){
+      if(saiu) return;
+      const o = opcoes || {};
+      const assunto = o.assunto === undefined ? null : o.assunto;
+      const para = o.para ? o.para.map(function(uid){ const p = Array.from(P.joined.values()).find(function(x){ return (x.customParticipantId || x.id) === uid; }); return p ? p.id : null; }).filter(Boolean) : null;
+      if(o.para && !para.length) return;
+      if(assunto !== null){
+        const i = fila.findIndex(function(m){ return m.assunto === assunto; });
+        if(i >= 0){ fila[i] = { tipo: tipo, obj: obj, assunto: assunto, para: para }; return; }
+      }
+      fila.push({ tipo: tipo, obj: obj, assunto: assunto, para: para });
+      if(!tique) tique = setTimeout(bombear, 0);
+    }
+
+    // ── a minha câmera, o meu microfone e a minha tela ──
+    // vai sempre uma cópia da faixa: o RealtimeKit desliga a faixa que recebe quando a câmera sai, e a do estúdio continua
+    async function camera(track){
+      if(saiu) return;
+      if(camAtual === track) return;
+      camAtual = track;
+      try{
+        if(track) await eu.enableVideo(track.clone());
+        else if(eu.videoEnabled) eu.disableVideo();
+      }catch(e){ console.warn('[sala] câmera', e && e.message); }
+    }
+    async function microfone(track){
+      if(saiu) return;
+      if(micAtual === track) return;
+      micAtual = track; mexendoMic = true;
+      try{
+        if(track) await eu.enableAudio(track.clone());
+        else if(eu.audioEnabled) await eu.disableAudio();
+      }catch(e){ console.warn('[sala] microfone', e && e.message); }
+      finally{ mexendoMic = false; }
+    }
+    // a tela: o próprio RealtimeKit pergunta ao Chrome o que compartilhar (aba, janela ou tela inteira)
+    async function tela(tipo){
+      if(!tipo){ if(eu.screenShareEnabled) await eu.disableScreenShare(); return null; }
+      try{ await eu.updateScreenshareConstraints({ displaySurface: tipo === 'aba' ? 'browser' : tipo === 'janela' ? 'window' : 'monitor', selfBrowserSurface: 'exclude', frameRate: { ideal: 30, max: 30 } }); }catch(_){}
+      await eu.enableScreenShare();
+      const t = eu.screenShareTracks || {};
+      if(!eu.screenShareEnabled || !t.video) return null;
+      return new MediaStream([t.video].concat(t.audio ? [t.audio] : []));
+    }
+
+    const conn = {
+      eu: function(){ return { peer: eu.id, uid: eu.customParticipantId || eu.userId || eu.id, preset: eu.presetName || '' }; },
+      estado: function(){ const st = eu.roomState; return st === 'joined' ? 'dentro' : st === 'waitlisted' ? 'esperando' : st === 'init' ? 'entrando' : 'fora'; },
+      pessoas: function(){ return Array.from(P.joined.values()).map(pessoaDe); },
+      espera: function(){ return Array.from(P.waitlisted.values()).map(function(p){ return { peer: p.id, uid: p.customParticipantId || p.id, nome: p.name || '', foto: p.picture || '' }; }); },
+      aceitar: function(peer){ try{ P.acceptWaitingRoomRequest(peer); }catch(e){ console.warn('[sala] aceitar', e && e.message); } },
+      recusar: function(peer){ return P.rejectWaitingRoomRequest(peer).catch(function(e){ console.warn('[sala] recusar', e && e.message); }); },
+      silenciar: function(peer){ const p = P.joined.get(peer); if(p) return Promise.resolve(p.disableAudio()).catch(function(e){ console.warn('[sala] silenciar', e && e.message); }); },
+      expulsar: function(peer){ const p = P.joined.get(peer); if(p) return Promise.resolve(p.kick()).catch(function(e){ console.warn('[sala] tirar', e && e.message); }); },
+      enviar: enviar, camera: camera, microfone: microfone, tela: tela,
+      on: function(ev, fn){ (ouvintes[ev] = ouvintes[ev] || []).push(fn); },
+      sair: async function(){
+        if(saiu) return;
+        saiu = true; clearTimeout(tique);
+        try{ await meeting.leave(); }catch(_){}
+      },
+    };
+    await meeting.join();
+    return conn;
+  }
+
+  window.EstudioRede = { conectar: conectar };
+})();

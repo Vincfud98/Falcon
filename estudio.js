@@ -6,7 +6,12 @@
    segurança) e sobe em partes de 6 MB para o balde privado "estudio" ENQUANTO grava (TUS com tamanho a definir: a última
    parte leva o tamanho total). Se a internet cai, guarda e sobe depois; se a aba fecha, o envio continua na próxima vez que
    o estúdio abrir neste computador. Banco: conteudo.estudio_eventos e estudio_gravacoes (SQL 208).
-   Port da maquete v3 (Falcon-cacd-moldes/mockups/estudio-gravacao), sem a fase 2 (convidados, palco, anotações com IA). */
+   Port da maquete v3 (Falcon-cacd-moldes/mockups/estudio-gravacao).
+   Fase 2 (04/12/2026): a SALA. Com convidados (admins e professores convidados pelo dono do evento, SQL 210), o estúdio
+   entra numa sala de vídeo do Cloudflare RealtimeKit (estudio-rede.js; o token vem da função estudio-ingresso). Quem
+   está no PALCO aparece no quadro e é ouvido na gravação; fora do palco, a sala vê e ouve, a gravação não. O dono e quem
+   gerencia dirigem (cena, palco, o que mostrar) e gravam, um de cada vez; a gravação continua sendo a aba de quem grava,
+   recortada no quadro, com o som de quem está no palco. O convidado vê o mesmo quadro, sincronizado por mensagens. */
 (function(){
   'use strict';
 
@@ -58,6 +63,10 @@
     olhoOff: '<svg class="ic" viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.2M6.6 6.6C3.8 8.3 2 12 2 12s3.6 7 10 7a9.8 9.8 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>',
     pdf: '<svg class="ic" viewBox="0 0 24 24"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>',
     lapis: '<svg class="ic" viewBox="0 0 24 24"><path d="M15.5 4.5l4 4L8 20H4v-4z"/></svg>',
+    coroa: '<svg class="ic" viewBox="0 0 24 24"><path d="M3 18h18l-2-10-5 4-2-6-2 6-5-4z"/></svg>',
+    carta: '<svg class="ic" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>',
+    erguer: '<svg class="ic" viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-4 0M14 10V4a2 2 0 0 0-4 0v2M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-6-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>',
+    convidar: '<svg class="ic" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>',
   };
 
   // qualidade: o tamanho que a câmera manda e quanto a gravação ocupa (estimativa por hora, em vídeo de aula)
@@ -81,6 +90,12 @@
     { k: 'teal', n: 'Verde-água', c: '#5ec8c8' }, { k: 'green', n: 'Verde', c: '#5dd49f' }, { k: 'gray', n: 'Cinza', c: '#a9a29a' },
   ];
   const LARGURAS = { caneta: [0.0025, 0.005, 0.009], marca: [0.016, 0.026, 0.04] };   // fração da largura da apresentação
+  // na sala, mais duas: a Conversa (quem fala em destaque) e a Mesa (todos do mesmo tamanho)
+  const CENAS_SALA = [
+    { id: 'entrevista', nome: 'Conversa: quem fala em destaque', at: '6' },
+    { id: 'mesa', nome: 'Mesa: todos do mesmo tamanho', at: '7' },
+  ];
+  const cenas = function(){ return S.sala ? CENAS.concat(CENAS_SALA) : CENAS; };
   const FLUT_PADRAO = { x: 0.70, y: 0.66, w: 0.27, h: 0.27 };
 
   // ── estado ──
@@ -102,6 +117,8 @@
     ferr: null, cor: { caneta: 'ouro', marca: 'yellow' }, larg: { caneta: 1, marca: 1 }, tracos: {},
     rec: 'parado', tempoBase: 0, tempoDesde: 0, marcas: [],
     secoes: [], secAtual: '', unidPronta: false,
+    sala: null,   // a sala com convidados (fase 2): ver SALA
+    letraUnid: 1,   // na sala, o tamanho da letra da unidade é relativo (a mesma página para todos, em qualquer tela)
     real: { cam: null, tela: null }, permissao: '', pedindo: '', bloqueio: { cam: '', mic: '' }, camInfo: '', profFoto: '', net: null, ptt: false, pdfCarregando: false, luz: null, estouroAte: 0, estourando: false, vozVista: false,
   };
   const PREF_EVENTO = ['conteudo', 'cena', 'ladoCam', 'split', 'ajustes', 'forma', 'terco', 'logo', 'nomeTxt', 'cargoTxt', 'zoomUnid', 'temaUnid', 'slides', 'slide', 'notas', 'rel'];
@@ -109,6 +126,11 @@
   const tempo = function(){ return S.tempoBase + (S.rec === 'gravando' ? (performance.now() - S.tempoDesde) / 1000 : 0); };
   const gravando = function(){ return S.rec === 'gravando' || S.rec === 'pausado'; };
   const micAberto = function(){ return S.mic || S.ptt; };   // desligado, mas com a barra de espaço segura, fala
+  // a sala (fase 2): quem dirige muda a cena, o palco e o que mostrar, e grava; o convidado só participa
+  const dirige = function(){ return !S.sala || S.sala.papel === 'dono' || S.sala.papel === 'gerente'; };
+  // a câmera de cada pessoa no quadro: a do dono do evento continua sendo 'cam' (os ajustes da fase 1 valem na sala)
+  const chaveDe = function(uid){ return !S.sala || uid === S.sala.dono ? 'cam' : String(uid); };
+  const uidDe = function(chave){ return chave === 'cam' ? (S.sala ? S.sala.dono : S.uid) : chave; };
 
   function lerAparelho(){
     try{
@@ -130,12 +152,19 @@
   function salvarEvento(){
     gravarAparelho();
     if(!S.ev) return;
+    // na sala: só quem dirige guarda o quadro, e ele vai também para a sala (o convidado vê o que quem dirige mudou)
+    if(S.sala){ if(!dirige()) return; Sala.mandarQuadro(); }
     clearTimeout(_salvarT);
     _salvarT = setTimeout(function(){
-      const estado = {}; PREF_EVENTO.forEach(function(k){ estado[k] = S[k]; });
+      const estado = Object.assign({}, S.ev.estado || {}); PREF_EVENTO.forEach(function(k){ estado[k] = S[k]; });
       estado.tpTexto = S.tp.texto;
       estado.tpPorSlide = !!S.tp.porSlide;
-      conteudo().from('estudio_eventos').update({ estado: estado }).eq('id', S.ev.id).then(function(r){ if(r.error) console.warn('[estúdio] estado', r.error.message); });
+      if(S.sala) estado.sala = { palco: S.sala.palco, destaque: S.sala.destaque, seguirFala: S.sala.seguirFala, letra: S.letraUnid };
+      S.ev.estado = estado;
+      // quem gerencia guarda pelo banco (a função confere que a pessoa dirige este evento: SQL 210)
+      const p = S.sala && S.sala.papel === 'gerente' ? conteudo().rpc('estudio_salvar_estado', { p_evento: S.ev.id, p_estado: estado })
+        : conteudo().from('estudio_eventos').update({ estado: estado }).eq('id', S.ev.id);
+      p.then(function(r){ if(r.error) console.warn('[estúdio] estado', r.error.message); });
     }, 1200);
   }
 
@@ -415,6 +444,7 @@
   // ═══════════════════════════ CENA ═══════════════════════════
   const ehCamPronta = function(){ return !!(S.camOn && S.real.cam && S.real.cam.getVideoTracks().some(function(t){ return t.readyState === 'live'; })); };
   function montarCena(){
+    if(S.sala) return montarCenaSala();
     const temConteudo = !!S.conteudo, camPronta = ehCamPronta();
     let cena = S.cena;
     if(!temConteudo && cena !== 'so-camera') cena = 'so-camera';
@@ -439,6 +469,7 @@
     const aj = S.ajustes[cena] || {};
     L.forEach(function(c){
       c.chave = c.tipo;
+      if(c.tipo === 'cam'){ c.uid = S.uid; c.dest = true; }
       c.editavel = c.tipo === 'cam' || c.w < 0.99 || c.h < 0.99;   // a apresentação em tela cheia não se mexe
       if(c.flut) c.cls = S.forma[cena] || 'arred';
       const o = aj[c.chave];
@@ -446,6 +477,65 @@
       else if(c.cls === 'circ') c.h = c.w * 16 / 9;
     });
     return { cena: cena, L: L };
+  }
+  // a cena na sala: as mesmas cenas, com todos do palco (o destaque primeiro), mais a Conversa e a Mesa (port da maquete)
+  function montarCenaSala(){
+    const noAr = Sala.noPalco(), temConteudo = !!S.conteudo;
+    let cena = S.cena;
+    if(!temConteudo && ['lado', 'flutuante', 'quadro', 'apresentacao'].indexOf(cena) >= 0) cena = 'so-camera';
+    if(!noAr.length && cena !== 'apresentacao') cena = temConteudo ? 'apresentacao' : 'vazio';
+    let dest = noAr.indexOf(S.sala.destaque) >= 0 ? S.sala.destaque : noAr[0];
+    if(cena === 'entrevista' && S.sala.seguirFala && noAr.indexOf(S.sala.falaCena) >= 0) dest = S.sala.falaCena;
+    const outros = noAr.filter(function(u){ return u !== dest; }), ordem = dest ? [dest].concat(outros) : [];
+    const L = [], cam = function(uid, o){ L.push(Object.assign({ tipo: 'cam', uid: uid, dest: uid === dest }, o)); };
+    if(cena === 'lado'){
+      const w = S.split, xCam = S.ladoCam === 'dir' ? 1 - w : 0, xCon = S.ladoCam === 'dir' ? 0 : w, h = 1 / ordem.length;
+      L.push({ tipo: 'conteudo', x: xCon, y: 0, w: 1 - w, h: 1 });
+      ordem.forEach(function(u, i){ cam(u, { x: xCam, y: i * h, w: w, h: h, cantos: i === 0 }); });
+    } else if(cena === 'flutuante'){
+      const f = FLUT_PADRAO;
+      L.push({ tipo: 'conteudo', x: 0, y: 0, w: 1, h: 1 });
+      cam(dest, { x: f.x, y: f.y, w: f.w, h: f.h, flut: true });
+      // os outros, em bolinhas ao lado da câmera principal, sem cobrir o começo da apresentação
+      const bw = 0.085, bh = bw * 16 / 9, acima = f.y - bh - 0.025 >= 0.02;
+      outros.forEach(function(u, i){ cam(u, { x: Math.max(0.01, f.x + f.w - bw - i * (bw + 0.012)), y: acima ? f.y - bh - 0.025 : Math.min(0.98 - bh, f.y + f.h + 0.025), w: bw, h: bh, flut: true }); });
+    } else if(cena === 'quadro'){
+      const cw = 0.255, n = ordem.length, gap = 0.02, h = Math.min(0.42, (0.88 - gap * (n - 1)) / n), y0 = 0.5 - (n * h + (n - 1) * gap) / 2;
+      L.push({ tipo: 'conteudo', x: 0.03, y: 0.06, w: 1 - cw - 0.075, h: 0.88, cls: 'moldura' });
+      ordem.forEach(function(u, i){ cam(u, { x: 1 - cw - 0.03, y: y0 + i * (h + gap), w: cw, h: h }); });
+    } else if(cena === 'apresentacao'){
+      L.push({ tipo: 'conteudo', x: 0, y: 0, w: 1, h: 1 });
+    } else if(cena === 'so-camera'){
+      cam(dest, { x: 0, y: 0, w: 1, h: 1, cantos: true });
+      outros.forEach(function(u, i){ cam(u, { x: 0.76, y: 0.05 + i * 0.25, w: 0.2, h: 0.2, flut: true }); });
+    } else if(cena === 'entrevista'){
+      // quem fala (ou o destaque) fica grande; os outros do palco, numa fileira embaixo
+      if(!outros.length) cam(dest, { x: 0.08, y: 0.08, w: 0.84, h: 0.84, cantos: true });
+      else {
+        const g = 0.02, fh = 0.2, bh = 1 - fh - 3 * g, tot = outros.length * fh + (outros.length - 1) * g;
+        cam(dest, { x: (1 - bh) / 2, y: g, w: bh, h: bh, cantos: true });
+        outros.forEach(function(u, i){ cam(u, { x: (1 - tot) / 2 + i * (fh + g), y: 1 - fh - g, w: fh, h: fh }); });
+      }
+    } else if(cena === 'mesa'){
+      // todos do mesmo tamanho; a apresentação, se houver, é mais um quadro; a última fileira fica no meio
+      const itens = (temConteudo ? [{ tipo: 'conteudo' }] : []).concat(ordem.map(function(u){ return { tipo: 'cam', uid: u, dest: u === dest, igual: true }; }));
+      const n = itens.length, cols = n <= 1 ? 1 : n <= 4 ? 2 : 3, rows = Math.ceil(n / cols), g = 0.015;
+      const w = (1 - g * (cols + 1)) / cols, h = (1 - g * (rows + 1)) / rows;
+      itens.forEach(function(it, i){
+        const lin = Math.floor(i / cols), naLinha = lin === rows - 1 ? n - lin * cols : cols, x0 = (1 - (naLinha * w + (naLinha - 1) * g)) / 2;
+        L.push(Object.assign(it, { x: x0 + (i % cols) * (w + g), y: g + lin * (h + g), w: w, h: h }));
+      });
+    }
+    const aj = S.ajustes[cena] || {};
+    L.forEach(function(c){
+      c.chave = c.tipo === 'conteudo' ? 'conteudo' : chaveDe(c.uid);
+      c.editavel = c.tipo === 'cam' || c.w < 0.99 || c.h < 0.99;
+      if(c.flut) c.cls = (c.dest ? S.forma[cena] : S.forma[cena + ':' + c.chave]) || (cena === 'flutuante' && !c.dest ? 'circ' : 'arred');
+      const o = aj[c.chave];
+      if(o){ c.x = o.x; c.y = o.y; c.w = o.w; c.h = o.h; c.z = o.z; c.ajustado = true; }
+      else if(c.cls === 'circ') c.h = c.w * 16 / 9;
+    });
+    return { cena: cena, L: L, dest: dest };
   }
 
   // o quadro é montado UMA vez: a unidade (iframe) e os vídeos nunca saem do lugar (tirar um iframe da página recarrega a
@@ -461,9 +551,9 @@
         + '<div class="sl-box" id="slBox" hidden><canvas id="slCanvas" hidden></canvas><div class="slide" id="slHtml" hidden></div></div>'
         + '<div class="unid-msg" id="conteudoMsg" hidden></div>'
         + '<button class="mover" type="button" data-mover="1" title="Arraste para mudar a apresentação de lugar">' + IC.mao + 'Mover</button>' + alcasHTML() + '</div>'
-      + '<div class="camada" data-camada="cam" data-chave="cam" hidden>'
+      + '<div class="camada" data-camada="cam" data-chave="cam" data-local="1" hidden>'
         + '<div class="cam" id="camEl"><div class="enq-w" id="enqW"><video id="camVideo" autoplay muted playsinline></video></div>'
-        + '<div class="cam-off" id="camOff" hidden>Câmera desligada</div><span class="nm" id="camNm" hidden></span>'
+        + '<div class="cam-off" id="camOff" hidden><span class="cam-ini" id="camIni"></span><span class="cam-off-tx">Câmera desligada</span></div><span class="nm" id="camNm" hidden></span>'
         + '<span class="mudo" id="camMudo" hidden>' + IC.micOff + '</span><div class="terco" id="terco" hidden><b></b><span></span></div></div>'
         + '<button class="enq-bt" type="button" data-enq="1" title="Enquadrar: mostrar mais de um lado ou aproximar" aria-label="Enquadrar a câmera">' + IC.enq + '</button>' + alcasHTML() + '</div>'
       + '<div class="divisor" id="divisor" data-divisor="1" hidden title="Arraste para mudar o tamanho da câmera"></div>'
@@ -474,7 +564,8 @@
     new ResizeObserver(function(){ renderSlide(); }).observe($('#slBox'));
     new ResizeObserver(function(){ redesenhar(); }).observe(p);
   }
-  const camadaEl = function(t){ return $('#prog .camada[data-camada="' + t + '"]'); };
+  // 'cam' é a MINHA câmera (na sala, as dos outros são camadas à parte: Sala.camadaDe)
+  const camadaEl = function(t){ return t === 'cam' ? $('#prog .camada[data-local]') : $('#prog .camada[data-camada="' + t + '"]'); };
   function posicionar(el, c){
     if(!c){ el.hidden = true; return; }
     el.hidden = false;
@@ -484,24 +575,33 @@
   function aplicar(animar){
     const m = montarCena(), p = $('#prog');
     p.classList.toggle('sem-anim', !animar);
-    const c = m.L.find(function(x){ return x.tipo === 'conteudo'; }), k = m.L.find(function(x){ return x.tipo === 'cam'; });
-    const elC = camadaEl('conteudo'), elK = camadaEl('cam');
-    posicionar(elC, c); posicionar(elK, k);
+    const c = m.L.find(function(x){ return x.tipo === 'conteudo'; });
+    const elC = camadaEl('conteudo');
+    posicionar(elC, c);
     elC.classList.toggle('moldura', !!(c && c.cls === 'moldura'));
-    elC.dataset.arrasta = (c && c.editavel) ? '1' : '';
-    if(k){
-      elK.classList.toggle('flut', !!k.flut);
-      ['circ', 'arred'].forEach(function(f){ elK.classList.toggle(f, k.cls === f); });
-      elK.classList.toggle('cantos', !!k.cantos);
-      elK.dataset.arrasta = S.enquadrando ? '' : '1';
-      elK.classList.toggle('enquadrando', !!S.enquadrando);
-      const terco = S.terco && k.h >= 0.4 && (S.nomeTxt || S.cargoTxt);
-      const t = $('#terco'); t.hidden = !terco;
-      if(terco){ t.querySelector('b').textContent = S.nomeTxt; t.querySelector('span').textContent = S.cargoTxt; }
-      const nm = $('#camNm'); nm.hidden = !(S.terco && !terco && k.w > 0.15 && S.nomeTxt); nm.textContent = S.nomeTxt;
-    }
+    elC.dataset.arrasta = (c && c.editavel && dirige()) ? '1' : '';
+    // cada câmera do quadro (a minha e, na sala, a de cada pessoa do palco): lugar, formato, nome e cargo
+    if(S.sala) Sala.camadas();
+    $$('#prog .camada[data-camada="cam"]').forEach(function(el){
+      const k = m.L.find(function(x){ return x.tipo === 'cam' && x.chave === el.dataset.chave; });
+      posicionar(el, k);
+      if(!k) return;
+      const local = !!el.dataset.local;
+      el.classList.toggle('flut', !!k.flut);
+      ['circ', 'arred'].forEach(function(f){ el.classList.toggle(f, k.cls === f); });
+      el.classList.toggle('cantos', !!k.cantos);
+      el.dataset.arrasta = (local && S.enquadrando) || !dirige() ? '' : '1';
+      el.classList.toggle('enquadrando', local && !!S.enquadrando);
+      const id = Sala.identidade(k.uid), nome = id.nome, cargo = id.cargo;
+      const terco = S.terco && (k.dest || k.igual) && k.h >= 0.4 && (nome || cargo);   // na Mesa, todos do mesmo jeito
+      const t = el.querySelector('.terco'); t.hidden = !terco;
+      if(terco){ t.querySelector('b').textContent = nome; t.querySelector('span').textContent = cargo; }
+      const nm = el.querySelector('.nm'); nm.hidden = !(S.terco && !terco && k.w > 0.15 && nome); nm.textContent = nome;
+      if(!local) Sala.pintarCamada(el, k);
+    });
     $('#camEl').classList.toggle('espelho', !!S.espelho);
     $('#camOff').hidden = ehCamPronta();
+    $('#camIni').textContent = iniciais(Sala.identidade(S.uid).nome);
     $('#camMudo').hidden = micAberto();
     // o que vai na camada da apresentação
     const ub = $('#unidBox'), tb = $('#telaBox'), msg = $('#conteudoMsg');
@@ -512,29 +612,38 @@
     if(!slVisivel) _slAssin = '';
     else if(slAssinatura() !== _slAssin) renderSlide();
     msg.hidden = true;
-    if(S.conteudo === 'slides' && !slVisivel){ msg.hidden = false; msg.textContent = S.pdfCarregando ? 'Abrindo o PDF dos slides…' : 'Envie o PDF dos seus slides ou escreva os slides, na coluna da esquerda.'; }
-    if(S.conteudo === 'unidade' && !S.unidade){ msg.hidden = false; msg.textContent = 'Escolha a unidade na coluna da esquerda.'; }
-    if(S.conteudo === 'tela' && !S.real.tela){ msg.hidden = false; msg.textContent = 'Clique em "Escolher no meu computador", na coluna da esquerda, para mostrar uma aba, uma janela ou a tela inteira.'; }
+    const so = !dirige();
+    if(S.conteudo === 'slides' && !slVisivel){ msg.hidden = false; msg.textContent = S.pdfCarregando ? 'Abrindo o PDF dos slides…' : so ? 'Esperando os slides.' : 'Envie o PDF dos seus slides ou escreva os slides, na coluna da esquerda.'; }
+    if(S.conteudo === 'unidade' && !S.unidade){ msg.hidden = false; msg.textContent = so ? 'Esperando quem dirige escolher a unidade.' : 'Escolha a unidade na coluna da esquerda.'; }
+    if(S.conteudo === 'tela' && !S.real.tela){ msg.hidden = false; msg.textContent = so ? 'Esperando a tela compartilhada.' : 'Clique em "Escolher no meu computador", na coluna da esquerda, para mostrar uma aba, uma janela ou a tela inteira.'; }
     const dv = $('#divisor');
     dv.hidden = !(m.cena === 'lado' && !(S.ajustes.lado && Object.keys(S.ajustes.lado).length));
     if(!dv.hidden) dv.style.left = ((S.ladoCam === 'dir' ? 1 - S.split : S.split) * 100) + '%';
     const lg = $('#logoAg'); lg.hidden = !S.logo; lg.innerHTML = 'Falcon' + (S.materia ? ' <em>·</em> ' + esc(S.materia) : '');
     $('#vazioCena').hidden = m.cena !== 'vazio';
+    if(m.cena === 'vazio') $('#vazioCena').textContent = S.sala ? 'Ninguém no palco e nada para mostrar. ' + (so ? 'Quem dirige põe alguém no palco ou escolhe o que mostrar.' : 'Ponha alguém no palco ou escolha o que mostrar.') : 'Nada no quadro: ligue a câmera ou escolha o que mostrar.';
     aplicarEnq();
     nomeCena(m);
     atualizarCartaoCam();
     redesenhar();
     if(animar) setTimeout(function(){ p.classList.remove('sem-anim'); }, 0);
   }
+  const iniciais = function(n){ return String(n || '').split(/\s+/).filter(Boolean).slice(0, 2).map(function(x){ return x[0]; }).join('').toUpperCase(); };
   function nomeCena(m){
     m = m || montarCena();
-    $('#cenaNome').textContent = (CENAS.find(function(c){ return c.id === m.cena; }) || { nome: 'Sem nada no quadro' }).nome
+    $('#cenaNome').textContent = (cenas().find(function(c){ return c.id === m.cena; }) || { nome: m.cena === 'vazio' && S.sala ? 'Ninguém no palco' : 'Sem nada no quadro' }).nome
       + (m.cena !== S.cena ? ' (ajustada sozinha)' : m.L.some(function(c){ return c.ajustado; }) ? ' · ajustada à mão' : '');
   }
 
   // ── a unidade dentro do quadro ──
   const unidFrame = function(){ return $('#unidFrame'); };
-  function zoomUnid(){ const ub = $('#unidBox'); return S.zoomUnid || clamp((ub.clientWidth || 860) / 860, 0.45, 1.6); }
+  // Na sala, a página da unidade tem a mesma largura para todos (860 px ÷ o tamanho da letra), só ampliada ou reduzida
+  // ao tamanho do quadro de cada um: a rolagem e os traços batem em qualquer tela.
+  function zoomUnid(){
+    const ub = $('#unidBox');
+    if(S.sala) return clamp((ub.clientWidth || 860) / 860 * (S.letraUnid || 1), 0.2, 3);
+    return S.zoomUnid || clamp((ub.clientWidth || 860) / 860, 0.45, 1.6);
+  }
   function ajustarUnid(){
     const fr = unidFrame(), ub = $('#unidBox'); if(!fr || !ub.clientWidth) return;
     const z = zoomUnid();
@@ -567,14 +676,16 @@
       try{
         w.addEventListener('keydown', teclas, true);
         w.addEventListener('keyup', teclaSolta, true);
-        w.addEventListener('scroll', function(){ redesenhar(); }, { passive: true });
+        w.addEventListener('scroll', function(){ redesenhar(); if(S.sala) Sala.rolou(w); }, { passive: true });
       }catch(_){}
     }
     S.unidPronta = true;
+    if(S.sala && S.sala.rolagem) Sala.aplicarRolagem();
     const ss = api.secoes(), at = api.atual();
     if(JSON.stringify(ss) !== JSON.stringify(S.secoes)){ S.secoes = ss; renderBarra(); if(S.aba === 'secoes') renderPainel(); }
     if(at !== S.secAtual){
       S.secAtual = at;
+      if(S.sala) Sala.rolou(w);
       if(gravando()) marcarSecao();
       renderBarra(); if(S.aba !== 'antes') renderPainel(); tpSecao(); redesenhar();
     }
@@ -612,7 +723,7 @@
     const el = $('#enqBar');
     if(!S.enquadrando){ el.hidden = true; el.innerHTML = ''; return; }
     el.hidden = false;
-    const k = montarCena().L.find(function(x){ return x.tipo === 'cam'; }), q = S.enq;
+    const k = montarCena().L.find(function(x){ return x.tipo === 'cam' && x.chave === chaveDe(S.uid); }), q = S.enq;
     let vis = '';
     if(k){
       const at = (k.w * 16) / (k.h * 9), ai = 16 / 9;
@@ -662,7 +773,7 @@
     const aj = S.ajustes[a.cena] = S.ajustes[a.cena] || {};
     aj[a.ch] = { x: b.x, y: b.y, w: b.w, h: b.h, z: a.z };
     aj[b.chave] = { x: a.f0.x, y: a.f0.y, w: a.f0.w, h: a.f0.h, z: b.z };
-    toast('A câmera e a apresentação trocaram de lugar.');
+    toast(a.ch === 'conteudo' || b.chave === 'conteudo' ? 'A câmera e a apresentação trocaram de lugar.' : 'As duas câmeras trocaram de lugar.');
   }
   // canto: aumenta ou diminui sem mudar o formato; borda: muda só a largura ou só a altura
   function redimensionar(a, e){
@@ -693,10 +804,11 @@
       if(e.target === lousa || e.target.closest('[data-enq]')) return;
       const r = p.getBoundingClientRect();
       if(S.enquadrando){
-        const ce = e.target.closest('.camada[data-camada="cam"]');
+        const ce = e.target.closest('.camada[data-local]');
         if(ce){ arr = { tipo: 'enq', x0: e.clientX, y0: e.clientY, q0: Object.assign({}, S.enq), bw: ce.clientWidth, bh: ce.clientHeight }; p.classList.add('mexendo'); e.preventDefault(); }
         return;
       }
+      if(!dirige()) return;   // na sala, quem não dirige só olha o quadro
       if(e.target.closest('[data-divisor]')){ arr = { tipo: 'div', r: r }; p.classList.add('mexendo'); e.preventDefault(); return; }
       const lay = e.target.closest('.camada[data-arrasta="1"]'); if(!lay) return;
       const ch = lay.dataset.chave;
@@ -743,7 +855,7 @@
       if(a.mexeu){ aplicar(true); renderCenas(); salvarEvento(); }
     });
     p.addEventListener('wheel', function(e){
-      if(!S.enquadrando || !e.target.closest('.camada[data-camada="cam"]')) return;
+      if(!S.enquadrando || !e.target.closest('.camada[data-local]')) return;
       e.preventDefault();
       S.enq.z = clamp(S.enq.z + (e.deltaY < 0 ? 0.08 : -0.08), 1, 2.5); aplicarEnq();
     }, { passive: false });
@@ -802,6 +914,12 @@
       g.strokeStyle = 'rgba(255,90,74,' + (0.85 * vida).toFixed(3) + ')'; g.lineWidth = Math.max(1, 0.0055 * W * (0.35 + 0.65 * vida));
       g.beginPath(); g.moveTo(p0.x * W, p0.y * H); g.lineTo(p1.x * W, p1.y * H); g.stroke();
     }
+    if(S.sala && S.sala.mira && performance.now() - S.sala.mira.t < 1500){   // o apontador de quem dirige, na tela de quem assiste
+      const mx = S.sala.mira.p[0] * W, my = S.sala.mira.p[1] * H, mr = Math.max(2.5, 0.004 * W);
+      g.shadowColor = 'rgba(255,90,74,.75)'; g.shadowBlur = mr * 3; g.fillStyle = '#ff5a4a';
+      g.beginPath(); g.arc(mx, my, mr, 0, Math.PI * 2); g.fill(); g.shadowBlur = 0;
+      redesenhar();
+    }
     if(mira && S.ferr === 'laser'){
       const x = mira[0] * W, y = mira[1] * H, rr = Math.max(2.5, 0.004 * W);
       g.shadowColor = 'rgba(255,90,74,.75)'; g.shadowBlur = rr * 3; g.fillStyle = '#ff5a4a';
@@ -814,9 +932,12 @@
   function apagarPerto(p){
     const a = areaTraco(); if(!a) return;
     const W = lousa.clientWidth, H = lousa.clientHeight, raio = 0.018 * W, k = chaveTraco(), px = p[0] * W, py = p[1] * H;
-    const antes = (S.tracos[k] || []).length;
-    S.tracos[k] = (S.tracos[k] || []).filter(function(tr){ return !tr.pts.some(function(q){ const pt = doTraco(q, a); return Math.hypot(pt[0] - px, pt[1] - py) < raio + larguraPx(tr, a) / 2; }); });
-    if(S.tracos[k].length !== antes) renderFerr();
+    const antes = S.tracos[k] || [];
+    S.tracos[k] = antes.filter(function(tr){ return !tr.pts.some(function(q){ const pt = doTraco(q, a); return Math.hypot(pt[0] - px, pt[1] - py) < raio + larguraPx(tr, a) / 2; }); });
+    if(S.tracos[k].length !== antes.length){
+      renderFerr();
+      if(S.sala) Sala.tracos(k, { del: antes.filter(function(tr){ return S.tracos[k].indexOf(tr) < 0; }).map(function(tr){ return tr.id; }) });
+    }
   }
   function ligarLousa(){
     lousa.addEventListener('pointerdown', function(e){
@@ -832,7 +953,7 @@
         if(px < a.ax || px > a.ax + a.aw || py < a.ay || py > a.ay + a.ah) return;
         const t = S.ferr, c = CORES.find(function(x){ return x.k === S.cor[t]; }) || CORES[0];
         const frac = LARGURAS[t][S.larg[t]];
-        atual = { tipo: t, cor: c.c, w: a.tipo === 'doc' ? frac * a.aw / a.z : frac, pts: [paraTraco(px, py, a)] };
+        atual = { id: Math.random().toString(36).slice(2, 10), tipo: t, cor: c.c, w: a.tipo === 'doc' ? frac * a.aw / a.z : frac, pts: [paraTraco(px, py, a)] };
       }
       redesenhar();
     });
@@ -840,6 +961,7 @@
       if(!S.ferr) return;
       const p = pontoDe(e); mira = p;
       if(apontando) rastro.push({ x: p[0], y: p[1], t: performance.now() });
+      if(S.sala && S.ferr === 'laser') Sala.mira(p, apontando);
       else if(apagando) apagarPerto(p);
       else if(atual){
         const a = areaTraco();
@@ -853,7 +975,7 @@
       redesenhar();
     });
     const soltar = function(){
-      if(atual){ const k = chaveTraco(); (S.tracos[k] = S.tracos[k] || []).push(atual); atual = null; renderFerr(); }
+      if(atual){ const k = chaveTraco(); (S.tracos[k] = S.tracos[k] || []).push(atual); if(S.sala) Sala.tracos(k, { add: atual }); atual = null; renderFerr(); }
       apontando = false; apagando = false; redesenhar();
     };
     lousa.addEventListener('pointerup', soltar);
@@ -1006,6 +1128,7 @@
     renderDispositivos();
   }
   async function telaReal(){
+    if(S.sala){ Sala.compartilhar(); return; }   // na sala, a tela vai pela sala (todos veem; quem grava, grava)
     try{
       const surf = S.telaTipo === 'aba' ? 'browser' : S.telaTipo === 'janela' ? 'window' : 'monitor';
       const st = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: surf, frameRate: S.fps }, audio: S.telaAudio, systemAudio: S.telaAudio ? 'include' : 'exclude', surfaceSwitching: 'include', selfBrowserSurface: 'exclude' });
@@ -1027,8 +1150,11 @@
   // o som da gravação: microfone + tela compartilhada + som da própria aba (um vídeo tocando na unidade, por exemplo)
   // (as fontes entram numa soma; a soma vai para a faixa de som do gravador do Chrome, a reserva, e para o "ouvido" do
   // gravador numa faixa separada)
+  // Na sala (fase 2), o som da aba fica de fora (ele levaria as vozes de quem está fora do palco): entram o meu microfone
+  // (só se eu estiver no palco), a voz de cada pessoa do palco e o som da tela compartilhada; quem sobe ou desce do palco
+  // no meio da gravação entra ou sai do som na hora (Mixer.sala).
   const Mixer = (function(){
-    let destino = null, soma = null, ligados = new Map(), micAtual = null;
+    let destino = null, soma = null, ligados = new Map(), micAtual = null, salaLig = new Map();
     function por(st){
       if(!soma || !st || ligados.has(st)) return;
       const at = st.getAudioTracks().filter(function(t){ return t.readyState === 'live'; });
@@ -1036,26 +1162,47 @@
       const f = audio().createMediaStreamSource(new MediaStream(at)); f.connect(soma); ligados.set(st, f);
     }
     function tirar(st){ const f = ligados.get(st); if(f){ try{ f.disconnect(); }catch(_){} ligados.delete(st); } }
-    return {
+    function micSt(){ const st = new MediaStream([micAtual]); st._mic = true; return st; }
+    const M = {
       iniciar: function(aba){
         destino = audio().createMediaStreamDestination();
         soma = audio().createGain(); soma.connect(destino);
-        ligados = new Map();
-        if(micAtual) por(new MediaStream([micAtual]));
-        por(S.real.tela);
-        por(aba);
+        ligados = new Map(); salaLig = new Map();
+        if(S.sala) M.sala();
+        else { if(micAtual) por(micSt()); por(S.real.tela); por(aba); }
         return destino.stream.getAudioTracks()[0];
       },
       trocarMic: function(track){
         micAtual = track;
         if(!destino) return;
+        if(S.sala){ M.sala(); return; }
         Array.from(ligados.keys()).forEach(function(st){ if(st._mic) tirar(st); });
-        const st = new MediaStream([track]); st._mic = true; por(st);
+        por(micSt());
       },
+      // as fontes da sala, por nome (eu, a voz de cada pessoa do palco, a tela): entra o que falta, sai o que sobrou
+      sala: function(){
+        if(!soma || !S.sala) return;
+        const quer = Sala.fontesDeSom(micAtual), nomes = new Set(quer.map(function(f){ return f.chave; }));
+        salaLig.forEach(function(x, ch){
+          const q = quer.find(function(f){ return f.chave === ch; });
+          if(!nomes.has(ch) || !q || q.track !== x.track || x.track.readyState !== 'live'){ try{ x.no.disconnect(); }catch(_){} salaLig.delete(ch); }
+        });
+        quer.forEach(function(f){
+          if(salaLig.has(f.chave) || !f.track || f.track.readyState !== 'live') return;
+          const no = audio().createMediaStreamSource(new MediaStream([f.track])); no.connect(soma);
+          salaLig.set(f.chave, { track: f.track, no: no });
+        });
+      },
+      fontesSala: function(){ return Array.from(salaLig.keys()); },
       por: por, tirar: tirar,
       no: function(){ return soma; },
-      parar: function(){ ligados.forEach(function(f){ try{ f.disconnect(); }catch(_){} }); ligados = new Map(); try{ if(soma) soma.disconnect(); }catch(_){} soma = null; destino = null; },
+      parar: function(){
+        ligados.forEach(function(f){ try{ f.disconnect(); }catch(_){} }); ligados = new Map();
+        salaLig.forEach(function(x){ try{ x.no.disconnect(); }catch(_){} }); salaLig = new Map();
+        try{ if(soma) soma.disconnect(); }catch(_){} soma = null; destino = null;
+      },
     };
+    return M;
   })();
 
   // ═══════════════════════════ RELÓGIO (timer ou cronômetro, só para quem grava) ═══════════════════════════
@@ -1403,7 +1550,8 @@
     if(gravando()){ parar(); return; }
     let m = escolherMime();
     if(!m.tipo || !navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia){ toast('Este navegador não grava o quadro. Use o Google Chrome ou o Microsoft Edge no computador.', true); return; }
-    if(montarCena().cena === 'vazio'){ toast('O quadro está vazio: ligue a câmera ou escolha o que mostrar.', true); return; }
+    if(S.sala){ const nao = Sala.naoPodeGravar(); if(nao){ toast(nao, true); return; } }
+    if(montarCena().cena === 'vazio'){ toast(S.sala ? 'O quadro está vazio: ponha alguém no palco ou escolha o que mostrar.' : 'O quadro está vazio: ligue a câmera ou escolha o que mostrar.', true); return; }
     usarFerr(S.ferr === 'laser' ? 'laser' : S.ferr);
     let aba;
     try{ aba = await pegarAba(); }
@@ -1465,8 +1613,9 @@
     Grav.relogio = setInterval(renderTopo, 500);
     marcarGravando();
     renderTopo(); renderBarra(); renderPainel(); renderFontes(); renderDispositivos();
+    if(S.sala){ toast('Gravando. Entram o quadro e o som de quem está no palco; a sala inteira vê o aviso de gravação.'); return; }
     toast('Gravando' + (Grav.modo === 'recorte' ? (tpJan ? ' (o que ficar por cima do quadro também entra)' : ' (o que ficar por cima do quadro, como o teleprompter, também entra: deixe-o fora do quadro)') : '') + '.'
-      + (semSomAba ? ' Atenção: o Chrome não mandou o som desta aba, então o som da unidade (vídeos e áudios) não entra. Para entrar, pare, clique em Gravar de novo e deixe ligada a opção de compartilhar o áudio da guia.' : ''), semSomAba);
+      + (semSomAba && !S.sala ? ' Atenção: o Chrome não mandou o som desta aba, então o som da unidade (vídeos e áudios) não entra. Para entrar, pare, clique em Gravar de novo e deixe ligada a opção de compartilhar o áudio da guia.' : ''), semSomAba);
   }
   function pausar(){
     if(!Grav.rec) return;
@@ -1516,12 +1665,14 @@
     clearInterval(Grav.vigiaCam); Grav.vigiaCam = null;
     const ch = (navigator.userAgent.match(/Chrome\/(\d+)/) || [])[1] || '';
     return Object.assign({ versao: 3, gravador: rec && rec.faixa ? 'faixa' : (Grav.guarda ? 'chrome+guarda' : 'chrome'), qualidade: S.qualidade, qps: S.fps,
-      captura: Grav.modo || '', desfoque: !!S.desfoque, chrome: ch, pagina: Grav.pag || null, camera: Grav.cam || null, forno: (rec && rec.forno) || '' },
+      captura: Grav.modo || '', desfoque: !!S.desfoque, chrome: ch, pagina: Grav.pag || null, camera: Grav.cam || null, forno: (rec && rec.forno) || '',
+      sala: S.sala ? Sala.diagnostico() : null },
       rec && rec.estat ? { faixa: rec.estat } : {});
   }
   // gravando: a moldura de FORA do quadro fica vermelha e pulsa (em pausa, âmbar e parada) e os botões de mexer nas
   // camadas somem; nada disso fica dentro do quadro, então nada disso entra na gravação
   function marcarGravando(){
+    if(S.sala) Sala.anunciarGravacao();
     const g = gravando(), m = $('#progMoldura');
     $('#prog').classList.toggle('gravando', g);
     if(m){ m.classList.toggle('gravando', S.rec === 'gravando'); m.classList.toggle('pausado', S.rec === 'pausado'); }
@@ -1959,6 +2110,18 @@
     const a = document.createElement('a'); a.href = x.url; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
   }
   function abrirComo(){
+    if(!dirige()){
+      janela('<span class="lab">Como funciona</span><h2>Você foi convidado para uma gravação</h2>'
+        + '<ol class="passos">'
+        + '<li><b>Câmera e microfone.</b> O Chrome pergunta uma vez: clique em Permitir. Os botões de baixo ligam e desligam os dois; na coluna da esquerda você escolhe qual câmera e qual microfone usar.</li>'
+        + '<li><b>Fora do palco.</b> Você entra fora do palco: a sala vê e ouve você; a gravação, não. Para aparecer no vídeo, clique em "Pedir para subir". Quem dirige a gravação decide.</li>'
+        + '<li><b>No palco.</b> No palco, você aparece e é ouvido na gravação. O quadro do meio mostra exatamente o que está sendo gravado.</li>'
+        + '<li><b>Enquadrar.</b> O botão de enquadrar, embaixo à direita, ajusta como a sua câmera aparece: mais perto, mais para um lado.</li>'
+        + '</ol>'
+        + '<div class="caixa"><h4>Para sair bonito</h4><p>Use fone de ouvido: sem ele, a voz da sala sai pela caixa e volta pelo seu microfone. Luz na frente do rosto, nunca atrás.</p></div>'
+        + '<div class="jan-pe"><button class="btn btn-primary" type="button" data-fechar="1">Entendi</button></div>', true);
+      return;
+    }
     janela('<span class="lab">Como funciona</span><h2>Gravar uma aula no estúdio</h2>'
       + '<ol class="passos">'
       + '<li><b>Escolha o que mostrar.</b> Na coluna da esquerda: a unidade da Falcon (como o aluno vê), os seus slides (um PDF ou slides escritos aqui), uma tela do seu computador, ou só você.</li>'
@@ -1969,6 +2132,7 @@
       + '<li><b>Durante a gravação.</b> As setas trocam de seção ou de slide, e cada troca vira um capítulo. P pausa; M marca um momento; O marca um erro para cortar depois; A, D, T e B são o apontador, a caneta, o marca-texto e a borracha. Com o microfone desligado, segure a barra de espaço para falar.</li>'
       + '<li><b>Pare e salve.</b> Clique em "Parar e salvar", dê um título e confira os capítulos. A gravação sobe para a Falcon enquanto você grava; se a internet cair, ela fica guardada no computador e termina de subir depois.</li>'
       + '</ol>'
+      + '<div class="caixa ouro"><h4>Gravar com convidados</h4><p>' + (S.sala && S.sala.papel !== 'dono' ? 'O dono da gravação convida' : 'No botão Convidar, no alto, chame') + ' até 7 admins ou professores da Falcon; o convite chega por e-mail. Quem entra passa pela sala de espera (aba Sala) e começa fora do palco: a sala vê e ouve, a gravação não. O olho, na coluna da esquerda, põe a pessoa no palco (até 4): só quem está no palco aparece e é ouvido no vídeo.</p><p>Com convidados, há mais duas cenas: Conversa (tecla 6, quem fala em destaque) e Mesa (tecla 7, todos do mesmo tamanho). Quem gerencia a gravação escolhe a cena e o que mostrar, e também grava; um de cada vez. O som tocado dentro da unidade não entra na gravação da sala: para um vídeo com som, compartilhe a aba dele.</p></div>'
       + '<div class="caixa"><h4>Para sair bonito</h4><p>Luz na frente do rosto, nunca atrás. Fone de ouvido, se for mostrar um vídeo com som. A janela do Chrome grande (ou "Ampliar o quadro", tecla F): o vídeo sai em ' + esc(S.qualidade) + ' quando o quadro tem esse tamanho na tela. Não minimize a janela durante a gravação.</p></div>'
       + '<div class="caixa"><h4>Onde fica a gravação</h4><p>No botão Gravações, no alto, e no painel (Sala dos professores, aba Estúdio), onde dá para assistir, baixar, ligar a uma unidade e apagar. Só você e a equipe da Falcon veem as suas gravações.</p></div>'
       + '<div class="jan-pe"><button class="btn btn-primary" type="button" data-fechar="1">Entendi</button></div>', true);
@@ -2118,6 +2282,7 @@
     return '<svg viewBox="0 0 54 34"><rect width="54" height="34" fill="#111"/><circle cx="27" cy="14" r="5" fill="#555"/><path d="M17 34 C18 25 36 25 37 34Z" fill="#555"/></svg>';
   }
   function renderFontes(){
+    if(!dirige()){ $('#fontes').innerHTML = Sala.fontesConvidado(); return; }
     const u = S.unidade;
     const ops = [
       { id: 'unidade', nome: 'Unidade da Falcon', sub: u ? (u.numero ? 'Unidade ' + u.numero + ' · ' : '') + u.titulo : 'Escolha a unidade' },
@@ -2145,7 +2310,8 @@
       if(o.id === 'tela' && S.conteudo === 'tela'){
         h += '<div class="sub-op"><span class="lab">O que compartilhar</span><div class="seg" data-grupo="telaTipo">' + [['aba', 'Aba'], ['janela', 'Janela'], ['tela', 'Tela inteira']].map(function(x){ return '<button type="button" class="' + (S.telaTipo === x[0] ? 'on' : '') + '" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>'
           + '<div class="tog' + (S.telaAudio ? ' on' : '') + '" data-tog="telaAudio"><span>Levar o som junto<small>' + (S.telaTipo === 'aba' ? 'Aba: funciona no Chrome e no Edge' : S.telaTipo === 'tela' ? 'Tela inteira: som do sistema no Windows; no Mac, só pela aba' : 'Janela: o navegador não manda o som') + '</small></span><span class="tg"></span></div>'
-          + '<button class="btn btn-sm" type="button" data-acao="telaReal">' + IC.tela + (S.real.tela ? 'Trocar o que compartilho' : 'Escolher no meu computador') + '</button>'
+          + '<button class="btn btn-sm" type="button" data-acao="telaReal">' + IC.tela + (S.real.tela && !S.real.telaRemota ? 'Trocar o que compartilho' : 'Escolher no meu computador') + '</button>'
+          + (S.sala && S.sala.telaDe && S.sala.telaDe !== S.uid ? '<p class="dica" style="margin:0"><b>' + esc(Sala.identidade(S.sala.telaDe).nome) + '</b> está compartilhando a tela. Se você escolher a sua, a sua passa a aparecer no quadro.</p>' : '')
           + '<p class="dica" style="margin:0">Para mexer no que está compartilhado sem sair do estúdio, use dois monitores ou as duas janelas lado a lado.</p></div>';
       }
     });
@@ -2166,9 +2332,9 @@
   // o que o cartão da câmera diz: se ela está no quadro, em destaque, desligada, com o fundo desfocado
   function estadoCam(){
     const b = S.bloqueio || {}, temCam = !!(S.real.cam && S.real.cam.getVideoTracks().length);
-    const cena = montarCena().cena, noQuadro = temCam && S.camOn && cena !== 'apresentacao' && cena !== 'vazio';
+    const m = montarCena(), cena = m.cena, noQuadro = temCam && S.camOn && m.L.some(function(c){ return c.tipo === 'cam' && c.chave === chaveDe(S.uid); });
     const txt = !temCam ? (S.permissao === 'sem' || b.cam === 'sem' ? 'Não achei câmera' : b.cam ? 'Câmera não liberada' : S.pedindo ? 'Esperando você permitir' : 'Ligando a câmera…')
-      : !S.camOn ? 'Câmera desligada' : !noQuadro ? 'Fora do quadro nesta cena' : (cena === 'so-camera' ? 'Em destaque' : 'No quadro') + (Desfoque.saida() ? ' · fundo desfocado' : '');
+      : !S.camOn ? 'Câmera desligada' : S.sala && !Sala.estouNoPalco() ? 'Fora do palco: a sala vê, a gravação não' : !noQuadro ? 'Fora do quadro nesta cena' : (cena === 'so-camera' ? 'Em destaque' : 'No quadro') + (Desfoque.saida() ? ' · fundo desfocado' : '');
     return { temCam: temCam, noQuadro: noQuadro, txt: txt };
   }
   function atualizarCartaoCam(){
@@ -2177,12 +2343,15 @@
   }
   function renderDispositivos(){
     const el = $('#dispositivos'); if(!el) return;
-    const nome = S.nomeTxt || S.profNome || 'Você', st = estadoCam(), temCam = st.temCam, noQuadro = st.noQuadro, estado = st.txt;
-    const ini = nome.split(/\s+/).filter(Boolean).slice(0, 2).map(function(x){ return x[0]; }).join('').toUpperCase();
+    const nome = S.sala ? Sala.identidade(S.uid).nome || 'Você' : S.nomeTxt || S.profNome || 'Você', st = estadoCam(), temCam = st.temCam, noQuadro = st.noQuadro, estado = st.txt;
+    const ini = iniciais(nome);
     const mini = temCam && S.camOn ? '<video autoplay muted playsinline id="dispVideo"' + (S.espelho ? ' class="espelho"' : '') + '></video>'
       : S.profFoto ? '<img src="' + esc(S.profFoto) + '" alt="">' : '<span class="ini">' + esc(ini) + '</span>';
-    let h = '<div class="fonte cam-card' + (noQuadro ? ' on' : '') + '"><span class="mini">' + mini + '</span><span class="txt"><b>' + esc(nome) + '</b><span id="camEstado">' + esc(estado) + '</span></span>'
+    // na sala, o olho do cartão põe no palco e tira (quem dirige); a câmera liga e desliga no botão de baixo
+    let h = S.sala ? Sala.cartaoEu(mini, nome, estado, noQuadro)
+      : '<div class="fonte cam-card' + (noQuadro ? ' on' : '') + '"><span class="mini">' + mini + '</span><span class="txt"><b>' + esc(nome) + '</b><span id="camEstado">' + esc(estado) + '</span></span>'
       + (temCam ? '<button class="olho' + (S.camOn ? ' on' : '') + '" type="button" data-acao="minhaCam" title="' + (S.camOn ? 'Desligar a câmera (sai do quadro)' : 'Ligar a câmera') + '" aria-label="' + (S.camOn ? 'Desligar a câmera' : 'Ligar a câmera') + '">' + (S.camOn ? IC.olho : IC.olhoOff) + '</button>' : '') + '</div>';
+    if(S.sala) h += Sala.cartoesOutros();
     if(S.pedindo) h += '<div class="caixa ouro"><h4>O Chrome está perguntando</h4><p>Logo abaixo da barra de endereço, à esquerda, o Chrome pergunta se a Falcon pode usar ' + esc(S.pedindo) + '. Clique em Permitir. Se o balão sumiu, clique no ícone da câmera na barra de endereço.</p></div>';
     h += avisoBloqueio();
     if(S.real.cam){
@@ -2192,29 +2361,36 @@
         + (S.camInfo ? '<p class="dica">' + esc(S.camInfo) + '</p>' : '')
         + (gravando() ? '<p class="dica">Para trocar a câmera ou o microfone, pare a gravação.</p>' : '');
     }
-    el.innerHTML = h;
-    const v = $('#dispVideo'); if(v){ v.srcObject = fluxoCamera(); v.play().catch(function(){}); }
+    if(el._h !== h){ el._h = h; el.innerHTML = h; }
+    const v = $('#dispVideo'); if(v && v.srcObject !== fluxoCamera()){ v.srcObject = fluxoCamera(); v.play().catch(function(){}); }
+    if(S.sala) Sala.ligarMinis();
   }
   function iconeCena(id){
     const r = function(x, y, w, h, f){ return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="1" style="fill:' + f + '"/>'; };
     const C = 'var(--accent)', T = 'var(--text-ghost)';
-    const m = { lado: r(1, 1, 30, 25, T) + r(32, 1, 15, 25, C), flutuante: r(1, 1, 46, 25, T) + '<rect x="31" y="15" width="13" height="9" rx="2" style="fill:' + C + '"/>', quadro: r(2, 3, 31, 21, T) + r(35, 9, 11, 9, C), apresentacao: r(1, 1, 46, 25, T), 'so-camera': r(1, 1, 46, 25, C) };
+    const m = { lado: r(1, 1, 30, 25, T) + r(32, 1, 15, 25, C), flutuante: r(1, 1, 46, 25, T) + '<rect x="31" y="15" width="13" height="9" rx="2" style="fill:' + C + '"/>', quadro: r(2, 3, 31, 21, T) + r(35, 9, 11, 9, C), apresentacao: r(1, 1, 46, 25, T), 'so-camera': r(1, 1, 46, 25, C),
+      entrevista: r(1, 1, 46, 18, C) + r(11, 20, 8, 6, T) + r(20, 20, 8, 6, T) + r(29, 20, 8, 6, T), mesa: r(1, 1, 22.5, 12, C) + r(24.5, 1, 22.5, 12, C) + r(1, 14, 22.5, 12, C) + r(24.5, 14, 22.5, 12, T) };
     return '<svg viewBox="0 0 48 27">' + m[id] + '</svg>';
   }
   function renderCenas(){
-    $('#cenas').innerHTML = CENAS.map(function(c){ return '<button type="button" class="cena-b' + (S.cena === c.id ? ' on' : '') + '" data-cena="' + c.id + '">' + iconeCena(c.id) + '<b>' + c.nome + '</b><span>tecla ' + c.at + '</span></button>'; }).join('');
+    if(!dirige()){ $('#cenas').innerHTML = ''; $('#opcoes').innerHTML = '<p class="dica">' + esc(Sala.identidade(S.sala.dono).nome || 'O dono da sala') + ' e quem gerencia escolhem a cena, quem aparece e o que mostrar. Você vê aqui o mesmo quadro que vai para a gravação.</p>'; renderFerr(); return; }
+    $('#cenas').innerHTML = cenas().map(function(c){ return '<button type="button" class="cena-b' + (S.cena === c.id ? ' on' : '') + '" data-cena="' + c.id + '">' + iconeCena(c.id) + '<b>' + c.nome + '</b><span>tecla ' + c.at + '</span></button>'; }).join('');
     const o = [], m = montarCena(), ok = m.L.filter(function(c){ return c.editavel; }), selCh = selAtual(m.L), sc = m.L.find(function(c){ return c.chave === selCh; });
-    if(sc) o.push('<div class="gr">Tamanho ' + (ok.length > 1 ? '<select class="inp mini-sel" id="selCamada" aria-label="O que ajustar">' + ok.map(function(c){ return '<option value="' + c.chave + '"' + (c.chave === selCh ? ' selected' : '') + '>' + (c.tipo === 'conteudo' ? 'da apresentação' : 'da câmera') + '</option>'; }).join('') + '</select>' : (sc.tipo === 'cam' ? 'da câmera' : 'da apresentação')) + '<input type="range" class="faixa" id="tamSel" min="6" max="100" value="' + Math.round(sc.w * 100) + '" aria-label="Tamanho"></div>');
-    if(m.cena === 'flutuante' && sc && sc.tipo === 'cam') o.push('<div class="gr">Forma <div class="seg" data-grupo="forma">' + [['ret', 'Retângulo'], ['arred', 'Arredondada'], ['circ', 'Círculo']].map(function(x){ return '<button type="button" class="' + (sc.cls === x[0] ? 'on' : '') + '" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div></div>');
+    const rotulo = function(c){ return c.tipo === 'conteudo' ? 'da apresentação' : S.sala && ok.filter(function(x){ return x.tipo === 'cam'; }).length > 1 ? 'de ' + (Sala.identidade(c.uid).nome || 'alguém').split(/\s+/)[0] : 'da câmera'; };
+    if(sc) o.push('<div class="gr">Tamanho ' + (ok.length > 1 ? '<select class="inp mini-sel" id="selCamada" aria-label="O que ajustar">' + ok.map(function(c){ return '<option value="' + esc(c.chave) + '"' + (c.chave === selCh ? ' selected' : '') + '>' + esc(rotulo(c)) + '</option>'; }).join('') + '</select>' : rotulo(sc)) + '<input type="range" class="faixa" id="tamSel" min="6" max="100" value="' + Math.round(sc.w * 100) + '" aria-label="Tamanho"></div>');
+    if((m.cena === 'flutuante' || (S.sala && sc && sc.flut)) && sc && sc.tipo === 'cam') o.push('<div class="gr">Forma <div class="seg" data-grupo="forma">' + [['ret', 'Retângulo'], ['arred', 'Arredondada'], ['circ', 'Círculo']].map(function(x){ return '<button type="button" class="' + (sc.cls === x[0] ? 'on' : '') + '" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div></div>');
     if(m.cena === 'lado') o.push('<div class="gr">Câmera <div class="seg" data-grupo="ladoCam"><button type="button" class="' + (S.ladoCam === 'esq' ? 'on' : '') + '" data-v="esq">À esquerda</button><button type="button" class="' + (S.ladoCam === 'dir' ? 'on' : '') + '" data-v="dir">À direita</button></div></div>');
+    if(S.sala && S.cena === 'entrevista') o.push('<button type="button" class="mini-tog' + (S.sala.seguirFala ? ' on' : '') + '" data-acao="seguirFala">A câmera segue quem fala</button><p class="dica">' + (S.sala.seguirFala ? 'Quem fala no palco fica grande; os outros do palco ficam na fileira de baixo. A troca espera uns segundos, para não pular a cada palavra.' : 'Fica grande quem tem a coroa (o destaque), na aba Sala.') + ' Diferente da Mesa, em que todos ficam do mesmo tamanho.</p>');
+    if(S.sala && S.cena === 'mesa') o.push('<p class="dica">Todos do palco do mesmo tamanho, em grade' + (S.conteudo ? ', com a apresentação como mais um quadro' : '') + '. Para dar destaque a quem fala, use a Conversa (tecla 6).</p>');
     if(m.L.some(function(c){ return c.ajustado; })) o.push('<button type="button" class="mini-tog on" data-acao="padrao">Cena ajustada · voltar ao padrão</button>');
-    o.push('<button type="button" class="mini-tog' + (S.terco ? ' on' : '') + '" data-tog="terco">Nome e cargo</button><button type="button" class="mini-tog" data-acao="editarNome">Editar o nome</button><button type="button" class="mini-tog' + (S.logo ? ' on' : '') + '" data-tog="logo">Marca Falcon</button>');
+    o.push('<button type="button" class="mini-tog' + (S.terco ? ' on' : '') + '" data-tog="terco">Nome e cargo</button>' + (!S.sala || S.uid === S.sala.dono ? '<button type="button" class="mini-tog" data-acao="editarNome">Editar o nome</button>' : '') + '<button type="button" class="mini-tog' + (S.logo ? ' on' : '') + '" data-tog="logo">Marca Falcon</button>');
     if(S.conteudo === 'unidade' && S.unidade) o.push('<div class="gr">Letra da unidade <button type="button" class="mini-tog" data-acao="zoomMenos" aria-label="Letra menor">A−</button><button type="button" class="mini-tog" data-acao="zoomMais" aria-label="Letra maior">A+</button></div><div class="gr">Unidade <div class="seg" data-grupo="temaUnid"><button type="button" class="' + (S.temaUnid !== 'light' ? 'on' : '') + '" data-v="dark">Escura</button><button type="button" class="' + (S.temaUnid === 'light' ? 'on' : '') + '" data-v="light">Clara</button></div></div>');
-    o.push('<p class="dica">Arraste a câmera para mudar de lugar; solte em cima da apresentação para trocar as duas. Puxe um canto para o tamanho e uma borda para o formato.' + (S.conteudo === 'unidade' ? ' A apresentação se move pela alça Mover, no alto dela.' : '') + ' Perto das bordas, ela gruda.</p>');
+    o.push('<p class="dica">Arraste a câmera para mudar de lugar; solte em cima ' + (S.sala ? 'de outra câmera ou da apresentação' : 'da apresentação') + ' para trocar as duas. Puxe um canto para o tamanho e uma borda para o formato.' + (S.conteudo === 'unidade' ? ' A apresentação se move pela alça Mover, no alto dela.' : '') + ' Perto das bordas, ela gruda.</p>');
     $('#opcoes').innerHTML = o.join('');
     renderFerr();
   }
   function renderFerr(){
+    if(!dirige()){ $('#ferr').innerHTML = ''; return; }
     const F = [[null, 'Mouse', IC.mouse, 'Esc'], ['laser', 'Apontador', IC.laser, 'A'], ['caneta', 'Caneta', IC.caneta, 'D'], ['marca', 'Marca-texto', IC.marcaTexto, 'T'], ['borracha', 'Borracha', IC.borracha, 'B']];
     let h = '<span class="lab">Desenhar</span><div class="seg" data-grupo="ferr">' + F.map(function(f){ return '<button type="button" class="' + (S.ferr === f[0] ? 'on' : '') + '" data-v="' + (f[0] || '') + '" title="' + f[1] + ' (tecla ' + f[3] + ')">' + f[2] + '<span>' + f[1] + '</span></button>'; }).join('') + '</div>';
     if(S.ferr === 'caneta' || S.ferr === 'marca'){
@@ -2259,6 +2435,7 @@
     if(guardaOk) L.push(red < 1 || w >= q.w - 8 ? ['ok', 'O vídeo sai em ' + q.w + ' x ' + q.h + ' (' + S.qualidade + '), com toda a nitidez.'] : w >= 1200 ? ['ok', 'O vídeo sai em ' + q.w + ' x ' + q.h + ' (' + S.qualidade + '). O quadro na tela tem ' + w + ' x ' + h + ': para ficar ainda mais nítido, amplie a janela do Chrome ou use "Ampliar o quadro" (tecla F).'] : ['at', 'O quadro na tela é pequeno (' + w + ' x ' + h + '): o vídeo sai em ' + q.w + ' x ' + q.h + ', mas menos nítido. Amplie a janela do Chrome ou use "Ampliar o quadro" (tecla F).']);
     else L.push(red < 1 || w >= q.w - 8 ? ['ok', 'O vídeo sai em ' + w + ' x ' + h + ' (' + S.qualidade + ').'] : w >= 1200 ? ['ok', 'O vídeo sai em ' + w + ' x ' + h + '. Para chegar a ' + S.qualidade + ', amplie a janela do Chrome ou use "Ampliar o quadro" (tecla F).'] : ['at', 'O vídeo sai pequeno (' + w + ' x ' + h + '). Amplie a janela do Chrome ou use "Ampliar o quadro" (tecla F).']);
     const net = linhaInternet(); if(net) L.push(net);
+    if(S.sala) Sala.checagem().forEach(function(x){ L.push(x); });
     if(S.espacoLivre != null) L.push(S.espacoLivre > 3221225472 ? ['ok', 'Espaço para a cópia de segurança: ' + tamanho(S.espacoLivre) + ' (cerca de ' + num(S.espacoLivre / 1073741824 / QUAL[S.qualidade].gbh) + ' h).'] : ['at', 'Pouco espaço no computador para a cópia de segurança (' + tamanho(S.espacoLivre) + '). A gravação sobe enquanto grava, mas libere espaço se puder.']);
     return L;
   }
@@ -2273,12 +2450,13 @@
     const ativo = document.activeElement;
     if(S.aba === 'notas' && ativo && ativo.id === 'notaTxt' && ativo.dataset.chave === notaChave()) return;
     let h = '';
+    if(S.aba === 'sala' && S.sala){ $('#painel').innerHTML = Sala.painel(); return; }
     if(S.aba === 'antes'){
       const pend = Envio.lista().filter(function(x){ return !x.pronto; });
       if(pend.length) h += '<div class="caixa ouro"><h4>Gravações subindo para a Falcon</h4>' + pend.map(function(x){ const pct = x.total ? Math.floor(x.enviados / x.total * 100) : 0; return '<p><b>' + esc(x.titulo || 'Gravação') + '</b> · ' + (x.erro ? '<span style="color:var(--red)">' + esc(x.erro) + '</span>' : x.fim ? pct + '% de ' + tamanho(x.total) : 'gravando: ' + tamanho(x.enviados) + ' enviados') + (x.msg && !x.erro ? '<br><span class="dica">' + esc(x.msg) + '</span>' : '') + '</p><div class="barra-prog"><i style="width:' + pct + '%"></i></div>'; }).join('') + '<p class="dica" style="margin-top:.6rem">Deixe esta aba aberta até terminar. Se fechar, o envio continua na próxima vez que abrir o estúdio neste computador.</p></div>';
       h += '<div class="caixa"><h4>Antes de gravar</h4>' + checagem().map(function(c){ return '<div class="check"><i class="' + c[0] + '">' + IC[c[0]] + '</i><span>' + esc(c[1]) + '</span></div>'; }).join('')
         + (S.net && !S.net.medindo && !gravando() ? '<button class="mini-tog" type="button" data-acao="medirNet" style="margin-top:.5rem">Medir a internet de novo</button>' : '') + '</div>';
-      h += '<div class="caixa"><h4>Dicas</h4><p>Com fone de ouvido, o som da tela compartilhada não volta para o microfone.</p><p>Durante a gravação, não minimize esta janela. Para mexer em outra coisa, use outra janela ao lado.</p><p>Teclas: R grava e para, P pausa, M marca um momento, O marca um erro para cortar, setas trocam de seção ou de slide, 1 a 5 trocam a cena, F amplia o quadro. Com o microfone desligado, segure a barra de espaço para falar.</p></div>';
+      h += '<div class="caixa"><h4>Dicas</h4><p>Com fone de ouvido, o som da tela compartilhada' + (S.sala ? ' e a voz da sala não voltam' : ' não volta') + ' para o microfone.</p><p>Durante a gravação, não minimize esta janela. Para mexer em outra coisa, use outra janela ao lado.</p><p>Teclas: R grava e para, P pausa, M marca um momento, O marca um erro para cortar, setas trocam de seção ou de slide, 1 a 5 trocam a cena, F amplia o quadro. Com o microfone desligado, segure a barra de espaço para falar.</p></div>';
     } else if(S.aba === 'secoes' && S.conteudo === 'slides'){
       const n = nSlides();
       if(!n) h += '<p class="dica">' + (S.pdfCarregando ? 'Abrindo o PDF…' : 'Envie o PDF dos seus slides ou escreva os slides, na coluna da esquerda.') + '</p>';
@@ -2316,13 +2494,17 @@
     $('#ctrl').innerHTML = '<div class="gr"><button class="rbtn ' + (micAberto() && micOk ? '' : 'off') + (S.ptt ? ' ptt' : '') + '" type="button" data-acao="meuMic" title="' + (S.mic ? 'Microfone ligado (clique para desligar)' : 'Microfone desligado: clique para ligar, ou segure a barra de espaço para falar') + '"' + (micOk ? '' : ' disabled') + '>' + (micAberto() ? IC.mic : IC.micOff) + '</button><button class="rbtn ' + (S.camOn && camOk ? '' : 'off') + '" type="button" data-acao="minhaCam" title="Câmera"' + (camOk ? '' : ' disabled') + '>' + (S.camOn ? IC.cam : IC.camOff) + '</button><div class="medidor" id="medidor">' + '<span></span>'.repeat(8) + '</div>' + (S.ptt ? '<span class="ptt-tx">Falando</span>' : '') + '</div>'
       + (nav ? '<div class="nav-sec"><button class="rbtn" type="button" data-acao="ant" title="' + (it.nome === 'Slide' ? 'Slide anterior' : 'Seção anterior') + ' (seta para a esquerda)"' + (i > 0 ? '' : ' disabled') + '>' + IC.ant + '</button><span>' + nav + '</span><button class="rbtn" type="button" data-acao="prox" title="' + (it.nome === 'Slide' ? 'Próximo slide' : 'Próxima seção') + ' (seta para a direita)"' + (i < it.n - 1 ? '' : ' disabled') + '>' + IC.prox + '</button></div>' : '')
       + '<div class="esp"></div>'
-      + '<div class="gr"><button class="gravar' + (gravando() ? ' parar' : '') + '" type="button" data-acao="gravar"' + (S.rec === 'contando' ? ' disabled' : '') + '><i></i><span>' + (gravando() ? 'Parar e salvar' : S.rec === 'contando' ? 'Começando…' : 'Gravar') + '</span></button>'
-      + (gravando() ? '<button class="rbtn' + (S.rec === 'pausado' ? ' on' : '') + '" type="button" data-acao="pausar" title="Pausar (tecla P)">' + IC.pausa + '</button><button class="rbtn" type="button" data-acao="marcar" title="Marcador (tecla M)">' + IC.marca + '</button><button class="rbtn" type="button" data-acao="ops" title="Ops: marcar um erro para cortar (tecla O)">' + IC.ops + '</button>' : '') + '</div>'
-      + '<div class="esp"></div><button class="rbtn' + (S.tp.aberto ? ' on' : '') + '" type="button" data-acao="tp" title="Teleprompter: o seu roteiro, só você vê">' + IC.tp + '</button><button class="rbtn' + (S.enquadrando ? ' on' : '') + '" type="button" data-acao="meuEnq" title="Enquadrar a minha câmera">' + IC.enq + '</button>'
-      + '<span class="qual">' + S.qualidade + ' · ' + S.fps + ' qps · ' + num(q.gbh, 1) + ' GB/h</span>';
+      + (!dirige() ? '<div class="gr">' + Sala.barraConvidado() + '</div>' : '<div class="gr"><button class="gravar' + (gravando() ? ' parar' : '') + '" type="button" data-acao="gravar"' + (S.rec === 'contando' || (S.sala && !gravando() && Sala.gravandoOutro()) ? ' disabled' : '') + (S.sala && !gravando() && Sala.gravandoOutro() ? ' title="' + esc(Sala.gravandoOutro().nome) + ' está gravando: um de cada vez"' : '') + '><i></i><span>' + (gravando() ? 'Parar e salvar' : S.rec === 'contando' ? 'Começando…' : 'Gravar') + '</span></button>')
+      + (dirige() && gravando() ? '<button class="rbtn' + (S.rec === 'pausado' ? ' on' : '') + '" type="button" data-acao="pausar" title="Pausar (tecla P)">' + IC.pausa + '</button><button class="rbtn" type="button" data-acao="marcar" title="Marcador (tecla M)">' + IC.marca + '</button><button class="rbtn" type="button" data-acao="ops" title="Ops: marcar um erro para cortar (tecla O)">' + IC.ops + '</button>' : '') + (dirige() ? '</div>' : '')
+      + '<div class="esp"></div>' + (dirige() ? '<button class="rbtn' + (S.tp.aberto ? ' on' : '') + '" type="button" data-acao="tp" title="Teleprompter: o seu roteiro, só você vê">' + IC.tp + '</button>' : '') + '<button class="rbtn' + (S.enquadrando ? ' on' : '') + '" type="button" data-acao="meuEnq" title="Enquadrar a minha câmera">' + IC.enq + '</button>'
+      + (dirige() ? '<span class="qual">' + S.qualidade + ' · ' + S.fps + ' qps · ' + num(q.gbh, 1) + ' GB/h</span>' : '');
+    if(S.sala) Sala.midia();
   }
   function renderTopo(){
     const st = $('#recSt');
+    // na sala, todos veem quando alguém grava (e quem)
+    const outro = S.sala && !gravando() && S.rec !== 'contando' ? Sala.gravandoOutro() : null;
+    if(outro){ st.className = 'rec-st ' + (outro.st === 'pausado' ? 'pausado' : 'gravando'); $('#recTxt').textContent = (outro.st === 'pausado' ? 'Pausado · ' : 'Gravando · ') + outro.nome; return; }
     st.className = 'rec-st ' + S.rec;
     $('#recTxt').textContent = S.rec === 'gravando' ? 'Gravando ' + fmt(tempo()) : S.rec === 'pausado' ? 'Pausado ' + fmt(tempo()) : S.rec === 'contando' ? 'Começando…' : 'Pronto para gravar';
   }
@@ -2346,7 +2528,8 @@
     }
     if(S.aba === 'antes' && !document.activeElement.closest('#painel')) renderPainel();
   }
-  function render(){ renderTopo(); renderFontes(); renderDispositivos(); aplicar(false); renderCenas(); renderPainel(); renderBarra(); renderTP(); renderEnvio(); }
+  function render(){ renderTopo(); renderFontes(); renderDispositivos(); aplicar(false); renderCenas(); renderPainel(); renderBarra(); renderTP(); renderEnvio(); if(S.sala) Sala.render(); }
+  const renderTudo = function(){ render(); };   // a sala tem um render() só dela; quando ela liga, tudo se redesenha
 
   // ── medidor de som e luz da câmera ──
   function ligarMedidores(){
@@ -2415,6 +2598,7 @@
   }
   function sairMesmo(){
     window.__saindo = true;
+    if(S.sala) Sala.sair();
     if(window.opener){ try{ window.close(); }catch(_){} }
     setTimeout(function(){ location.href = 'admin.html'; }, 200);
   }
@@ -2447,7 +2631,13 @@
     carregarUnidade();
     aplicar(true); renderFontes(); renderCenas(); renderPainel();
     $('#evSub').textContent = subtitulo();
-    if(S.ev){ conteudo().from('estudio_eventos').update({ unit_id: u ? u.id : null }).eq('id', S.ev.id).then(function(r){ if(r.error) console.warn('[estúdio] unidade', r.error.message); }); S.ev.unit_id = u ? u.id : null; }
+    if(S.ev){
+      const pr = S.sala && S.sala.papel === 'gerente' ? conteudo().rpc('estudio_salvar_estado', { p_evento: S.ev.id, p_estado: S.ev.estado || {}, p_unit: u ? u.id : null, p_mudar_unidade: true })
+        : conteudo().from('estudio_eventos').update({ unit_id: u ? u.id : null }).eq('id', S.ev.id);
+      pr.then(function(r){ if(r.error) console.warn('[estúdio] unidade', r.error.message); });
+      S.ev.unit_id = u ? u.id : null;
+    }
+    if(S.sala) salvarEvento();   // a sala recebe a unidade nova
   }
   function subtitulo(){ return [S.materia, S.unidade ? (S.unidade.numero ? 'Unidade ' + S.unidade.numero + ' · ' : '') + S.unidade.titulo : ''].filter(Boolean).join(' · '); }
 
@@ -2507,8 +2697,8 @@
         else if(ac === 'tpNotasEd'){ const x = $('#tpTexto'), txt = notasRoteiro(); if(!txt){ toast('Ainda não há notas: escreva na aba Notas, à direita.'); return; } if(x) x.value = txt; const tg = $('[data-tp-tog="secao"]'); if(tg && !S.tp.secao){ S.tp.secao = true; tg.classList.add('on'); } }
         else if(ac === 'ligarCamera') ligarCamera();
         else if(ac === 'telaReal') telaReal();
-        else if(ac === 'limparTracos'){ delete S.tracos[chaveTraco()]; renderFerr(); redesenhar(); }
-        else if(ac === 'padrao'){ const m = montarCena(); delete S.ajustes[m.cena]; delete S.forma[m.cena]; aplicar(true); renderCenas(); salvarEvento(); toast('A cena voltou ao desenho padrão.'); }
+        else if(ac === 'limparTracos'){ const k = chaveTraco(); delete S.tracos[k]; if(S.sala) Sala.tracos(k, { clr: 1 }); renderFerr(); redesenhar(); }
+        else if(ac === 'padrao'){ const m = montarCena(); delete S.ajustes[m.cena]; Object.keys(S.forma).forEach(function(f){ if(f === m.cena || f.indexOf(m.cena + ':') === 0) delete S.forma[f]; }); aplicar(true); renderCenas(); salvarEvento(); toast('A cena voltou ao desenho padrão.'); }
         else if(ac === 'meuEnq'){ if(S.enquadrando) sairEnq(); else iniciarEnq(); renderBarra(); }
         else if(ac === 'tp') tpAcao(S.tp.aberto ? 'fechar' : 'abrir');
         else if(ac === 'tpSecoes'){
@@ -2519,7 +2709,9 @@
         else if(ac === 'tpSalvar'){ S.tp.texto = $('#tpTexto').value; S.tp.pos = 0; fechar(); tpMostrar(); salvarEvento(); }
         else if(ac === 'editarNome') abrirNome();
         else if(ac === 'nomeSalvar'){ S.nomeTxt = ($('#nmNome').value || '').trim(); S.cargoTxt = ($('#nmCargo').value || '').trim(); fechar(); aplicar(false); salvarEvento(); }
+        else if((ac === 'zoomMenos' || ac === 'zoomMais') && S.sala){ S.letraUnid = clamp((S.letraUnid || 1) * (ac === 'zoomMais' ? 1.1 : 1 / 1.1), 0.5, 2.2); ajustarUnid(); salvarEvento(); }
         else if(ac === 'zoomMenos' || ac === 'zoomMais'){ S.zoomUnid = clamp(zoomUnid() * (ac === 'zoomMais' ? 1.1 : 1 / 1.1), 0.4, 2); ajustarUnid(); salvarEvento(); }
+        else if(Sala.acao(ac, a)){ /* a sala cuidou */ }
         else if(ac === 'salvar') salvarDados();
         else if(ac === 'descartar'){
           if(a.dataset.conf){ const j = $('#janelas .janela'); const ch = j && j.dataset.chave; fechar(); if(ch){ await Envio.descartar(ch); renderEnvio(); toast('Gravação descartada.'); } }
@@ -2546,6 +2738,7 @@
         return;
       }
       const c = t.closest('[data-cena]'); if(c){ S.cena = c.dataset.cena; aplicar(true); renderCenas(); salvarEvento(); return; }
+      if(Sala.clique(t)) return;
       const sc = t.closest('[data-secao]'); if(sc){ irSecao(sc.dataset.secao); return; }
       const sl = t.closest('[data-slide]'); if(sl){ mudarSlide(Number(sl.dataset.slide)); return; }
       const ga = t.closest('[data-assistir]'); if(ga){ assistirGravacao(ga.dataset.assistir); return; }
@@ -2561,13 +2754,13 @@
         const grupo = sg.parentElement.dataset.grupo, v = sg.dataset.v;
         $$('button', sg.parentElement).forEach(function(b){ b.classList.toggle('on', b === sg); });
         if(grupo === 'forma'){
-          const m = montarCena(), k = m.L.find(function(x){ return x.tipo === 'cam'; });
+          const m = montarCena(), selCh = selAtual(m.L), k = m.L.find(function(x){ return x.tipo === 'cam' && x.chave === selCh; }) || m.L.find(function(x){ return x.tipo === 'cam'; });
           if(k){
-            S.forma[m.cena] = v;
+            S.forma[k.dest ? m.cena : m.cena + ':' + k.chave] = v;
             let w = k.w, h = k.h;
             if(v === 'circ'){ w = Math.min(w, 0.3); h = w * 16 / 9; } else if(k.cls === 'circ') h = w;   // volta ao 16:9
             const cx = k.x + k.w / 2, cy = k.y + k.h / 2;
-            (S.ajustes[m.cena] = S.ajustes[m.cena] || {}).cam = { x: clamp(cx - w / 2, 0, 1 - w), y: clamp(cy - h / 2, 0, 1 - h), w: w, h: h, z: k.z };
+            (S.ajustes[m.cena] = S.ajustes[m.cena] || {})[k.chave] = { x: clamp(cx - w / 2, 0, 1 - w), y: clamp(cy - h / 2, 0, 1 - h), w: w, h: h, z: k.z };
           }
           aplicar(true); renderCenas(); salvarEvento();
         }
@@ -2604,11 +2797,13 @@
       else if(id === 'selCamada'){ S.sel = e.target.value; renderCenas(); }
       else if(id === 'slArquivo'){ const f = e.target.files && e.target.files[0]; e.target.value = ''; enviarPdf(f); }
       else if(id === 'relOutro') Relogio.minutos(e.target.value);
+      else Sala.mudou(e.target);
     });
     document.addEventListener('input', function(e){
       if(e.target.dataset.marca != null){ const m = S.marcas[Number(e.target.dataset.marca)]; if(m) m.titulo = e.target.value; }
       if(e.target.id === 'tamSel'){ escalarSel(Number(e.target.value) / 100); aplicar(false); }
       if(e.target.id === 'notaTxt'){ S.notas[e.target.dataset.chave] = e.target.value; salvarEvento(); if(S.tp.aberto && tpPorSlide()) renderTP(); }
+      Sala.digitou(e.target);
       if(e.target.dataset.slCampo && _slEd){ const x = _slEd[Number(e.target.dataset.i)]; if(x){ const c = e.target.dataset.slCampo; x[c] = c === 'li' ? e.target.value.split('\n') : e.target.value; } }
     });
     document.addEventListener('change', function(e){ if(e.target.id === 'tamSel'){ renderCenas(); salvarEvento(); } });
@@ -2646,14 +2841,15 @@
       }
       return;
     }
-    if(k === 'arrowright') passo(1);
-    else if(k === 'arrowleft') passo(-1);
+    if(k === 'arrowright'){ if(dirige()) passo(1); }
+    else if(k === 'arrowleft'){ if(dirige()) passo(-1); }
+    else if(!dirige() && /^[rmopadtb1-7]$/.test(k)) feito = false;   // na sala, quem não dirige não grava nem muda a cena
     else if(k === 'r') gravar();
     else if(k === 'm') marcar(false);
     else if(k === 'o') marcar(true);
     else if(k === 'p') pausar();
     else if(k === 'f'){ const b = $('[data-acao="ampliar"]'); if(b) b.click(); }
-    else if(/^[1-5]$/.test(k)){ S.cena = CENAS[Number(k) - 1].id; aplicar(true); renderCenas(); salvarEvento(); }
+    else if(/^[1-7]$/.test(k) && cenas()[Number(k) - 1]){ S.cena = cenas()[Number(k) - 1].id; aplicar(true); renderCenas(); salvarEvento(); }
     else if(k === 'escape'){ if(S.enquadrando){ sairEnq(); renderBarra(); } else usarFerr(null); }
     else if(k === 'a') usarFerr(S.ferr === 'laser' ? null : 'laser');
     else if(k === 'd') usarFerr(S.ferr === 'caneta' ? null : 'caneta');
@@ -2665,6 +2861,814 @@
     if(feito) e.preventDefault();
   }
 
+  // ═══════════════════════════ SALA (fase 2: com convidados) ═══════════════════════════
+  // Quem está na sala, o palco, as mensagens que mantêm o quadro igual para todos, o som de cada um, a vez de gravar,
+  // a aba Sala, a faixa "fora do palco" e a janela de convite. A conexão em si fica em estudio-rede.js.
+  // Mensagens (estudio-rede.js leva como { j: JSON }): q o quadro (de quem dirige; vale o mais novo), sec a rolagem da
+  // unidade, tr os traços, mira o apontador, sl os slides escritos, eu o nome e o enquadramento de cada um, oi quem
+  // acabou de chegar pede tudo, grava quem está gravando (batida a cada 10 s; 25 s sem batida = livre), pedir para subir
+  // ao palco, negar o pedido, papel quando o dono muda o papel de alguém.
+  const Sala = (function(){
+    const BATIDA = 10000, LIVRE = 25000, MAX_PALCO = 4;
+    const Q = ['cena', 'ladoCam', 'split', 'ajustes', 'forma', 'terco', 'logo', 'conteudo', 'temaUnid', 'slide', 'nomeTxt', 'cargoTxt', 'letraUnid'];
+    const NOMES_ERRO = {
+      nao_configurado: 'Falta colar as três chaves da Cloudflare no Supabase (um passo só, feito uma vez pelo dono da Falcon). Enquanto isso, o estúdio grava só com você.',
+      sem_acesso: 'A sua conta não tem acesso a esta sala.',
+      cloudflare: 'A Cloudflare não respondeu agora. Tente de novo em instantes.',
+      falha: 'Não consegui entrar na sala agora.',
+    };
+    let conn = null, entrando = false, batidaT = null, vigiaT = null, falaT = null, salaT = null;
+    let ultimoEu = '', ultimoSec = '', hashSlides = '', conheciEspera = new Set(), ativo = false;
+    const analisadores = new Map();   // uid → { track, an }
+    const diag = { enviadas: 0, recebidas: 0, quedas: 0, entradas: 0, maxPessoas: 0 };
+    const R = function(){ return S.sala; };
+
+    // ── quem é quem ──
+    function papelDe(uid){
+      if(uid === S.uid) return S.sala.papel;
+      if(uid === S.sala.dono) return 'dono';
+      const p = S.sala.pessoas.get(uid), pr = (p && p.preset) || '';
+      return /-dono$/.test(pr) ? 'dono' : /-gerente$/.test(pr) ? 'gerente' : 'convidado';
+    }
+    const dirigeUid = function(uid){ const p = papelDe(uid); return p === 'dono' || p === 'gerente'; };
+    const convite = function(uid){ return (S.sala.convites || []).find(function(c){ return c.user_id === uid; }) || null; };
+    function identidade(uid){
+      if(!S.sala) return { nome: S.nomeTxt || S.profNome, cargo: S.cargoTxt, foto: S.profFoto };
+      if(uid === S.sala.dono) return { nome: S.nomeTxt || S.sala.donoNome, cargo: S.cargoTxt, foto: S.sala.fotos[uid] || (uid === S.uid ? S.profFoto : '') };
+      if(uid === S.uid) return { nome: S.sala.eu.nome || 'Você', cargo: S.sala.eu.cargo || '', foto: S.sala.eu.foto || '' };
+      const p = S.sala.pessoas.get(uid), c = convite(uid), e = (p && p.eu) || {};
+      return { nome: e.nome || (p && p.nome) || (c && c.nome) || 'Convidado', cargo: e.cargo || '', foto: S.sala.fotos[uid] || (p && p.foto) || '' };
+    }
+    const rotuloPapel = function(uid){ const p = papelDe(uid); return p === 'dono' ? 'Dono' : p === 'gerente' ? 'Gerencia' : 'Convidado'; };
+    const presentes = function(){ return [S.uid].concat(Array.from(S.sala.pessoas.keys())); };
+    const noPalco = function(){ return S.sala.palco.filter(function(u){ return u === S.uid || S.sala.pessoas.has(u); }); };
+    const estouNoPalco = function(){ return S.sala.palco.indexOf(S.uid) >= 0; };
+    const primeiro = function(n){ return String(n || '').split(/\s+/)[0] || ''; };
+    function retrato(uid, cls){
+      const id = identidade(uid);
+      return '<span class="' + (cls || 'av') + (S.sala.falando === uid ? ' fala' : '') + '">' + (id.foto ? '<img src="' + esc(id.foto) + '" alt="">' : '<span class="ini">' + esc(iniciais(id.nome)) + '</span>') + '</span>';
+    }
+    // o "principal" responde a quem chega: o dono, se estiver; senão, quem gerencia (o primeiro)
+    function souPrincipal(){
+      if(!dirige()) return false;
+      const ds = presentes().filter(dirigeUid);
+      if(ds.indexOf(S.sala.dono) >= 0) return S.uid === S.sala.dono;
+      return ds.sort()[0] === S.uid;
+    }
+
+    // ── ligar a sala (ao abrir o estúdio, ou quando o dono convida a primeira pessoa) ──
+    function ligar(info){
+      if(S.sala) return;
+      const est = (S.ev.estado && S.ev.estado.sala) || {};
+      S.sala = {
+        papel: info.papel, dono: info.dono || S.ev.criado_por, donoNome: info.dono_nome || '',
+        eu: { nome: info.nome || '', cargo: info.cargo || '', foto: info.foto || '' },
+        pessoas: new Map(), espera: [], fotos: {}, convites: [],
+        palco: Array.isArray(est.palco) && est.palco.length ? est.palco.slice(0, MAX_PALCO) : [info.dono || S.ev.criado_por],
+        destaque: est.destaque || '', seguirFala: est.seguirFala !== false, falaCena: '', trocaFala: 0, falando: '',
+        pediu: false, grava: null, telaDe: '', mira: null, v: 0, vol: {}, estado: 'fora', semRede: '', remotoAte: 0, rolagem: null,
+      };
+      if(est.letra) S.letraUnid = Number(est.letra) || 1;
+      if(!cenas().some(function(c){ return c.id === S.cena; })) S.cena = 'lado';
+      const loc = camadaEl('cam'); if(loc) loc.dataset.chave = chaveDe(S.uid);
+      // a aba Sala vem primeiro; quem não dirige não vê Seções, Notas nem Capítulos (são de quem grava)
+      const ab = $('#abas [data-aba="sala"]'); if(ab) ab.hidden = false;
+      if(!dirige()){
+        ['secoes', 'notas', 'marcas'].forEach(function(k){ const b = $('#abas [data-aba="' + k + '"]'); if(b) b.hidden = true; });
+        ['gravacoes'].forEach(function(k){ const b = $('[data-acao="' + k + '"]'); if(b) b.hidden = true; });
+        const rb = $('#relBt'); if(rb) rb.hidden = true;
+        document.body.classList.add('so-assiste');
+      }
+      S.aba = 'sala';
+      const blk = $('#dispositivos') && $('#dispositivos').closest('.blk');
+      if(blk){ const l = blk.querySelector('.blk-t .lab'); if(l) l.textContent = 'Câmeras'; if(!blk.querySelector('#nNoAr')) blk.querySelector('.blk-t').insertAdjacentHTML('beforeend', '<span class="sub" id="nNoAr"></span>'); }
+      $('#progWrap .prog-cab .lab').textContent = 'No palco · é isto que fica gravado';
+      if(!$('#salaSom')){ const d = document.createElement('div'); d.id = 'salaSom'; d.hidden = true; document.body.appendChild(d); }
+      ativo = true;
+      clearInterval(vigiaT); vigiaT = setInterval(vigiar, 2000);
+      clearInterval(falaT); falaT = setInterval(medirFala, 200);
+      carregarConvites();
+    }
+
+    // ── entrar na sala de vídeo ──
+    async function entrar(){
+      if(entrando || conn || !S.sala) return;
+      entrando = true; S.sala.estado = 'entrando'; S.sala.semRede = ''; renderSala();
+      try{
+        const r = await sb.functions.invoke('estudio-ingresso', { body: { acao: 'ingresso', evento: S.ev.id } });
+        let d = r.data;
+        if(r.error){ try{ d = await r.error.context.json(); }catch(_){ d = null; } }
+        if(!d || !d.ok){
+          const e = (d && d.erro) || 'falha';
+          S.sala.semRede = NOMES_ERRO[e] ? e : 'falha'; S.sala.estado = 'fora';
+          if(!dirige()) telaCheia(e === 'nao_configurado' ? 'A sala ainda não está ligada' : 'Não deu para entrar na sala', e === 'nao_configurado'
+            ? '<p>A sala de vídeo da Falcon ainda não foi ligada, então a gravação com convidados ainda não abre.</p><p>Avise ' + esc(S.sala.donoNome || 'quem convidou você') + '. Quando a sala estiver ligada, este mesmo link funciona.</p>'
+            : '<p>' + esc(NOMES_ERRO[S.sala.semRede] || NOMES_ERRO.falha) + '</p>', '<button class="btn" type="button" onclick="location.reload()">Tentar de novo</button> <a class="btn" href="admin.html">Ir para o painel</a>');
+          return;
+        }
+        if(d.papel && d.papel !== S.sala.papel){ S.sala.papel = d.papel; }
+        const c = await window.EstudioRede.conectar(d.token);
+        conn = c; diag.entradas++;
+        c.on('estado', mudouEstado);
+        c.on('pessoas', atualizarPessoas);
+        c.on('espera', atualizarEspera);
+        c.on('mensagem', receber);
+        // quem dirige desligou o meu microfone: o botão de baixo apaga e eu fico sabendo (ligar de novo é comigo)
+        c.on('calado', function(){ S.mic = false; S.ptt = false; if(S.real.cam) S.real.cam.getAudioTracks().forEach(function(x){ x.enabled = false; }); renderBarra(); renderSala(); toast('Quem dirige a gravação desligou o seu microfone. Para falar de novo, ligue no botão do microfone, embaixo.'); });
+        c.on('minhaTela', function(on){ if(!on && S.sala.telaDe === S.uid){ S.real.tela = null; S.sala.telaDe = ''; aplicar(true); renderFontes(); salvarEvento(); toast('Você parou de compartilhar a tela.'); } });
+        mudouEstado(c.estado());
+      }catch(e){
+        console.error('[sala]', e);
+        S.sala.semRede = 'falha'; S.sala.estado = 'fora'; S.sala.erro = (e && e.message) || String(e);
+        if(!dirige()) telaCheia('Não deu para entrar na sala', '<p>' + esc(S.sala.erro) + '</p>', '<button class="btn" type="button" onclick="location.reload()">Tentar de novo</button> <a class="btn" href="admin.html">Ir para o painel</a>');
+      }finally{ entrando = false; renderSala(); }
+    }
+    // a câmera na tela de espera (ela liga sozinha, às vezes depois da tela aparecer)
+    function verEspera(){
+      const v = $('#esperaVideo'); if(!v) return;
+      const f = S.camOn ? fluxoCamera() : null, tem = !!(f && f.getVideoTracks().length);
+      if(tem && v.srcObject !== f){ v.srcObject = f; v.play().catch(function(){}); }
+      v.hidden = !tem;
+      const d = $('#esperaDica'); if(d) d.textContent = tem ? 'Enquanto isso, veja como você aparece.' : S.real.cam ? 'A sua câmera está desligada; ela liga no botão de baixo, depois que você entrar.' : 'Ligando a sua câmera…';
+    }
+    function mudouEstado(st){
+      const antes = S.sala.estado;
+      S.sala.estado = st;
+      if(st === 'esperando'){
+        telaCheia('Esperando para entrar', '<p>Você está na sala de espera da gravação de <b>' + esc(S.sala.donoNome || 'um professor') + '</b>. Assim que quem dirige deixar, você entra.</p>'
+          + '<div class="espera-cam"><span class="cam-ini">' + esc(iniciais(identidade(S.uid).nome)) + '</span><video autoplay muted playsinline id="esperaVideo"' + (S.espelho ? ' class="espelho"' : '') + '></video></div>'
+          + '<p class="dica" id="esperaDica">Enquanto isso, veja como você aparece.</p>', '<button class="btn" type="button" data-acao="sairMesmo">Sair</button>');
+        verEspera();
+        return;
+      }
+      if(st === 'dentro'){
+        $('#carregando').hidden = true;
+        S.sala.chegada = performance.now();
+        if(antes === 'esperando') toast(estouNoPalco() ? 'Você entrou na sala e já está no palco: aparece e é ouvido na gravação.' : 'Você entrou na sala. Você começa fora do palco: a sala vê e ouve você; a gravação, não.');
+        atualizarPessoas(); atualizarEspera();
+        midia(); mandarEu(true);
+        conn.enviar('oi', { v: 1 });
+        if(gravando()) anunciarGravacao();
+        renderSala();
+        return;
+      }
+      const c = conn; conn = null;
+      if(c) c.sair();
+      S.sala.pessoas = new Map(); S.sala.espera = [];
+      somDaSala(); camadas();
+      if(st === 'expulso') telaCheia('Você saiu da sala', '<p>Quem dirige a gravação tirou você da sala.</p>');
+      else if(st === 'recusado') telaCheia('Não foi desta vez', '<p>Quem dirige a gravação não deixou entrar agora. Se foi engano, peça para abrirem a sala e entre de novo.</p>', '<button class="btn" type="button" onclick="location.reload()">Entrar de novo</button> <a class="btn" href="admin.html">Ir para o painel</a>');
+      else if(st === 'encerrada') telaCheia('A sala foi encerrada', '<p>Quem dirige a gravação encerrou a sala.</p>');
+      else if(!window.__saindo){
+        // caiu: tenta de novo sozinho (o que está gravando continua gravando)
+        diag.quedas++;
+        toast('A conexão com a sala caiu. Entrando de novo…', true);
+        setTimeout(entrar, 2500);
+      }
+      aplicar(true); renderSala();
+    }
+    function reentrar(){ const c = conn; conn = null; if(c) c.sair(); S.sala.pessoas = new Map(); setTimeout(entrar, 300); }
+    function sair(){ ativo = false; const c = conn; conn = null; if(c) c.sair(); }
+
+    // ── quem está ──
+    function atualizarPessoas(){
+      if(!conn || !S.sala) return;
+      const novo = new Map(), antes = S.sala.pessoas;
+      conn.pessoas().forEach(function(p){
+        if(p.uid === S.uid) return;
+        const v = antes.get(p.uid);
+        p.eu = v ? v.eu : null; p.pediu = v ? v.pediu : false;
+        novo.set(p.uid, p);
+      });
+      const sairam = [];
+      antes.forEach(function(p, uid){ if(!novo.has(uid)) sairam.push({ uid: uid, nome: identidade(uid).nome }); });
+      S.sala.pessoas = novo;
+      // quem já estava quando eu cheguei não vira aviso (são só os primeiros segundos)
+      novo.forEach(function(p, uid){ if(!antes.has(uid) && S.sala.estado === 'dentro' && performance.now() - (S.sala.chegada || 0) > 4000) toast(identidade(uid).nome + ' entrou na sala' + (S.sala.palco.indexOf(uid) >= 0 ? ' e já está no palco.' : '.')); });
+      sairam.forEach(function(x){
+        toast(x.nome + ' saiu da sala.');
+        if(S.sala.grava && S.sala.grava.por === x.uid) S.sala.grava = null;
+      });
+      diag.maxPessoas = Math.max(diag.maxPessoas, novo.size + 1);
+      somDaSala(); atualizarTela(); camadas();
+      if(gravando()) Mixer.sala();
+      aplicar(false); renderDispositivos(); renderTopo(); renderBarra(); renderSala();
+    }
+    function atualizarEspera(){
+      if(!conn) return;
+      const L = conn.espera();
+      S.sala.espera = L;
+      if(dirige()) L.forEach(function(p){ if(!conheciEspera.has(p.peer)){ conheciEspera.add(p.peer); toast(p.nome + ' está na sala de espera. Deixe entrar na aba Sala.'); } });
+      renderSala();
+    }
+
+    // ── as camadas das outras pessoas no quadro (criadas uma vez por pessoa: o vídeo nunca sai do lugar) ──
+    function camadas(){
+      if(!S.sala) return;
+      const prog = $('#prog'); if(!prog) return;
+      const quer = new Set(S.sala.pessoas.keys());
+      $$('#prog .camada[data-uid]').forEach(function(el){ if(!quer.has(el.dataset.uid)) el.remove(); });
+      quer.forEach(function(uid){
+        if(prog.querySelector('.camada[data-uid="' + CSS.escape(uid) + '"]')) return;
+        const el = document.createElement('div');
+        el.className = 'camada'; el.hidden = true;
+        el.dataset.camada = 'cam'; el.dataset.uid = uid; el.dataset.chave = chaveDe(uid);
+        el.innerHTML = '<div class="cam"><div class="enq-w"><video autoplay muted playsinline></video></div>'
+          + '<div class="cam-off"><span class="cam-ini"></span><span class="cam-off-tx">Câmera desligada</span></div><span class="nm" hidden></span>'
+          + '<span class="mudo" hidden>' + IC.micOff + '</span><div class="terco" hidden><b></b><span></span></div></div>' + alcasHTML();
+        prog.insertBefore(el, lousa);
+      });
+      const loc = camadaEl('cam'); if(loc) loc.dataset.chave = chaveDe(S.uid);
+    }
+    function pintarCamada(el, k){
+      const p = S.sala.pessoas.get(k.uid); if(!p) return;
+      const v = el.querySelector('video'), tr = p.video;
+      if(tr){ if(v._track !== tr){ v._track = tr; v.srcObject = new MediaStream([tr]); v.play().catch(function(){}); } }
+      else if(v._track){ v._track = null; v.srcObject = null; }
+      el.querySelector('.cam-off').hidden = !!tr;
+      el.querySelector('.cam-ini').textContent = iniciais(identidade(k.uid).nome);
+      el.querySelector('.mudo').hidden = !!p.audio;
+      const e = p.eu || {}, q = e.enq || { x: 50, y: 50, z: 1 }, esp = !!e.espelho;
+      el.querySelector('.cam').classList.toggle('espelho', esp);
+      const w = el.querySelector('.enq-w'); w.style.transformOrigin = q.x + '% ' + q.y + '%'; w.style.transform = 'scale(' + q.z + ')';
+      v.style.objectPosition = (esp ? 100 - q.x : q.x) + '% ' + q.y + '%';
+    }
+
+    // ── o som: cada voz num <audio> próprio (o volume de cada um), e a tela compartilhada por outra pessoa ──
+    function somDaSala(){
+      const box = $('#salaSom'); if(!box) return;
+      const quer = new Map();
+      S.sala.pessoas.forEach(function(p, uid){
+        if(p.audio) quer.set('v:' + uid, { track: p.audio, vol: S.sala.vol[uid] == null ? 1 : S.sala.vol[uid] });
+        if(p.telaAudio) quer.set('t:' + uid, { track: p.telaAudio, vol: 1 });
+      });
+      $$('audio', box).forEach(function(a){ const q = quer.get(a.dataset.k); if(!q || a._track !== q.track){ a.srcObject = null; a.remove(); } });
+      quer.forEach(function(q, k){
+        let a = box.querySelector('audio[data-k="' + CSS.escape(k) + '"]');
+        if(!a){ a = document.createElement('audio'); a.dataset.k = k; a.autoplay = true; a._track = q.track; a.srcObject = new MediaStream([q.track]); box.appendChild(a); a.play().catch(function(){ S.sala.somBloqueado = true; renderSala(); }); }
+        a.volume = clamp(q.vol, 0, 1);
+      });
+    }
+    function liberarSom(){ S.sala.somBloqueado = false; $$('#salaSom audio').forEach(function(a){ a.play().catch(function(){}); }); renderSala(); }
+    // o que entra no som da gravação (Mixer.sala): eu (no palco), cada voz do palco, a tela
+    function fontesDeSom(mic){
+      const L = [];
+      if(estouNoPalco() && mic) L.push({ chave: 'eu', track: mic });
+      noPalco().forEach(function(uid){ const p = S.sala.pessoas.get(uid); if(p && p.audio) L.push({ chave: 'v:' + uid, track: p.audio }); });
+      if(S.real.tela) S.real.tela.getAudioTracks().forEach(function(t, i){ L.push({ chave: 'tela' + i, track: t }); });
+      return L;
+    }
+
+    // ── quem está falando (para a Conversa seguir a voz, a faixa de fora do palco e a aba Sala) ──
+    function medirFala(){
+      if(!S.sala) return;
+      const buf2 = new Uint8Array(64);
+      let melhor = '', nivel = 16;
+      S.sala.pessoas.forEach(function(p, uid){
+        let a = analisadores.get(uid);
+        if(!p.audio){ if(a){ try{ a.src.disconnect(); }catch(_){} analisadores.delete(uid); } return; }
+        if(!a || a.track !== p.audio){
+          if(a) try{ a.src.disconnect(); }catch(_){}
+          const c = audio(), an = c.createAnalyser(); an.fftSize = 128;
+          const src = c.createMediaStreamSource(new MediaStream([p.audio])); src.connect(an);
+          a = { track: p.audio, an: an, src: src }; analisadores.set(uid, a);
+        }
+        a.an.getByteFrequencyData(buf2);
+        const v = buf2.reduce(function(x, y){ return x + y; }, 0) / buf2.length;
+        if(v > nivel){ nivel = v; melhor = uid; }
+      });
+      analisadores.forEach(function(a, uid){ if(!S.sala.pessoas.has(uid)){ try{ a.src.disconnect(); }catch(_){} analisadores.delete(uid); } });
+      const meu = nivelMic(); if(meu > nivel){ melhor = S.uid; }
+      if(melhor !== S.sala.falando){
+        S.sala.falando = melhor;
+        $$('.bast-p').forEach(function(b){ b.classList.toggle('falando', b.dataset.uid === melhor); });
+        $$('#painel .pess .av, #painel .pess .av-f').forEach(function(x){ const pe = x.closest('.pess'); x.classList.toggle('fala', !!pe && pe.dataset.uid === melhor); });
+        pintarFalaFora();
+      }
+      // a Conversa segue quem fala, com uns segundos de espera para não pular a cada palavra
+      if(melhor && S.cena === 'entrevista' && S.sala.seguirFala && noPalco().indexOf(melhor) >= 0 && melhor !== S.sala.falaCena && Date.now() - S.sala.trocaFala > 4000){
+        S.sala.falaCena = melhor; S.sala.trocaFala = Date.now(); aplicar(true);
+      }
+    }
+    function pintarFalaFora(){
+      const el = $('#falaFora'); if(!el) return;
+      const f = S.sala.falando;
+      el.textContent = f && S.sala.palco.indexOf(f) < 0 && (f !== S.uid || micAberto()) ? (f === S.uid ? 'Você está falando fora do palco: a sala ouve, a gravação não.' : identidade(f).nome + ' está falando fora do palco: a sala ouve, a gravação não.') : '';
+    }
+
+    // ── a minha câmera e o meu microfone na sala (chamado a cada mudança da barra de baixo) ──
+    function midia(){
+      if(!conn || S.sala.estado !== 'dentro') return;
+      const st = fluxoCamera(), vt = S.camOn && st ? st.getVideoTracks().find(function(t){ return t.readyState === 'live'; }) : null;
+      conn.camera(vt || null);
+      const at = micAberto() && S.real.cam ? S.real.cam.getAudioTracks().find(function(t){ return t.readyState === 'live'; }) : null;
+      conn.microfone(at || null);
+      mandarEu();
+    }
+    function mandarEu(forcar){
+      if(!conn || S.sala.estado !== 'dentro') return;
+      const o = { nome: S.sala.eu.nome, cargo: S.sala.eu.cargo, enq: S.enq, espelho: !!S.espelho, pediu: !!S.sala.pediu };
+      const j = JSON.stringify(o);
+      if(j === ultimoEu && !forcar) return;
+      ultimoEu = j; diag.enviadas++;
+      conn.enviar('eu', o, { assunto: 'eu' });
+    }
+
+    // ── o quadro: quem dirige manda; todos aplicam o mais novo ──
+    function estadoQuadro(){
+      const o = { v: S.sala.v };
+      Q.forEach(function(k){ o[k] = S[k]; });
+      o.unidade = S.unidade ? { id: S.unidade.id, titulo: S.unidade.titulo, numero: S.unidade.numero, modulo: S.unidade.modulo } : null;
+      o.slides = { usar: S.slides.usar || '', pdf: S.slides.pdf || null, n: slLista().length, h: hashLista() };
+      o.palco = S.sala.palco; o.destaque = S.sala.destaque; o.seguirFala = S.sala.seguirFala; o.telaDe = S.sala.telaDe;
+      return o;
+    }
+    function hashLista(){ const t = JSON.stringify(slLista()); let h = 0; for(let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return String(h); }
+    function mandarQuadro(para){
+      if(!S.sala || !dirige()) return;
+      if(!para) S.sala.v = Math.max(S.sala.v + 1, Date.now());   // o relógio de cada computador pode estar adiantado: vale sempre o mais novo que já se viu, mais um
+      if(!conn || S.sala.estado !== 'dentro') return;
+      diag.enviadas++;
+      conn.enviar('q', estadoQuadro(), para ? { para: [para] } : { assunto: 'q' });
+      const h = hashLista();
+      if(para || h !== hashSlides){ hashSlides = h; mandarSlides(para); }
+    }
+    function mandarSlides(para){
+      const L = slLista(), h = hashLista();
+      L.forEach(function(s, i){ conn.enviar('sl', { h: h, n: L.length, i: i, s: s }, para ? { para: [para] } : { assunto: 'sl' + i }); });
+    }
+    function receberSlides(o){
+      const R0 = S.sala.slEsperando = S.sala.slEsperando && S.sala.slEsperando.h === o.h ? S.sala.slEsperando : { h: o.h, n: o.n, L: [] };
+      R0.L[o.i] = o.s;
+      if(R0.L.filter(function(x){ return x; }).length === R0.n){ S.slides.lista = R0.L.slice(0, R0.n); S.sala.slEsperando = null; _slAssin = ''; aplicar(false); renderFontes(); renderBarra(); }
+    }
+    function receberQuadro(o, de){
+      if(!dirigeUid(de) || !o) return;
+      if(!o.v || o.v <= S.sala.v) return;
+      S.sala.v = o.v;
+      const unidAntes = S.unidade ? String(S.unidade.id) : '', temaAntes = S.temaUnid, letraAntes = S.letraUnid, slideAntes = S.slide, conteudoAntes = S.conteudo;
+      Q.forEach(function(k){ if(o[k] !== undefined) S[k] = o[k]; });
+      if(Array.isArray(o.palco)) S.sala.palco = o.palco.slice(0, MAX_PALCO);
+      S.sala.destaque = o.destaque || ''; S.sala.seguirFala = o.seguirFala !== false; S.sala.telaDe = o.telaDe || '';
+      if(S.sala.palco.indexOf(S.uid) >= 0 && S.sala.pediu){ S.sala.pediu = false; mandarEu(); }
+      const u = o.unidade;
+      if((u ? String(u.id) : '') !== unidAntes){ S.unidade = u ? { id: u.id, titulo: u.titulo || '', numero: u.numero || '', modulo: u.modulo } : null; carregarUnidade(); $('#evSub').textContent = subtitulo(); }
+      if(o.slides){
+        S.slides.usar = o.slides.usar || ''; S.slides.pdf = o.slides.pdf || null;
+        if(!o.slides.n){ S.slides.lista = []; } else if(o.slides.h !== hashLista() && !(S.sala.slEsperando && S.sala.slEsperando.h === o.slides.h)) S.sala.slEsperando = { h: o.slides.h, n: o.slides.n, L: [] };
+      }
+      if(S.conteudo === 'slides') carregarPdfSalvo();
+      if(temaAntes !== S.temaUnid){ try{ unidFrame().contentWindow.EstudioEmbed.tema(S.temaUnid); }catch(_){} }
+      if(letraAntes !== S.letraUnid) ajustarUnid();
+      if(gravando() && S.conteudo === 'slides' && slideAntes !== S.slide) marcarSlide();
+      atualizarTela();
+      if(gravando()) Mixer.sala();
+      aplicar(conteudoAntes === S.conteudo); renderFontes(); renderCenas(); renderBarra(); renderDispositivos(); renderSala();
+      if(S.aba === 'secoes' || S.aba === 'notas') renderPainel();
+    }
+    // a tela compartilhada por outra pessoa entra no lugar da tela, no quadro
+    function atualizarTela(){
+      const de = S.sala.telaDe, v = $('#telaVideo');
+      // outra pessoa passou a compartilhar: a minha tela sai da sala (senão ela continuaria indo, sem ninguém ver)
+      if(de !== S.uid && S.real.tela && !S.real.telaRemota){ if(conn) conn.tela(null).catch(function(){}); S.real.tela = null; }
+      if(!de || de === S.uid){ if(S.real.telaRemota){ S.real.tela = null; S.real.telaRemota = false; if(v) v.srcObject = null; } return; }
+      const p = S.sala.pessoas.get(de), tv = p && p.telaVideo;
+      if(!tv){ if(S.real.telaRemota){ S.real.tela = null; S.real.telaRemota = false; if(v) v.srcObject = null; } return; }
+      if(S.real.telaRemota && S.real.tela && S.real.tela.getVideoTracks()[0] === tv) return;
+      S.real.tela = new MediaStream([tv].concat(p.telaAudio ? [p.telaAudio] : [])); S.real.telaRemota = true;
+      if(v){ v.srcObject = new MediaStream([tv]); v.play().catch(function(){}); }
+    }
+    async function compartilhar(){
+      if(!dirige()) return;
+      if(!conn || S.sala.estado !== 'dentro'){ toast('Para compartilhar a tela, espere entrar na sala (aba Sala).', true); return; }
+      let st = null;
+      try{ st = await conn.tela(S.telaTipo); }
+      catch(e){ if(e && e.name === 'NotAllowedError') return; toast('O compartilhamento não abriu: ' + ((e && e.message) || e), true); return; }
+      if(!st) return;
+      S.real.tela = st; S.real.telaRemota = false; S.sala.telaDe = S.uid; S.conteudo = 'tela';
+      const v = $('#telaVideo'); v.srcObject = st; v.play().catch(function(){});
+      if(gravando()) Mixer.sala();
+      toast('Compartilhando com a sala' + (st.getAudioTracks().length ? ', com som.' : ', sem som.'));
+      aplicar(true); renderFontes(); renderCenas(); salvarEvento();
+    }
+
+    // ── a rolagem da unidade: quem dirige rola, todos acompanham ──
+    function rolou(w){
+      if(!S.sala || !dirige() || !conn || S.sala.estado !== 'dentro' || !S.unidade) return;
+      if(performance.now() < S.sala.remotoAte) return;   // a rolagem que acabou de chegar não volta
+      const o = { u: S.unidade.id, y: Math.round(w.scrollY || 0), s: S.secAtual || '' }, j = JSON.stringify(o);
+      if(j === ultimoSec) return;
+      ultimoSec = j;
+      conn.enviar('sec', o, { assunto: 'sec' });
+    }
+    function receberRolagem(o, de){
+      if(!dirigeUid(de) || !o || !S.unidade || String(o.u) !== String(S.unidade.id)) return;
+      S.sala.rolagem = o;
+      aplicarRolagem();
+    }
+    function aplicarRolagem(){
+      const o = S.sala && S.sala.rolagem; if(!o) return;
+      const fr = unidFrame(); let w = null;
+      try{ w = fr && fr.contentWindow; if(!w || !w.EstudioEmbed || !w.EstudioEmbed.pronta()) return; }catch(_){ return; }
+      // outra seção: primeiro vai para ela; a rolagem entra no próximo giro (vigiarUnidade), quando a seção já apareceu
+      if(o.s && w.EstudioEmbed.atual() !== o.s){
+        if(!o.pediu || performance.now() - o.pediu > 2500){ o.pediu = performance.now(); S.sala.remotoAte = performance.now() + 1500; w.EstudioEmbed.ir(o.s); }
+        return;
+      }
+      S.sala.rolagem = null; S.sala.remotoAte = performance.now() + 500;
+      ultimoSec = JSON.stringify({ u: o.u, y: o.y, s: o.s });
+      try{ w.scrollTo({ top: o.y, left: 0, behavior: 'instant' }); }catch(_){ w.scrollTo(0, o.y); }
+      redesenhar();
+    }
+
+    // ── os traços e o apontador ──
+    const r4 = function(v){ return Math.abs(v) < 2 ? Math.round(v * 10000) / 10000 : Math.round(v * 10) / 10; };
+    function tracos(k, o){
+      if(!conn || !dirige() || S.sala.estado !== 'dentro') return;
+      o.k = k;
+      if(o.add) o.add = { id: o.add.id, tipo: o.add.tipo, cor: o.add.cor, w: r4(o.add.w), pts: o.add.pts.map(function(q){ return [r4(q[0]), r4(q[1])]; }) };
+      diag.enviadas++;
+      conn.enviar('tr', o);
+    }
+    function receberTracos(o, de){
+      if(!dirigeUid(de) || !o || !o.k) return;
+      const L = S.tracos[o.k] = S.tracos[o.k] || [];
+      if(o.clr) delete S.tracos[o.k];
+      else if(o.add){ if(!L.some(function(t){ return t.id === o.add.id; })) L.push(o.add); }
+      else if(o.del) S.tracos[o.k] = L.filter(function(t){ return o.del.indexOf(t.id) < 0; });
+      redesenhar(); if(dirige()) renderFerr();
+    }
+    function mira(p){ if(!conn || !dirige() || S.sala.estado !== 'dentro') return; conn.enviar('mira', { p: [r4(p[0]), r4(p[1])] }, { assunto: 'mira' }); }
+
+    // ── a vez de gravar: um de cada vez; todos veem quem grava ──
+    function anunciarGravacao(){
+      clearInterval(batidaT); batidaT = null;
+      if(!conn || S.sala.estado !== 'dentro') return;
+      const st = S.rec === 'gravando' || S.rec === 'pausado' ? S.rec : 'parado';
+      conn.enviar('grava', { st: st, por: S.uid }, { assunto: 'grava' });
+      if(st !== 'parado') batidaT = setInterval(function(){ if(conn && gravando()) conn.enviar('grava', { st: S.rec, por: S.uid }, { assunto: 'grava' }); }, BATIDA);
+    }
+    function receberGrava(o, de){
+      if(!dirigeUid(de) || !o) return;
+      if(o.st === 'parado'){ if(S.sala.grava && S.sala.grava.por === de) S.sala.grava = null; }
+      else S.sala.grava = { st: o.st, por: de, visto: Date.now() };
+      renderTopo(); renderBarra(); renderSala();
+    }
+    function gravandoOutro(){
+      const g = S.sala && S.sala.grava;
+      if(!g || g.por === S.uid || Date.now() - g.visto > LIVRE) return null;
+      return { st: g.st, nome: identidade(g.por).nome, por: g.por };
+    }
+    function naoPodeGravar(){
+      if(!dirige()) return 'Na sala, gravam o dono e quem gerencia.';
+      const o = gravandoOutro();
+      if(o) return o.nome + ' já está gravando. Um de cada vez: espere terminar.';
+      return '';
+    }
+
+    // ── mensagens que chegam ──
+    function receber(tipo, o, de){
+      if(!S.sala || !de) return;
+      diag.recebidas++;
+      if(tipo === 'q') receberQuadro(o, de);
+      else if(tipo === 'sec') receberRolagem(o, de);
+      else if(tipo === 'tr') receberTracos(o, de);
+      else if(tipo === 'mira'){ if(dirigeUid(de) && o && o.p){ S.sala.mira = { p: o.p, t: performance.now() }; redesenhar(); } }
+      else if(tipo === 'sl'){ if(dirigeUid(de) && o) receberSlides(o); }
+      else if(tipo === 'eu'){
+        const p = S.sala.pessoas.get(de); if(!p || !o) return;
+        const pediuAntes = !!(p.eu && p.eu.pediu);
+        p.eu = { nome: String(o.nome || '').slice(0, 80), cargo: String(o.cargo || '').slice(0, 120), enq: o.enq && typeof o.enq === 'object' ? { x: clamp(Number(o.enq.x) || 50, 0, 100), y: clamp(Number(o.enq.y) || 50, 0, 100), z: clamp(Number(o.enq.z) || 1, 1, 2.5) } : null, espelho: !!o.espelho, pediu: !!o.pediu };
+        p.pediu = p.eu.pediu && S.sala.palco.indexOf(de) < 0;
+        if(p.pediu && !pediuAntes && dirige()) toast(identidade(de).nome + ' pediu para subir ao palco.');
+        aplicar(false); renderDispositivos(); renderSala();
+      }
+      else if(tipo === 'oi'){
+        mandarEu(true);
+        if(souPrincipal()){
+          mandarQuadro(de);
+          Object.keys(S.tracos).forEach(function(k){ (S.tracos[k] || []).forEach(function(t){ conn.enviar('tr', { k: k, add: t }, { para: [de] }); }); });
+          if(gravando()) conn.enviar('grava', { st: S.rec, por: S.uid }, { para: [de] });
+          ultimoSec = ''; try{ rolou(unidFrame().contentWindow); }catch(_){}
+        } else if(gravando()) conn.enviar('grava', { st: S.rec, por: S.uid }, { para: [de] });
+      }
+      else if(tipo === 'grava') receberGrava(o, de);
+      else if(tipo === 'negar'){ if(dirigeUid(de) && o && o.uid === S.uid){ S.sala.pediu = false; mandarEu(); renderBarra(); renderSala(); toast(identidade(de).nome + ': agora não. Você continua na sala, fora do palco.'); } }
+      else if(tipo === 'papel'){
+        if(papelDe(de) !== 'dono' || !o || o.uid !== S.uid) return;
+        toast(o.papel === 'gerente' ? 'Agora você gerencia a gravação: escolhe a cena, quem aparece e pode gravar. Abrindo de novo…' : 'Agora você é convidado nesta gravação. Abrindo de novo…');
+        setTimeout(function(){ window.__saindo = true; location.reload(); }, 2200);
+      }
+    }
+
+    // ── o palco e a sala (quem dirige) ──
+    function palco(uid){
+      if(!dirige()) return;
+      const i = S.sala.palco.indexOf(uid), nome = identidade(uid).nome;
+      if(i >= 0){ S.sala.palco.splice(i, 1); if(S.sala.destaque === uid) S.sala.destaque = ''; toast((uid === S.uid ? 'Você saiu' : nome + ' saiu') + ' do palco: continua na sala, vendo e conversando, mas fora da gravação.'); }
+      else {
+        if(noPalco().length >= MAX_PALCO){ toast('O palco tem lugar para ' + MAX_PALCO + ' pessoas. Tire alguém antes de pôr outra.', true); return; }
+        if(S.sala.palco.length >= MAX_PALCO) S.sala.palco = noPalco();   // quem estava no palco e saiu da sala dá lugar
+        S.sala.palco.push(uid);
+        const p = S.sala.pessoas.get(uid); if(p) p.pediu = false;
+        toast((uid === S.uid ? 'Você subiu' : nome + ' subiu') + ' ao palco: aparece e é ouvido na gravação.');
+      }
+      if(gravando()) Mixer.sala();
+      aplicar(true); renderDispositivos(); renderCenas(); renderSala(); renderBarra(); salvarEvento();
+    }
+    function destacar(uid){
+      if(!dirige()) return;
+      S.sala.destaque = S.sala.destaque === uid ? '' : uid;
+      if(S.sala.destaque && S.sala.palco.indexOf(uid) < 0){ palco(uid); return; }
+      aplicar(true); renderSala(); salvarEvento();
+    }
+    function pedir(){
+      if(!conn || S.sala.estado !== 'dentro'){ toast('Espere entrar na sala.'); return; }
+      S.sala.pediu = !S.sala.pediu; mandarEu();
+      toast(S.sala.pediu ? 'Pedido enviado: quem dirige vê e decide.' : 'Pedido cancelado.');
+      renderBarra(); renderSala();
+    }
+    const pessoaPeer = function(uid){ const p = S.sala.pessoas.get(uid); return p ? p.peer : null; };
+
+    // ── convites (o dono): quem está convidado, buscar, convidar, mudar o papel, tirar, avisar por e-mail ──
+    async function carregarConvites(){
+      if(!S.sala) return;
+      const r = await conteudo().rpc('estudio_sala', { p_evento: S.ev.id });
+      if(r.error){ console.warn('[sala] convites', r.error.message); return; }
+      S.sala.convites = (r.data || []).filter(function(c){ return c.papel !== 'dono'; });
+      (r.data || []).forEach(function(c){ if(c.foto) S.sala.fotos[c.user_id] = c.foto; if(c.papel === 'dono' && c.nome) S.sala.donoNome = c.nome; });
+      renderSala(); renderDispositivos(); aplicar(false);
+      const j = $('#convLista'); if(j) pintarConvites();
+    }
+    let _buscaT = null, _pessoas = [];
+    function abrirConvidar(){
+      if(!S.ev || (S.sala ? S.sala.papel : 'dono') !== 'dono'){ toast('Só o dono da gravação convida.'); return; }
+      janela('<span class="lab">Convidar para a gravação</span><h2>Quem entra nesta sala</h2>'
+        + '<p class="sub">Entram só admins e professores da Falcon, até 7 convidados. O convite chega por e-mail, com o botão para entrar; quem chega passa pela sala de espera até você (ou quem gerencia) deixar entrar.</p>'
+        + '<div class="field"><label for="convBusca">Buscar admin ou professor</label><input class="inp" id="convBusca" placeholder="Nome ou e-mail" autocomplete="off"></div>'
+        + '<div class="lista-conv" id="convPessoas"><p class="dica" style="padding:.6rem .8rem;margin:0">Carregando…</p></div>'
+        + '<div class="field" style="margin-top:1rem"><label for="convPapel">Entra como</label><select class="inp" id="convPapel"><option value="convidado">Convidado: entra fora do palco e aparece na gravação quando quem dirige puser no palco</option><option value="gerente">Gerencia a gravação: escolhe a cena, quem aparece e o que mostrar, e pode gravar</option></select></div>'
+        + '<div class="jan-pe" style="margin-top:.2rem"><span class="esp"></span><button class="btn btn-primary" type="button" data-acao="convEnviar" disabled id="convEnviar">Convidar e avisar por e-mail</button></div>'
+        + '<div style="height:1.2rem"></div><div class="blk-t"><span class="lab">Já convidados</span><span class="sub" id="convN"></span></div><div id="convLista"></div>'
+        + '<div class="field" style="margin-top:1rem"><label for="convLink">Link da sala</label><div class="link-sala"><input class="inp" id="convLink" readonly value="' + esc(location.origin + location.pathname + '?e=' + S.ev.id) + '"><button class="btn btn-sm" type="button" data-acao="convCopiar">Copiar</button></div><p class="dica">O link só abre para quem foi convidado aqui. Quem não foi vê "Sem acesso".</p></div>'
+        + '<div class="jan-pe"><button class="btn" type="button" data-fechar="1">Fechar</button></div>', true);
+      buscarPessoas('');
+      pintarConvites();
+    }
+    async function buscarPessoas(q){
+      const r = await conteudo().rpc('estudio_pessoas', { p_busca: q || '' });
+      const box = $('#convPessoas'); if(!box) return;
+      if(r.error){ box.innerHTML = '<p class="dica" style="padding:.6rem .8rem;margin:0">A lista não abriu: ' + esc(r.error.message) + '</p>'; return; }
+      const ja = new Set((S.sala ? S.sala.convites : []).map(function(c){ return c.user_id; }));
+      _pessoas = (r.data || []).filter(function(p){ return !ja.has(p.user_id) && p.user_id !== (S.sala ? S.sala.dono : S.ev.criado_por); });
+      box.innerHTML = _pessoas.length ? _pessoas.map(function(p){ return '<label><input type="checkbox" data-conv="' + esc(p.user_id) + '">' + (p.foto ? '<img class="av-mini" src="' + esc(p.foto) + '" alt="">' : '<span class="av-mini ini">' + esc(iniciais(p.nome)) + '</span>') + '<span>' + esc(p.nome) + '<small>' + esc(p.tipo) + '</small></span></label>'; }).join('')
+        : '<p class="dica" style="padding:.6rem .8rem;margin:0">' + (q ? 'Ninguém com esse nome ou e-mail entre os admins e professores.' : 'Todos os admins e professores já foram convidados.') + '</p>';
+      contarMarcados();
+    }
+    function contarMarcados(){ const n = $$('#convPessoas input[data-conv]:checked').length, b = $('#convEnviar'); if(b){ b.disabled = !n; b.textContent = n > 1 ? 'Convidar ' + n + ' e avisar por e-mail' : 'Convidar e avisar por e-mail'; } }
+    function pintarConvites(){
+      const box = $('#convLista'); if(!box) return;
+      const L = S.sala ? S.sala.convites : [];
+      const n = $('#convN'); if(n) n.textContent = L.length + ' de 7';
+      box.innerHTML = L.length ? L.map(function(c){
+        const dentro = S.sala && S.sala.pessoas.has(c.user_id);
+        return '<div class="pess" data-uid="' + esc(c.user_id) + '">' + (c.foto ? '<span class="av"><img src="' + esc(c.foto) + '" alt=""></span>' : '<span class="av"><span class="ini">' + esc(iniciais(c.nome)) + '</span></span>')
+          + '<div class="tx"><b>' + esc(c.nome || 'Sem nome') + '</b><span>' + (dentro ? 'na sala agora' : c.situacao === 'aceito' ? 'aceitou' : 'convidado') + (c.avisado_em ? ' · avisado por e-mail' : ' · ainda sem e-mail') + '</span></div>'
+          + '<div class="acs"><select class="inp mini-sel" data-conv-papel="' + esc(c.user_id) + '" aria-label="Papel de ' + esc(c.nome) + '"><option value="convidado"' + (c.papel === 'convidado' ? ' selected' : '') + '>Convidado</option><option value="gerente"' + (c.papel === 'gerente' ? ' selected' : '') + '>Gerencia</option></select>'
+          + '<button class="peq" type="button" data-conv-avisar="' + esc(c.user_id) + '" title="Mandar o e-mail de novo" aria-label="Mandar o e-mail de novo para ' + esc(c.nome) + '">' + IC.carta + '</button>'
+          + '<button class="peq off" type="button" data-conv-tirar="' + esc(c.user_id) + '" title="Tirar o convite" aria-label="Tirar o convite de ' + esc(c.nome) + '">' + IC.x + '</button></div></div>';
+      }).join('') : '<p class="dica">Ninguém convidado ainda.</p>';
+    }
+    async function avisar(user){
+      const r = await sb.functions.invoke('estudio-ingresso', { body: Object.assign({ acao: 'avisar', evento: S.ev.id }, user ? { user: user } : {}) });
+      let d = r.data; if(r.error){ try{ d = await r.error.context.json(); }catch(_){ d = null; } }
+      return d || { ok: false };
+    }
+    async function convidar(){
+      const ids = $$('#convPessoas input[data-conv]:checked').map(function(x){ return x.dataset.conv; });
+      if(!ids.length) return;
+      const papel = $('#convPapel').value, b = $('#convEnviar');
+      if(b){ b.disabled = true; b.textContent = 'Convidando…'; }
+      const erros = [];
+      for(const id of ids){
+        const r = await conteudo().rpc('estudio_convidar', { p_evento: S.ev.id, p_user: id, p_papel: papel });
+        if(r.error) erros.push(/sala_cheia/.test(r.error.message) ? 'A sala já tem 7 convidados.' : /so_admins/.test(r.error.message) ? 'Só admins e professores podem entrar.' : r.error.message);
+      }
+      if(!S.sala){
+        // a primeira pessoa convidada: o estúdio vira sala
+        const eu = await conteudo().rpc('estudio_eu', { p_evento: S.ev.id });
+        if(!eu.error && eu.data && eu.data.papel){ ligar(eu.data); renderTudo(); entrar(); }
+      }
+      const av = await avisar();
+      await carregarConvites();
+      if(erros.length) toast('Nem todos foram convidados: ' + erros[0], true);
+      else toast(ids.length > 1 ? ids.length + ' convidados.' : 'Convidado.' + (av.ok ? (av.enviados ? ' O e-mail saiu.' : '') : ' O e-mail não saiu agora: use "Mandar o e-mail de novo".'), !av.ok);
+      buscarPessoas($('#convBusca') ? $('#convBusca').value : '');
+    }
+
+    // ── a faixa "fora do palco", embaixo do quadro: a sala vê e ouve; a gravação, não ──
+    function renderBast(){
+      const el = $('#bast'); if(!el) return;
+      // sozinho no palco, a faixa não tem o que mostrar (a coluna da esquerda já explica o palco)
+      if(!S.sala || (!S.sala.pessoas.size && estouNoPalco())){ el.hidden = true; pintarFalaFora(); return; }
+      el.hidden = false;
+      const fora = presentes().filter(function(u){ return S.sala.palco.indexOf(u) < 0; });
+      let h = '<div class="bast-cab"><span class="lab">Fora do palco</span><span class="sub">a sala vê e ouve · a gravação não</span></div>';
+      if(!fora.length) h += '<div class="bast-vazio">' + (S.sala.pessoas.size ? 'Todos da sala estão no palco. Quem sair do palco continua aqui, conversando com a sala, sem aparecer no vídeo.' : 'Quem entrar na sala aparece aqui, fora do palco, até ' + (dirige() ? 'você pôr' : 'quem dirige pôr') + ' no palco.') + '</div>';
+      else h += '<div class="bast-lista">' + fora.map(function(uid){
+        const eu = uid === S.uid, p = S.sala.pessoas.get(uid), id = identidade(uid);
+        const temVideo = eu ? !!(S.camOn && S.real.cam && S.real.cam.getVideoTracks().length) : !!(p && p.video);
+        const micOn = eu ? micAberto() : !!(p && p.audio), pediu = eu ? S.sala.pediu : !!(p && p.pediu);
+        return '<div class="bast-p" data-uid="' + esc(uid) + '"><div class="bast-v">'
+          + (temVideo ? '<video autoplay muted playsinline data-bast="' + esc(uid) + '"' + ((eu ? S.espelho : p && p.eu && p.eu.espelho) ? ' class="espelho"' : '') + '></video>' : '<div class="sem">' + (id.foto ? '<img src="' + esc(id.foto) + '" alt="">' : esc(iniciais(id.nome))) + '</div>')
+          + '<span class="ng">não grava</span><span class="nm">' + esc(eu ? 'Você' : id.nome) + '</span>' + (micOn ? '' : '<span class="mudo">' + IC.micOff + '</span>') + '</div>'
+          + '<div class="bast-st">' + (!micOn ? 'Microfone desligado' : 'Microfone ligado: só a sala ouve') + (pediu ? ' · pediu para subir' : '') + '</div>'
+          + (dirige() ? '<button class="btn btn-sm" type="button" data-palco="' + esc(uid) + '">Pôr no palco</button>' : '') + '</div>';   // o convidado pede pela barra de baixo
+      }).join('') + '</div>';
+      // igual ao que já está: não refaz (refazer pisca os vídeos)
+      if(el._h === h){ pintarFalaFora(); return; }
+      el._h = h;
+      el.innerHTML = h;
+      $$('.bast-p', el).forEach(function(b){ b.classList.toggle('falando', b.dataset.uid === S.sala.falando); });
+      $$('video[data-bast]', el).forEach(function(v){
+        const uid = v.dataset.bast, p = S.sala.pessoas.get(uid);
+        v.srcObject = uid === S.uid ? fluxoCamera() : (p && p.video ? new MediaStream([p.video]) : null);
+        v.play().catch(function(){});
+      });
+      pintarFalaFora();
+    }
+
+    // ── a coluna da esquerda: o meu cartão e o de cada pessoa da sala ──
+    function cartaoEu(mini, nome, estado, noQuadro){
+      const no = estouNoPalco();
+      return '<div class="fonte cam-card' + (no && noQuadro ? ' on' : '') + '"><span class="mini">' + mini + '</span><span class="txt"><b>' + esc(primeiro(nome) || 'Você') + ' (você)</b><span id="camEstado">' + esc(estado) + '</span></span>'
+        + (dirige() ? '<button class="olho' + (no ? ' on' : '') + '" type="button" data-palco="' + esc(S.uid) + '" title="' + (no ? 'Sair do palco' : 'Subir ao palco') + '" aria-label="' + (no ? 'Sair do palco' : 'Subir ao palco') + '">' + (no ? IC.olho : IC.olhoOff) + '</button>' : '') + '</div>';
+    }
+    function cartoesOutros(){
+      let h = '';
+      S.sala.pessoas.forEach(function(p, uid){
+        const no = S.sala.palco.indexOf(uid) >= 0, id = identidade(uid);
+        const mini = p.video ? '<video autoplay muted playsinline data-mini="' + esc(uid) + '"' + (p.eu && p.eu.espelho ? ' class="espelho"' : '') + '></video>' : id.foto ? '<img src="' + esc(id.foto) + '" alt="">' : '<span class="ini">' + esc(iniciais(id.nome)) + '</span>';
+        h += '<div class="fonte cam-card' + (no ? ' on' : '') + '" data-uid="' + esc(uid) + '"><span class="mini">' + mini + '</span><span class="txt"><b>' + esc(id.nome) + '</b><span>' + (no ? 'No palco' : 'Fora do palco') + (S.sala.destaque === uid && no ? ' · em destaque' : '') + (p.pediu && !no ? ' · pediu para subir' : '') + (!p.video ? ' · sem câmera' : '') + '</span></span>'
+          + (dirige() ? '<button class="olho' + (no ? ' on' : '') + '" type="button" data-palco="' + esc(uid) + '" title="' + (no ? 'Tirar do palco' : 'Pôr no palco') + '" aria-label="' + (no ? 'Tirar do palco' : 'Pôr no palco') + ' ' + esc(id.nome) + '">' + (no ? IC.olho : IC.olhoOff) + '</button>' : '') + '</div>';
+      });
+      return h + '<p class="dica">' + (dirige() ? 'O olho põe a pessoa no palco (até ' + MAX_PALCO + '). ' : '') + 'Só quem está no palco aparece e é ouvido na gravação. Fora do palco, a sala vê e ouve; a gravação, não.</p>';
+    }
+    function ligarMinis(){
+      $$('#dispositivos video[data-mini]').forEach(function(v){ const p = S.sala.pessoas.get(v.dataset.mini); if(p && p.video && v._track !== p.video){ v._track = p.video; v.srcObject = new MediaStream([p.video]); v.play().catch(function(){}); } });
+      const n = $('#nNoAr'); if(n) n.textContent = noPalco().length + ' no palco';
+    }
+
+    // ── o que o convidado vê no lugar dos controles ──
+    function fontesConvidado(){
+      const u = S.unidade;
+      const o = S.conteudo === 'unidade' ? 'A unidade' + (u ? ' ' + (u.numero ? u.numero + ' · ' : '') + u.titulo : '') : S.conteudo === 'slides' ? 'Os slides' + (nSlides() ? ' (' + (S.slide + 1) + ' de ' + nSlides() + ')' : '') : S.conteudo === 'tela' ? 'A tela de ' + (S.sala.telaDe ? identidade(S.sala.telaDe).nome : 'quem dirige') : 'Só as câmeras';
+      return '<div class="caixa"><h4>No ar agora</h4><p>' + esc(o) + '</p><p class="dica">Quem dirige escolhe o que mostrar e a cena. A rolagem da unidade e os slides acompanham sozinhos.</p></div>';
+    }
+    function barraConvidado(){
+      if(estouNoPalco()) return '<span class="chip verde">No palco · você aparece e é ouvido na gravação</span>';
+      return '<span class="chip">Fora do palco · a gravação não pega você</span><button class="btn btn-sm" type="button" data-acao="salaPedir">' + IC.erguer + (S.sala.pediu ? 'Cancelar o pedido' : 'Pedir para subir') + '</button>';
+    }
+
+    // ── a checagem (aba Checagem) ──
+    function checagem(){
+      const L = [];
+      if(S.sala.semRede) L.push(['at', (S.sala.semRede === 'nao_configurado' ? 'A sala de vídeo ainda não está ligada. ' : '') + (NOMES_ERRO[S.sala.semRede] || NOMES_ERRO.falha)]);
+      else if(S.sala.estado === 'dentro') L.push(['ok', 'Na sala de vídeo: ' + (S.sala.pessoas.size ? (S.sala.pessoas.size + 1) + ' pessoas' : 'só você por enquanto') + '.']);
+      else L.push(['es', 'Entrando na sala de vídeo…']);
+      if(S.sala.pessoas.size) L.push(['at', 'Use fone de ouvido: sem ele, a voz da sala sai pela caixa e volta pelo seu microfone.']);
+      if(dirige() && S.conteudo === 'unidade') L.push(['at', 'Na sala, o som tocado dentro da unidade (vídeos e áudios) não entra na gravação. Para mostrar um vídeo com som, compartilhe a aba dele.']);
+      if(S.sala.somBloqueado) L.push(['at', 'O Chrome segurou o som da sala: clique em "Ouvir a sala", na aba Sala.']);
+      return L;
+    }
+
+    // ── a aba Sala ──
+    function painel(){
+      const X = S.sala;
+      let h = '';
+      if(X.semRede) h += '<div class="caixa ambar"><h4>' + (X.semRede === 'nao_configurado' ? 'A sala de vídeo ainda não está ligada' : 'Fora da sala de vídeo') + '</h4><p>' + esc(NOMES_ERRO[X.semRede] || NOMES_ERRO.falha) + '</p>' + (X.erro ? '<p class="dica">' + esc(X.erro) + '</p>' : '') + (X.semRede !== 'nao_configurado' ? '<button class="btn btn-sm" type="button" data-acao="salaEntrar">Tentar de novo</button>' : '') + '</div>';
+      else if(X.estado !== 'dentro') h += '<div class="caixa"><p>Entrando na sala de vídeo…</p></div>';
+      if(X.somBloqueado) h += '<div class="caixa ouro"><h4>O som da sala está parado</h4><p>O Chrome só toca som depois de um clique nesta página.</p><button class="btn btn-sm btn-primary" type="button" data-acao="salaOuvir">Ouvir a sala</button></div>';
+      const go = gravandoOutro();
+      if(go) h += '<div class="caixa verm"><p><b>' + esc(go.nome) + '</b> está ' + (go.st === 'pausado' ? 'com a gravação em pausa' : 'gravando') + '. Quem está no palco aparece e é ouvido.</p></div>';
+      if(dirige() && X.espera.length) h += '<div class="caixa ouro"><h4>Sala de espera</h4>' + X.espera.map(function(p){ return '<div class="pess solta"><span class="av"><span class="ini">' + esc(iniciais(p.nome)) + '</span></span><div class="tx"><b>' + esc(p.nome) + '</b><span>quer entrar</span></div></div><div class="duo-bt"><button class="btn btn-sm btn-primary" type="button" data-aceitar="' + esc(p.peer) + '">Deixar entrar</button><button class="btn btn-sm" type="button" data-recusar="' + esc(p.peer) + '">Recusar</button></div>'; }).join('') + '</div>';
+      const pedidos = Array.from(X.pessoas.keys()).filter(function(u){ const p = X.pessoas.get(u); return p.pediu && X.palco.indexOf(u) < 0; });
+      if(dirige() && pedidos.length) h += '<div class="caixa ouro"><h4>Pediu para subir ao palco</h4>' + pedidos.map(function(u){ return '<div class="pess solta">' + retrato(u) + '<div class="tx"><b>' + esc(identidade(u).nome) + '</b><span>está fora do palco, na sala</span></div></div><div class="duo-bt"><button class="btn btn-sm btn-primary" type="button" data-palco="' + esc(u) + '">Pôr no palco</button><button class="btn btn-sm" type="button" data-negar="' + esc(u) + '">Agora não</button></div>'; }).join('') + '</div>';
+      const nPalco = noPalco().length;
+      h += '<div class="blk-t" style="margin-top:.3rem"><span class="lab">Na sala</span><span class="sub">' + (X.pessoas.size + 1) + (X.pessoas.size ? ' pessoas' : ' pessoa') + '</span></div>';
+      presentes().forEach(function(uid){
+        const eu = uid === S.uid, p = X.pessoas.get(uid), no = X.palco.indexOf(uid) >= 0, id = identidade(uid);
+        const micOn = eu ? micAberto() : !!(p && p.audio), camOn = eu ? !!(S.camOn && S.real.cam && S.real.cam.getVideoTracks().length) : !!(p && p.video);
+        h += '<div class="pess" data-uid="' + esc(uid) + '">' + retrato(uid) + '<div class="tx"><b>' + esc(id.nome) + '</b><span>' + (eu ? 'Você' : rotuloPapel(uid)) + ' · ' + (no ? 'no palco' : 'fora do palco') + (X.destaque === uid && no && nPalco > 1 ? ' · destaque' : '') + '</span></div><div class="acs">'
+          + (eu ? '<button class="peq ' + (micOn ? '' : 'off') + '" type="button" data-acao="meuMic" title="' + (micOn ? 'Desligar o meu microfone' : 'Ligar o meu microfone') + '">' + (micOn ? IC.mic : IC.micOff) + '</button>'
+            : dirige() ? '<button class="peq ' + (micOn ? '' : 'off') + '" type="button" data-silenciar="' + esc(uid) + '" title="' + (micOn ? 'Desligar o microfone de ' + esc(primeiro(id.nome)) : 'Microfone desligado (só a pessoa liga de novo)') + '"' + (micOn ? '' : ' disabled') + '>' + (micOn ? IC.mic : IC.micOff) + '</button>'
+            : '<span class="peq ' + (micOn ? '' : 'off') + '" aria-label="' + (micOn ? 'Microfone ligado' : 'Microfone desligado') + '">' + (micOn ? IC.mic : IC.micOff) + '</span>')
+          + '<span class="peq ' + (camOn ? '' : 'off') + '" aria-label="' + (camOn ? 'Câmera ligada' : 'Câmera desligada') + '">' + (camOn ? IC.cam : IC.camOff) + '</span>'
+          + (dirige() ? '<button class="peq ' + (no ? 'on' : '') + '" type="button" data-palco="' + esc(uid) + '" title="' + (no ? 'Tirar do palco' : 'Pôr no palco') + '" aria-label="' + (no ? 'Tirar do palco' : 'Pôr no palco') + ' ' + esc(id.nome) + '">' + (no ? IC.olho : IC.olhoOff) + '</button>'
+            + (no && nPalco > 1 ? '<button class="peq ' + (X.destaque === uid ? 'on' : '') + '" type="button" data-dest="' + esc(uid) + '" title="Destaque: a câmera principal das cenas" aria-label="Destaque para ' + esc(id.nome) + '">' + IC.coroa + '</button>' : '') : '')
+          + '</div></div>';
+        if(!eu && p) h += '<div class="vol-l"><span>Volume</span><input type="range" class="faixa" min="0" max="100" value="' + Math.round((X.vol[uid] == null ? 1 : X.vol[uid]) * 100) + '" data-vol="' + esc(uid) + '" aria-label="Volume de ' + esc(id.nome) + '">' + (X.papel === 'dono' ? '<button class="mini-tog" type="button" data-tirar="' + esc(uid) + '">Tirar da sala</button>' : '') + '</div>';
+      });
+      const esperando = new Set(X.espera.map(function(p){ return p.uid; }));
+      const fora = X.convites.filter(function(c){ return !X.pessoas.has(c.user_id) && c.user_id !== S.uid && !esperando.has(c.user_id); });
+      if(fora.length) h += '<div class="blk-t" style="margin-top:1rem"><span class="lab">Convidados que não entraram</span><span class="sub">' + fora.length + '</span></div>' + fora.map(function(c){ return '<div class="pess fora">' + retrato(c.user_id) + '<div class="tx"><b>' + esc(c.nome || 'Sem nome') + '</b><span>' + (c.papel === 'gerente' ? 'Gerencia a gravação' : 'Convidado') + ' · ' + (c.situacao === 'aceito' ? 'já aceitou' : 'convite enviado') + '</span></div></div>'; }).join('');
+      if(!dirige()) h += '<p class="dica" style="margin-top:1rem">' + (estouNoPalco() ? 'Você está no palco: aparece e é ouvido na gravação.' : 'Você está fora do palco: a sala vê e ouve você; a gravação, não.') + ' Quem dirige a gravação: ' + esc(identidade(X.dono).nome) + (X.convites.some(function(c){ return c.papel === 'gerente'; }) ? ' e quem gerencia' : '') + '.</p>';
+      if(X.papel === 'dono') h += '<button class="btn btn-sm" type="button" data-acao="convidar" style="width:100%;margin-top:.8rem">' + IC.convidar + 'Convidar mais gente</button>';
+      return h;
+    }
+    function renderSala(){
+      if(!S.sala) return;
+      const ab = $('#abas [data-aba="sala"]');
+      if(ab){ const n = dirige() ? S.sala.espera.length + Array.from(S.sala.pessoas.values()).filter(function(p){ return p.pediu && S.sala.palco.indexOf(p.uid) < 0; }).length : 0; ab.innerHTML = 'Sala' + (n ? ' <b class="badge">' + n + '</b>' : ''); }
+      if(S.aba === 'sala' && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('#painel input[type="range"]'))) renderPainel();
+      else if(S.aba === 'antes') renderPainel();
+      renderBast();
+      ligarMinis();
+    }
+    function render(){ renderSala(); }
+
+    // de 2 em 2 segundos: a batida de quem grava venceu? (a pessoa saiu sem avisar)
+    let _gravaVisto = '';
+    function vigiar(){
+      if(!S.sala) return;
+      const g = gravandoOutro(), k = g ? g.por + g.st : '';
+      if(k !== _gravaVisto){ _gravaVisto = k; renderTopo(); renderBarra(); renderSala(); }
+      if(S.sala.estado === 'esperando') verEspera();
+    }
+
+    // ── cliques e campos ──
+    function acao(ac, a){
+      if(ac === 'convidar'){ abrirConvidar(); return true; }
+      if(ac === 'convEnviar'){ convidar(); return true; }
+      if(ac === 'convCopiar'){ const i = $('#convLink'); if(navigator.clipboard) navigator.clipboard.writeText(i.value).then(function(){ toast('Link copiado.'); }, function(){ i.select(); toast('Selecionei o link: copie com Cmd+C (ou Ctrl+C).'); }); else { i.select(); toast('Selecionei o link: copie com Cmd+C (ou Ctrl+C).'); } return true; }
+      if(!S.sala) return false;
+      if(ac === 'salaPedir'){ pedir(); return true; }
+      if(ac === 'salaEntrar'){ entrar(); return true; }
+      if(ac === 'salaOuvir'){ liberarSom(); return true; }
+      if(ac === 'seguirFala'){ S.sala.seguirFala = !S.sala.seguirFala; S.sala.falaCena = ''; aplicar(true); renderCenas(); salvarEvento(); return true; }
+      return false;
+    }
+    function clique(t){
+      const pa = t.closest('[data-palco]'); if(pa){ palco(pa.dataset.palco); return true; }
+      const de = t.closest('[data-dest]'); if(de){ destacar(de.dataset.dest); return true; }
+      const ac = t.closest('[data-aceitar]'); if(ac){ if(conn) conn.aceitar(ac.dataset.aceitar); S.sala.espera = S.sala.espera.filter(function(p){ return p.peer !== ac.dataset.aceitar; }); renderSala(); return true; }
+      const re = t.closest('[data-recusar]'); if(re){ if(conn) conn.recusar(re.dataset.recusar); S.sala.espera = S.sala.espera.filter(function(p){ return p.peer !== re.dataset.recusar; }); renderSala(); return true; }
+      const ng = t.closest('[data-negar]'); if(ng){ const p = S.sala.pessoas.get(ng.dataset.negar); if(p) p.pediu = false; if(conn) conn.enviar('negar', { uid: ng.dataset.negar }, { para: [ng.dataset.negar] }); renderSala(); renderDispositivos(); return true; }
+      const si = t.closest('[data-silenciar]'); if(si){ const peer = pessoaPeer(si.dataset.silenciar); if(peer && conn){ conn.silenciar(peer); toast('Microfone de ' + identidade(si.dataset.silenciar).nome + ' desligado. Só a pessoa liga de novo.'); } return true; }
+      const ti = t.closest('[data-tirar]');
+      if(ti){
+        if(!ti.dataset.conf){ ti.dataset.conf = '1'; ti.textContent = 'Clique de novo para tirar'; setTimeout(function(){ if(ti.isConnected){ delete ti.dataset.conf; ti.textContent = 'Tirar da sala'; } }, 4000); return true; }
+        const peer = pessoaPeer(ti.dataset.tirar); if(peer && conn) conn.expulsar(peer);
+        return true;
+      }
+      const av = t.closest('[data-conv-avisar]');
+      if(av){ av.disabled = true; avisar(av.dataset.convAvisar).then(function(d){ av.disabled = false; toast(d.ok && d.enviados ? 'E-mail enviado.' : 'O e-mail não saiu agora. Tente de novo em instantes.', !(d.ok && d.enviados)); carregarConvites(); }); return true; }
+      const tc = t.closest('[data-conv-tirar]');
+      if(tc){
+        const uid = tc.dataset.convTirar;
+        if(!tc.dataset.conf){ tc.dataset.conf = '1'; tc.title = 'Clique de novo para tirar o convite'; tc.classList.add('conf'); setTimeout(function(){ if(tc.isConnected){ delete tc.dataset.conf; tc.classList.remove('conf'); } }, 4000); toast('Clique de novo no X para tirar o convite' + (S.sala.pessoas.has(uid) ? ' (a pessoa sai da sala).' : '.')); return true; }
+        conteudo().rpc('estudio_tirar_convite', { p_evento: S.ev.id, p_user: uid }).then(function(r){
+          if(r.error){ toast('Não tirou: ' + r.error.message, true); return; }
+          const peer = pessoaPeer(uid); if(peer && conn) conn.expulsar(peer);
+          S.sala.palco = S.sala.palco.filter(function(u){ return u !== uid; });
+          toast('Convite tirado.'); carregarConvites(); buscarPessoas($('#convBusca') ? $('#convBusca').value : ''); salvarEvento();
+        });
+        return true;
+      }
+      return false;
+    }
+    function mudou(el){
+      if(el.dataset.convPapel && S.sala){
+        const uid = el.dataset.convPapel, papel = el.value;
+        conteudo().rpc('estudio_convidar', { p_evento: S.ev.id, p_user: uid, p_papel: papel }).then(function(r){
+          if(r.error){ toast('Não mudou: ' + r.error.message, true); return; }
+          if(conn && S.sala.pessoas.has(uid)) conn.enviar('papel', { uid: uid, papel: papel }, { para: [uid] });
+          const nm = identidade(uid).nome;
+          toast(nm + (papel === 'gerente' ? ' agora gerencia a gravação.' : ' agora só participa (convidado).') + (S.sala.pessoas.has(uid) ? ' O estúdio de ' + primeiro(nm) + ' abre de novo sozinho, já com o papel novo.' : ''));
+          carregarConvites();
+        });
+        return;
+      }
+      if(el.dataset.conv != null) contarMarcados();
+    }
+    function digitou(el){
+      if(el.id === 'convBusca'){ clearTimeout(_buscaT); _buscaT = setTimeout(function(){ buscarPessoas(el.value.trim()); }, 250); return; }
+      if(el.dataset.vol != null && S.sala){ S.sala.vol[el.dataset.vol] = Number(el.value) / 100; somDaSala(); }
+    }
+    function diagnostico(){ return { pessoas: S.sala.pessoas.size + 1, maxPessoas: diag.maxPessoas, palco: noPalco().length, somNaGravacao: Mixer.fontesSala(), mensagens: { enviadas: diag.enviadas, recebidas: diag.recebidas }, quedas: diag.quedas, entradas: diag.entradas }; }
+
+    return {
+      ligar: ligar, entrar: entrar, sair: sair, reentrar: reentrar,
+      identidade: identidade, noPalco: function(){ return S.sala ? noPalco() : []; }, estouNoPalco: function(){ return !S.sala || estouNoPalco(); },
+      camadas: camadas, pintarCamada: pintarCamada, fontesDeSom: fontesDeSom, midia: midia, mandarEu: mandarEu,
+      mandarQuadro: function(){ mandarQuadro(); }, rolou: rolou, aplicarRolagem: aplicarRolagem, tracos: tracos, mira: mira,
+      compartilhar: compartilhar, anunciarGravacao: anunciarGravacao, gravandoOutro: function(){ return S.sala ? gravandoOutro() : null; }, naoPodeGravar: naoPodeGravar,
+      cartaoEu: cartaoEu, cartoesOutros: cartoesOutros, fontesConvidado: fontesConvidado, barraConvidado: barraConvidado,
+      checagem: checagem, painel: painel, render: render, acao: acao, clique: clique, mudou: mudou, digitou: digitou, diagnostico: diagnostico,
+      abrirConvidar: abrirConvidar, ligarMinis: ligarMinis,
+    };
+  })();
+
   // ═══════════════════════════ ABERTURA ═══════════════════════════
   async function iniciar(){
     const sessao = await sb.auth.getSession();
@@ -2673,14 +3677,25 @@
     S.uid = sess.user.id;
     const id = Number(new URLSearchParams(location.search).get('e'));
     if(!id){ telaCheia('Escolha um evento', '<p>O estúdio abre a partir de um evento: na Sala dos professores, aba Estúdio, ou na aba Estúdio do painel, clique em "Entrar no estúdio".</p>'); return; }
-    const [er, pr] = await Promise.all([
+    const [er, eu] = await Promise.all([
       conteudo().from('estudio_eventos').select('*').eq('id', id).maybeSingle(),
-      conteudo().rpc('estudio_pode_gravar'),
+      conteudo().rpc('estudio_eu', { p_evento: id }),
     ]);
-    if(er.error || !er.data){ telaCheia('Não achei este evento', '<p>Ele pode ter sido apagado, ou ser de outro professor.</p>'); return; }
-    if(pr.error || !pr.data){ telaCheia('Sem permissão para gravar', '<p>O estúdio é dos professores e da equipe pedagógica da Falcon.</p>'); return; }
+    const info = (eu && !eu.error && eu.data) || {};
+    if(!info.papel){
+      telaCheia(er.data ? 'Sem acesso a este estúdio' : 'Não achei este evento', er.data ? '<p>Este estúdio é de outro professor. Para entrar, peça a ele um convite (no estúdio, botão Convidar).</p>' : '<p>Ele pode ter sido apagado, ou o convite para ele pode ter sido tirado.</p>');
+      return;
+    }
+    if(er.error || !er.data){ telaCheia('Não achei este evento', '<p>Ele pode ter sido apagado, ou o convite para ele pode ter sido tirado.</p>'); return; }
     S.ev = er.data;
-    if(!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia && window.MediaRecorder && (window.RestrictionTarget || window.CropTarget))){
+    // sala: o evento tem convidados, ou quem abre não é o dono (convidado ou quem gerencia)
+    const modoSala = info.papel !== 'dono' || Number(info.convites) > 0;
+    const soAssiste = modoSala && info.papel === 'convidado';
+    if(soAssiste && !(navigator.mediaDevices && window.RTCPeerConnection)){
+      telaCheia('Use o Google Chrome ou o Microsoft Edge no computador', '<p>A sala de gravação funciona no Chrome e no Edge, no computador.</p>');
+      return;
+    }
+    if(!soAssiste && !(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia && window.MediaRecorder && (window.RestrictionTarget || window.CropTarget))){
       telaCheia('Use o Google Chrome ou o Microsoft Edge no computador', '<p>O estúdio grava o quadro da própria página, e só o Chrome e o Edge, no computador, fazem isso por enquanto.</p>');
       return;
     }
@@ -2695,7 +3710,7 @@
     if(!Array.isArray(S.slides.lista)) S.slides.lista = [];
     if(!S.notas || typeof S.notas !== 'object' || Array.isArray(S.notas)) S.notas = {};
     S.slide = Math.max(0, Number(S.slide) || 0);
-    if(!CENAS.some(function(c){ return c.id === S.cena; })) S.cena = 'lado';
+    if(!modoSala && !CENAS.some(function(c){ return c.id === S.cena; })) S.cena = 'lado';
     Relogio.carregar();
     // nome, cargo, matéria e unidade
     const tarefas = [];
@@ -2703,7 +3718,7 @@
     if(S.ev.subject_id != null) tarefas.push(conteudo().from('subjects').select('subject').eq('id', S.ev.subject_id).maybeSingle().then(function(r){ if(r.data) S.materia = r.data.subject || ''; }));
     tarefas.push(unidadesDaMateria());
     await Promise.all(tarefas);
-    if(!S.profNome){ const md = sess.user.user_metadata || {}; S.profNome = md.full_name || md.name || ''; }
+    if(!S.profNome){ const md = sess.user.user_metadata || {}; S.profNome = (info.dono && info.dono !== S.uid ? info.dono_nome : '') || md.full_name || md.name || ''; }
     if(!est.nomeTxt) S.nomeTxt = S.profNome;
     if(!est.cargoTxt) S.cargoTxt = S.profCargo || (S.materia ? 'Professor de ' + S.materia : '');
     if(S.ev.unit_id != null) S.unidade = (S.unidades || []).find(function(u){ return String(u.id) === String(S.ev.unit_id); }) || null;
@@ -2717,6 +3732,8 @@
     $('#evSub').textContent = subtitulo();
     // o quadro, as colunas e as escutas
     montarQuadro();
+    if(info.papel === 'dono') $('#btConvidar').hidden = false;
+    if(modoSala) Sala.ligar(info);
     ligarArrastar(); ligarLousa(); ligarTP(); ligarCliques(); ligarMedidores();
     Envio.ouvir(renderEnvio, function(m){ toast('Gravação enviada: "' + (m.titulo || 'Gravação') + '" já está na lista do painel.'); renderEnvio(); }, function(){ if(S.rec === 'gravando' || S.rec === 'pausado') parar('A gravação chegou perto de 5 GB, o limite de um arquivo, e parou sozinha. Ela está salva; para continuar, grave de novo.'); },
       function(m){
@@ -2729,10 +3746,13 @@
     setInterval(vigiarUnidade, 500);
     try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function(){}); }catch(_){}
     try{ if(navigator.storage && navigator.storage.estimate){ const e = await navigator.storage.estimate(); S.espacoLivre = Math.max(0, (e.quota || 0) - (e.usage || 0)); } }catch(_){}
-    Envio.retomar(S.uid).then(renderEnvio);
-    setTimeout(function(){ Envio.retomar(S.uid).then(renderEnvio); }, 70000);   // a aba anterior acabou de fechar: o sinal de vida dela vence em 1 minuto
-    aquecerCompressor();
+    if(!soAssiste){
+      Envio.retomar(S.uid).then(renderEnvio);
+      setTimeout(function(){ Envio.retomar(S.uid).then(renderEnvio); }, 70000);   // a aba anterior acabou de fechar: o sinal de vida dela vence em 1 minuto
+      aquecerCompressor();
+    }
     ligarCamera();
+    if(modoSala) Sala.entrar();   // a sala não espera a câmera: quem não responde ao Chrome entra sem ela
     if(S.conteudo === 'slides') carregarPdfSalvo();
     setTimeout(testarInternet, 2500);
     if(navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', listarDispositivos);

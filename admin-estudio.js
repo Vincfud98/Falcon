@@ -1,4 +1,6 @@
-/* Falcon · Admin · Estúdio de gravação (SQL 208), 03/12/2026. Fase 1: gravar sozinho.
+/* Falcon · Admin · Estúdio de gravação (SQL 208), 03/12/2026. Fase 1: gravar sozinho. Fase 2 (SQL 210, 04/12/2026): a
+   sala com convidados: "Convites para você" (as gravações de outros em que a pessoa foi chamada) e, na super-aba, os
+   minutos da sala de vídeo no mês (a franquia grátis da Cloudflare), com aviso aos 80%.
    Os eventos (cada um abre o estúdio, estudio.html?e=<id>, numa aba nova) e as gravações (assistir, baixar, editar os
    dados, ligar a uma unidade, apagar). Serve a três telas:
      - Sala dos professores › Estúdio: o professor vê e cria os dele (o banco só mostra os dele);
@@ -46,6 +48,18 @@
     '.est .est-vazio{padding:2.2rem 1rem;text-align:center;color:var(--text-dim);font-size:.86rem;line-height:1.6}',
     '.est .est-vazio b{display:block;font-family:var(--serif);font-weight:400;font-size:1.15rem;color:var(--text);margin-bottom:.3rem}',
     '.est .est-erro{display:block;margin-top:.25rem;font-size:.72rem;color:var(--red);line-height:1.4}',
+    '.est .est-num.at{border-color:var(--amber-border);background:var(--amber-lo)}',
+    '.est .est-num.at b{color:var(--amber)}',
+    '.est .est-barra{height:3px;margin-top:.6rem;background:var(--accent-xlo);border-radius:2px;overflow:hidden}',
+    '.est .est-barra i{display:block;height:100%;background:var(--accent)}',
+    '.est .est-num.at .est-barra i{background:var(--amber)}',
+    // os avisos seguem o componente .alert do ubique-saas-components (o admin.html só tem a base)
+    '.est .alert{margin:.2rem 0 .9rem}',
+    '.est .alert-warn{border-color:var(--amber-border);background:var(--amber-lo)}',
+    '.est .alert-warn .alert-icon,.est .alert-warn .alert-title{color:var(--amber)}',
+    '.est .alert-error{border-color:var(--red-border);background:var(--red-lo)}',
+    '.est .alert-error .alert-icon,.est .alert-error .alert-title{color:var(--red)}',
+    '.est .alert-icon{width:20px;height:20px}',
     '.est-modal .modal{max-width:620px}',
     '.est-modal .modal.larga{max-width:980px}',
     '.est-modal .est-seg{margin-bottom:1.2rem}',
@@ -73,6 +87,8 @@
     lixo: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
     baixar: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
     play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg>',
+    x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    aviso: '<svg class="alert-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.01"/></svg>',
     atualizar: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg>',
   };
   const SITUACAO = {
@@ -123,13 +139,15 @@
       let qe = conteudo().from('estudio_eventos').select('id, tipo, titulo, descricao, subject_id, unit_id, quando, abre_com, professor_id, criado_em').order('criado_em', { ascending: false }).limit(500);
       let qg = conteudo().from('estudio_gravacoes').select('id, evento_id, titulo, descricao, subject_id, unit_id, situacao, caminho, mime, tamanho, duracao_seg, largura, altura, capitulos, erro, professor_id, criado_em, atualizado_em').order('criado_em', { ascending: false }).limit(500);
       if(c.modo === 'visita' && c.professorId != null){ qe = qe.eq('professor_id', c.professorId); qg = qg.eq('professor_id', c.professorId); }
-      const pedidos = [qe, qg];
-      if(T.modo === 'equipe') pedidos.push(conteudo().rpc('estudio_espaco'));
+      const pedidos = [qe, qg, T.modo === 'equipe' ? conteudo().rpc('estudio_espaco') : null, c.modo !== 'visita' ? conteudo().rpc('estudio_meus_convites') : null];
       const r = await Promise.all(pedidos);
       if(vez !== T.vez) return;
       if(r[0].error) throw r[0].error;
       if(r[1].error) throw r[1].error;
-      T.eventos = r[0].data || [];
+      T.convites = (r[3] && !r[3].error) ? (r[3].data || []) : [];
+      // o evento de outro professor em que a pessoa foi convidada aparece em "Convites para você", não na lista dela
+      const conv = new Set(T.convites.map(function(v){ return String(v.evento_id); }));
+      T.eventos = (r[0].data || []).filter(function(e){ return c.modo !== 'professor' || !conv.has(String(e.id)) || String(e.professor_id) === String(c.professorId); });
       T.gravacoes = r[1].data || [];
       T.espaco = (r[2] && !r[2].error) ? r[2].data : null;
     }catch(e){
@@ -138,11 +156,43 @@
       T.eventos = T.eventos || []; T.gravacoes = T.gravacoes || [];
     }finally{ if(vez === T.vez) T.carregando = false; }
     pintar(el);
+    if(T.modo === 'equipe' && T.parte !== 'eventos') carregarUso(el);
     // enquanto alguma gravação sobe, a lista se atualiza sozinha (a cada 30 s, só com a tela à vista)
     clearTimeout(T.relogio);
     if((T.gravacoes || []).some(function(g){ return g.situacao === 'gravando' || g.situacao === 'enviando'; })){
       T.relogio = setTimeout(function(){ if(el.isConnected && el.offsetParent) carregar(el); }, 30000);
     }
+  }
+
+  // os minutos da sala de vídeo no mês (a função pergunta à Cloudflare; guarda por 5 minutos)
+  async function carregarUso(el){
+    const T = telas.get(el); if(!T || T.usoPedido) return;
+    T.usoPedido = true;
+    try{
+      const r = await window._sb.functions.invoke('estudio-ingresso', { body: { acao: 'uso' } });
+      let d = r.data;
+      if(r.error){ try{ d = await r.error.context.json(); }catch(_){ d = null; } }
+      T.uso = d || { ok: false, erro: 'falha' };
+    }catch(_){ T.uso = { ok: false, erro: 'falha' }; }
+    setTimeout(function(){ T.usoPedido = false; }, 5 * 60 * 1000);
+    if(el.isConnected) pintar(el);
+  }
+  function cartaoUso(T){
+    const u = T.uso; if(!u) return '';
+    const MES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+    if(!u.ok) return '<div class="est-num"><b>—</b><span>' + (u.erro === 'nao_configurado' ? 'sala de vídeo ainda não ligada' : 'minutos da sala: sem resposta') + '</span></div>';
+    const lim = Number(u.limite) || 10000, min = Number(u.minutos) || 0, pct = Math.min(100, Math.round(min / lim * 100));
+    const mes = u.mes ? MES[Number(String(u.mes).slice(5, 7)) - 1] || '' : '';
+    return '<div class="est-num' + (pct >= 80 ? ' at' : '') + '"><b>' + num(min) + '</b><span>minutos da sala' + (mes ? ' em ' + mes : '') + ' · ' + pct + '% de ' + num(lim) + '</span><div class="est-barra"><i style="width:' + pct + '%"></i></div></div>';
+  }
+  function notaUso(T){
+    const u = T.uso; if(!u) return '';
+    if(!u.ok) return u.erro === 'nao_configurado' ? '<p class="est-nota">A gravação com convidados usa a sala de vídeo da Cloudflare, que ainda não está ligada: faltam as três chaves da Cloudflare nos segredos das funções do Supabase. Sozinho, o estúdio grava normalmente.</p>' : '';
+    const lim = Number(u.limite) || 10000, min = Number(u.minutos) || 0, pct = Math.round(min / lim * 100);
+    const base = 'A sala com convidados conta minutos por pessoa: 3 pessoas gravando por 1 hora são 180 minutos. A Cloudflare dá ' + num(lim) + ' minutos por mês sem custo; depois, US$ 0,002 por minuto (cerca de US$ 0,36 por hora com 3 pessoas).';
+    if(pct >= 100) return '<div class="alert alert-error" role="alert">' + IC.aviso + '<div class="alert-body"><div class="alert-title">Os minutos grátis do mês acabaram</div><div class="alert-text">' + esc(base) + ' A sala continua funcionando, e cada minuto a mais entra na conta da Cloudflare.</div></div></div>';
+    if(pct >= 80) return '<div class="alert alert-warn" role="alert">' + IC.aviso + '<div class="alert-body"><div class="alert-title">A sala já usou ' + pct + '% dos minutos grátis deste mês</div><div class="alert-text">' + esc(base) + '</div></div></div>';
+    return '<p class="est-nota">' + esc(base) + '</p>';
   }
 
   function filtrar(T, lista){
@@ -158,13 +208,13 @@
     const c = ctx(T.modo), ler = !!c.somenteLeitura;
     if(T.carregando && !T.eventos){ el.innerHTML = '<div class="est"><div class="loading">Carregando</div></div>'; return; }
     let h = '<div class="est">';
-    if(T.erro) h += '<div class="alert alert-error" role="alert"><div class="alert-body"><div class="alert-title">Não consegui ler o Estúdio</div><div class="alert-text">' + esc(T.erro) + '</div></div></div>';
+    if(T.erro) h += '<div class="alert alert-error" role="alert">' + IC.aviso + '<div class="alert-body"><div class="alert-title">Não consegui ler o Estúdio</div><div class="alert-text">' + esc(T.erro) + '</div></div></div>';
     if(T.modo === 'equipe'){
       if(T.espaco && T.parte !== 'eventos'){
         h += '<div class="est-espaco"><div class="est-num"><b>' + num(T.espaco.gravacoes || 0) + '</b><span>gravações</span></div>'
           + '<div class="est-num"><b>' + num(T.espaco.prontas || 0) + '</b><span>prontas</span></div>'
-          + '<div class="est-num"><b>' + (tamanho(T.espaco.bytes) || '0 MB') + '</b><span>espaço usado</span></div></div>'
-          + '<p class="est-nota">O plano da Falcon no Supabase inclui 100 GB de arquivos, somando tudo (imagens, áudios, materiais e o Estúdio). Uma hora de aula em 1080p ocupa cerca de 2,3 GB.</p>';
+          + '<div class="est-num"><b>' + (tamanho(T.espaco.bytes) || '0 MB') + '</b><span>espaço usado</span></div>' + cartaoUso(T) + '</div>'
+          + '<p class="est-nota">O plano da Falcon no Supabase inclui 100 GB de arquivos, somando tudo (imagens, áudios, materiais e o Estúdio). Uma hora de aula em 1080p ocupa cerca de 2,3 GB.</p>' + notaUso(T);
       }
       const profs = [{ id: 'equipe', nome: 'Equipe (sem professor)' }].concat(c.professores || []);
       h += '<div class="est-filtros"><select class="field-input" data-est-filtro="prof" aria-label="Professor"><option value="">Todos os professores</option>'
@@ -174,6 +224,7 @@
         + '<button type="button" class="btn btn-ghost btn-sm" data-est="atualizar">' + IC.atualizar + ' Atualizar</button></div>';
     }
     const evs = filtrar(T, T.eventos || []), gvs = filtrar(T, T.gravacoes || []);
+    if(T.parte !== 'gravacoes' && !ler) h += secaoConvites(c, T);
     if(T.parte !== 'gravacoes') h += secaoEventos(c, T, evs, ler);
     if(T.parte !== 'eventos') h += secaoGravacoes(c, T, gvs);
     h += '</div>';
@@ -183,6 +234,30 @@
   // o cabeçalho de cada lista: o mesmo das Turmas da Mentoria (texto pequeno dourado, contagem, linha fina e o botão)
   function subTitulo(rotulo, n, nomes, botao){
     return '<div class="sub-h"><span class="sub-h-text">' + esc(rotulo) + '<span class="est-cont">— ' + n + ' ' + (n === 1 ? nomes[0] : nomes[1]) + '</span></span><span class="sub-h-rule"></span>' + botao + '</div>';
+  }
+
+  // as gravações de outras pessoas para as quais fui convidado (fase 2)
+  function secaoConvites(c, T){
+    const L = T.convites || [];
+    if(!L.length) return '';
+    let h = '<section class="est-sec">' + subTitulo('Convites para você', L.length, ['convite', 'convites'], '')
+      + '<p class="est-nota">Gravações de outras pessoas da Falcon em que você foi chamado. No estúdio, você passa pela sala de espera e entra fora do palco: a sala vê e ouve você; a gravação, só quando quem dirige puser você no palco. Use fone de ouvido.</p>'
+      + '<div class="table-wrap"><table><thead><tr><th>Gravação</th><th>Quem convidou</th><th>Você entra como</th><th></th></tr></thead><tbody>';
+    L.forEach(function(v){
+      const onde = [nomeMateria(c, v.subject_id), nomeUnidade(c, v.subject_id, v.unit_id)].filter(Boolean).join(' · ');
+      h += '<tr data-conv="' + esc(v.evento_id) + '"><td><span class="est-tit">' + esc(v.titulo) + '</span><span class="est-sub">' + esc([onde, v.quando ? data(v.quando, true) : 'Sem data marcada'].filter(Boolean).join(' · ')) + '</span></td>'
+        + '<td>' + esc(v.dono_nome || '') + '</td>'
+        + '<td><span class="est-chip' + (v.papel === 'gerente' ? ' ok' : '') + '">' + (v.papel === 'gerente' ? 'Gerencia a gravação' : 'Convidado') + '</span>' + (v.situacao === 'aceito' ? '<span class="est-sub">você já entrou uma vez</span>' : '') + '</td>'
+        + '<td class="est-ac"><button type="button" class="btn btn-sm" data-est="entrarConv" data-id="' + esc(v.evento_id) + '">Entrar no estúdio</button>'
+        + '<button type="button" class="est-ico perigo" data-est="recusarConv" data-id="' + esc(v.evento_id) + '" title="Recusar o convite" aria-label="Recusar o convite">' + IC.x + '</button></td></tr>';
+    });
+    return h + '</tbody></table></div></section>';
+  }
+  async function recusarConvite(id){
+    const r = await conteudo().rpc('estudio_responder', { p_evento: id, p_aceitar: false });
+    if(r.error){ toast('Não consegui recusar: ' + r.error.message, 'error'); return; }
+    toast('Convite recusado.');
+    recarregarTodas();
   }
 
   function secaoEventos(c, T, evs, ler){
@@ -391,9 +466,9 @@
   }
 
   // apagar: dois cliques no mesmo botão (sem janela de confirmação)
-  function confirmar(b, fazer){
+  function confirmar(b, fazer, pergunta){
     if(b.dataset.conf){ fazer(); return; }
-    b.dataset.conf = '1'; b.classList.add('conf'); const antes = b.innerHTML; b.textContent = 'Apagar?';
+    b.dataset.conf = '1'; b.classList.add('conf'); const antes = b.innerHTML; b.textContent = pergunta || 'Apagar?';
     setTimeout(function(){ if(b.isConnected){ delete b.dataset.conf; b.classList.remove('conf'); b.innerHTML = antes; } }, 4000);
   }
   async function apagarGravacao(g){
@@ -425,6 +500,8 @@
       if(ac === 'novo') abrirEvento(T.modo, null);
       else if(ac === 'atualizar') carregar(el);
       else if(ac === 'entrar' && ev) abrirEstudio(ev.id);
+      else if(ac === 'entrarConv' && id) abrirEstudio(id);
+      else if(ac === 'recusarConv' && id) confirmar(b, function(){ recusarConvite(id); }, 'Recusar?');
       else if(ac === 'editarEv' && ev) abrirEvento(T.modo, ev);
       else if(ac === 'apagarEv' && ev) confirmar(b, function(){ apagarEvento(ev); });
       else if(ac === 'assistir' && g) assistir(g);
@@ -450,7 +527,7 @@
       let T = telas.get(el);
       if(!T || T.modo !== m || T.ctxModo !== ctx(m).modo){
         clearTimeout(T && T.relogio);
-        T = { modo: m, ctxModo: ctx(m).modo, parte: parte || 'tudo', eventos: null, gravacoes: null, espaco: null, filtroProf: '', filtroMat: '', carregando: false, erro: '', vez: 0, relogio: null };
+        T = { modo: m, ctxModo: ctx(m).modo, parte: parte || 'tudo', eventos: null, gravacoes: null, espaco: null, convites: [], uso: null, usoPedido: false, filtroProf: '', filtroMat: '', carregando: false, erro: '', vez: 0, relogio: null };
         telas.set(el, T);
       }
       T.parte = parte || T.parte;
