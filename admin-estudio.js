@@ -48,6 +48,7 @@
     '.est .est-vazio{padding:2.2rem 1rem;text-align:center;color:var(--text-dim);font-size:.86rem;line-height:1.6}',
     '.est .est-vazio b{display:block;font-family:var(--serif);font-weight:400;font-size:1.15rem;color:var(--text);margin-bottom:.3rem}',
     '.est .est-erro{display:block;margin-top:.25rem;font-size:.72rem;color:var(--red);line-height:1.4}',
+    '.est .est-num b small{margin-left:.4rem;font-family:var(--sans);font-size:.7rem;letter-spacing:.04em;color:var(--text-mute)}',
     '.est .est-num.at{border-color:var(--amber-border);background:var(--amber-lo)}',
     '.est .est-num.at b{color:var(--amber)}',
     '.est .est-barra{height:3px;margin-top:.6rem;background:var(--accent-xlo);border-radius:2px;overflow:hidden}',
@@ -183,7 +184,7 @@
     if(!u.ok) return '<div class="est-num"><b>—</b><span>' + (u.erro === 'nao_configurado' ? 'sala de vídeo ainda não ligada' : 'minutos da sala: sem resposta') + '</span></div>';
     const lim = Number(u.limite) || 10000, min = Number(u.minutos) || 0, pct = Math.min(100, Math.round(min / lim * 100));
     const mes = u.mes ? MES[Number(String(u.mes).slice(5, 7)) - 1] || '' : '';
-    return '<div class="est-num' + (pct >= 80 ? ' at' : '') + '"><b>' + num(min) + '</b><span>minutos da sala' + (mes ? ' em ' + mes : '') + ' · ' + pct + '% de ' + num(lim) + '</span><div class="est-barra"><i style="width:' + pct + '%"></i></div></div>';
+    return '<div class="est-num' + (pct >= 80 ? ' at' : '') + '" title="' + pct + '% dos minutos grátis do mês"><b>' + num(min) + '<small>de ' + num(lim) + '</small></b><span>minutos da sala' + (mes ? ' em ' + mes : '') + '</span><div class="est-barra"><i style="width:' + pct + '%"></i></div></div>';
   }
   function notaUso(T){
     const u = T.uso; if(!u) return '';
