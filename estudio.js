@@ -12,9 +12,11 @@
    está no PALCO aparece no quadro e é ouvido na gravação; fora do palco, a sala vê e ouve, a gravação não. O dono e quem
    gerencia dirigem (cena, palco, o que mostrar) e gravam, um de cada vez; a gravação continua sendo a aba de quem grava,
    recortada no quadro, com o som de quem está no palco. O convidado vê o mesmo quadro, sincronizado por mensagens.
-   Link para quem não tem conta (04/12/2026, SQL 214): o dono cria no Convidar um link com código (?e=<evento>&v=<código>);
-   quem abre sem conta cai em estudio-visita.js (nome, cargo, sala de espera e uma sala só com as pessoas). Aqui, essa
-   pessoa aparece com o nome e o cargo guardados no banco (estudio_visitantes_do_evento) e não recebe o quadro. */
+   O LINK DA SALA (04/12/2026, SQL 214; um link só desde 06/12): o dono cria no Convidar um link com código
+   (?e=<evento>&v=<código>). Quem é da equipe entra pelo caminho de sempre; quem não tem conta (ou tem e não é da equipe,
+   um aluno) cai em estudio-visita.js: nome, cargo (ou "Tenho conta"), sala de espera e a sala. Aqui, essa pessoa
+   aparece com o nome e o cargo guardados no banco (estudio_visitantes_do_evento). Ela não monta a unidade (só abre com
+   conta): vê o quadro como vídeo, que o principal de quem dirige manda pelo Quadro da sala (estudio-quadro.html). */
 (function(){
   'use strict';
 
@@ -1362,6 +1364,36 @@
     try{ await vt.applyConstraints({ width: { max: q.w }, height: { max: q.h }, frameRate: { max: S.fps } }); }catch(_){}
     return st;
   }
+  // A CAPTURA DA ABA É UMA SÓ (06/12): a gravação e o Quadro da sala (o vídeo do quadro para quem entrou pelo link)
+  // usam a mesma captura; quem chega depois aproveita a que já está ligada, sem o Chrome perguntar de novo. Cada um
+  // recebe a sua cópia (o tamanho, a fluidez e o fim de cada uma não mexem na outra) e a captura só para quando
+  // ninguém mais usa, ou quando alguém clica em "Parar de compartilhar", na barra do Chrome (aí todas as cópias acabam).
+  const Captura = (function(){
+    let st = null;
+    const usos = new Map();   // quem → a cópia que usa
+    const parar = function(m){ m.getTracks().forEach(function(t){ t.stop(); }); };
+    const viva = function(){ return !!(st && st.getVideoTracks().some(function(t){ return t.readyState === 'live'; })); };
+    return {
+      viva: viva,
+      pegar: async function(quem){
+        if(!viva()){
+          usos.forEach(parar); usos.clear();
+          if(st) parar(st);
+          st = null;
+          st = await pegarAba();
+        }
+        if(usos.has(quem)) parar(usos.get(quem));
+        const copia = new MediaStream(st.getTracks().map(function(t){ return t.clone(); }));
+        usos.set(quem, copia);
+        return copia;
+      },
+      soltar: function(quem){
+        const c = usos.get(quem);
+        if(c){ parar(c); usos.delete(quem); }
+        if(!usos.size && st){ parar(st); st = null; }
+      },
+    };
+  })();
   // O GRAVADOR NUMA FAIXA SEPARADA (estudio-gravador.js, 03/12): o gravador do Chrome recebe cada imagem pelo fio
   // principal da página, o mesmo da unidade, dos painéis, do desfoque e do teleprompter; com esse fio ocupado por um
   // instante, o Chrome jogava imagens fora e o vídeo travava. Aqui a imagem e o som vão da captura direto para um Worker,
@@ -1557,7 +1589,7 @@
     if(montarCena().cena === 'vazio'){ toast(S.sala ? 'O quadro está vazio: ponha alguém no palco ou escolha o que mostrar.' : 'O quadro está vazio: ligue a câmera ou escolha o que mostrar.', true); return; }
     usarFerr(S.ferr === 'laser' ? 'laser' : S.ferr);
     let aba;
-    try{ aba = await pegarAba(); }
+    try{ aba = await Captura.pegar('grav'); }
     catch(e){
       if(e && e.name === 'NotAllowedError'){ toast('Para gravar, o Chrome precisa da sua permissão para gravar esta aba. Clique em Gravar de novo e escolha Permitir.'); return; }
       if(e && e.message === 'outra-aba'){ toast('Escolha ESTA aba (Estúdio · Falcon) na janela do Chrome: o estúdio grava o quadro desta página.', true); return; }
@@ -1568,7 +1600,7 @@
     vt.addEventListener('ended', function(){ if(gravando() && Grav.aba === aba) parar('O Chrome parou de gravar a aba (alguém clicou em "Parar de compartilhar"). O que foi gravado até aqui está salvo.'); });
     const q = QUAL[S.qualidade];
     const somTrack = Mixer.iniciar(aba);
-    const desistir = function(msg){ pararGuarda(); Mixer.parar(); aba.getTracks().forEach(function(t){ t.stop(); }); Grav.aba = null; S.rec = 'parado'; renderTopo(); renderBarra(); toast(msg, true); };
+    const desistir = function(msg){ pararGuarda(); Mixer.parar(); Captura.soltar('grav'); Grav.aba = null; S.rec = 'parado'; renderTopo(); renderBarra(); toast(msg, true); };
     // 1º o gravador numa faixa separada (a página ocupada não tira imagem do vídeo); se este Chrome não tiver o que ela
     // precisa, o gravador do próprio Chrome com o guarda (o jeito de antes). Ele se prepara DURANTE a contagem e só fica
     // pronto quando o compressor de vídeo já devolveu imagem: a gravação nunca começa congelada (03/12: no teste do
@@ -1703,7 +1735,7 @@
     const diag = caixaPreta(Grav.rec);
     Grav.rec = null;
     pararGuarda();
-    if(Grav.aba){ Grav.aba.getTracks().forEach(function(t){ t.stop(); }); Grav.aba = null; }
+    if(Grav.aba){ Captura.soltar('grav'); Grav.aba = null; }
     Mixer.parar();
     const caps = S.marcas.map(function(m){ return { t: m.t, titulo: m.titulo, tipo: m.tipo }; });
     await Envio.terminar(chave, { duracao: dur });
@@ -2135,7 +2167,7 @@
       + '<li><b>Durante a gravação.</b> As setas trocam de seção ou de slide, e cada troca vira um capítulo. P pausa; M marca um momento; O marca um erro para cortar depois; A, D, T e B são o apontador, a caneta, o marca-texto e a borracha. Com o microfone desligado, segure a barra de espaço para falar.</li>'
       + '<li><b>Pare e salve.</b> Clique em "Parar e salvar", dê um título e confira os capítulos. A gravação sobe para a Falcon enquanto você grava; se a internet cair, ela fica guardada no computador e termina de subir depois.</li>'
       + '</ol>'
-      + '<div class="caixa ouro"><h4>Gravar com convidados</h4><p>' + (S.sala && S.sala.papel !== 'dono' ? 'O dono da gravação convida' : 'No botão Convidar, no alto, chame') + ' até 7 admins ou professores da Falcon; o convite chega por e-mail. Quem entra passa pela sala de espera (aba Sala) e começa fora do palco: a sala vê e ouve, a gravação não. O olho, na coluna da esquerda, põe a pessoa no palco (até 4): só quem está no palco aparece e é ouvido no vídeo.</p><p>Para alguém de fora da Falcon, o Convidar tem o "Link para quem não tem conta": a pessoa digita o nome e o cargo, espera na sala de espera e, lá dentro, vê e ouve só as pessoas (não vê o quadro nem a plataforma).</p><p>Com convidados, há mais duas cenas: Conversa (tecla 6, quem fala em destaque) e Mesa (tecla 7, todos do mesmo tamanho). Quem gerencia a gravação escolhe a cena e o que mostrar, e também grava; um de cada vez. O som tocado dentro da unidade não entra na gravação da sala: para um vídeo com som, compartilhe a aba dele.</p></div>'
+      + '<div class="caixa ouro"><h4>Gravar com convidados</h4><p>' + (S.sala && S.sala.papel !== 'dono' ? 'O dono da gravação convida' : 'No botão Convidar, no alto, chame') + ' até 7 admins ou professores da Falcon; o convite chega por e-mail. Quem entra passa pela sala de espera (aba Sala) e começa fora do palco: a sala vê e ouve, a gravação não. O olho, na coluna da esquerda, põe a pessoa no palco (até 4): só quem está no palco aparece e é ouvido no vídeo.</p><p>Para chamar qualquer pessoa, de dentro ou de fora da Falcon, o Convidar tem o "Link da sala": quem tem conta entra com a conta; quem não tem digita o nome e o cargo. Quem não é da equipe passa pela sala de espera e, lá dentro, vê o quadro como um vídeo (o mesmo que está sendo gravado), vê e ouve as pessoas e pode pedir para subir ao palco. O Chrome pede, uma vez, para compartilhar esta aba: é dela que sai esse vídeo.</p><p>Com convidados, há mais duas cenas: Conversa (tecla 6, quem fala em destaque) e Mesa (tecla 7, todos do mesmo tamanho). Quem gerencia a gravação escolhe a cena e o que mostrar, e também grava; um de cada vez. O som tocado dentro da unidade não entra na gravação da sala: para um vídeo com som, compartilhe a aba dele.</p></div>'
       + '<div class="caixa"><h4>Para sair bonito</h4><p>Luz na frente do rosto, nunca atrás. Fone de ouvido, se for mostrar um vídeo com som. A janela do Chrome grande, ou o quadro maior: "Ampliar o quadro" (tecla F), ou recolha as colunas (teclas [ e ]) e puxe para baixo a alça embaixo do quadro. O vídeo sai em ' + esc(S.qualidade) + ' quando o quadro tem esse tamanho na tela. Não minimize a janela durante a gravação.</p></div>'
       + '<div class="caixa"><h4>Onde fica a gravação</h4><p>No botão Gravações, no alto, e no painel (Sala dos professores, aba Estúdio), onde dá para assistir, baixar, ligar a uma unidade e apagar. Só você e a equipe da Falcon veem as suas gravações.</p></div>'
       + '<div class="jan-pe"><button class="btn btn-primary" type="button" data-fechar="1">Entendi</button></div>', true);
@@ -3003,6 +3035,8 @@
       sem_acesso: 'A sua conta não tem acesso a esta sala.',
       cloudflare: 'A Cloudflare não respondeu agora. Tente de novo em instantes.',
       falha: 'Não consegui entrar na sala agora.',
+      so_quem_dirige: 'só quem dirige a sala (o dono ou quem gerencia) manda o quadro.',
+      acao_desconhecida: 'a função da sala no servidor ainda é a versão antiga (falta publicar a estudio-ingresso 1.2).',
     };
     let conn = null, entrando = false, batidaT = null, vigiaT = null, falaT = null, salaT = null;
     let ultimoEu = '', ultimoSec = '', hashSlides = '', conheciEspera = new Set(), ativo = false;
@@ -3018,7 +3052,7 @@
       return /-dono$/.test(pr) ? 'dono' : /-gerente$/.test(pr) ? 'gerente' : 'convidado';
     }
     const dirigeUid = function(uid){ const p = papelDe(uid); return p === 'dono' || p === 'gerente'; };
-    // quem entrou pelo link sem conta: o id na sala vem do servidor ("v-" e o número da entrada, SQL 214)
+    // quem entrou pelo link (sem conta, ou com uma conta que não é da equipe): o id na sala vem do servidor ("v-" e o número da entrada, SQL 214)
     const ehVisitante = function(uid){ return /^v-/.test(String(uid || '')); };
     const convite = function(uid){ return (S.sala.convites || []).find(function(c){ return c.user_id === uid; }) || null; };
     function identidade(uid){
@@ -3169,7 +3203,7 @@
       aplicar(true); renderSala();
     }
     function reentrar(){ const c = conn; conn = null; if(c) c.sair(); S.sala.pessoas = new Map(); setTimeout(entrar, 300); }
-    function sair(){ ativo = false; const c = conn; conn = null; if(c) c.sair(); }
+    function sair(){ ativo = false; if(TX.estado !== 'parado') pararQuadro(); const c = conn; conn = null; if(c) c.sair(); }
 
     // ── quem está ──
     function atualizarPessoas(){
@@ -3192,6 +3226,7 @@
       });
       diag.maxPessoas = Math.max(diag.maxPessoas, novo.size + 1);
       conhecerVisitantes();
+      cuidarQuadro();
       somDaSala(); atualizarTela(); camadas();
       if(gravando()) Mixer.sala();
       aplicar(false); renderDispositivos(); renderTopo(); renderBarra(); renderSala();
@@ -3200,7 +3235,7 @@
       if(!conn) return;
       const L = conn.espera();
       S.sala.espera = L;
-      if(dirige()) L.forEach(function(p){ if(!conheciEspera.has(p.peer)){ conheciEspera.add(p.peer); toast(p.nome + (ehVisitante(p.uid) ? ' (pelo link, sem conta)' : S.sala.convitesLidos && !convite(p.uid) ? ' (da equipe, sem convite)' : '') + ' está na sala de espera. Deixe entrar, ou não, na aba Sala.'); } });
+      if(dirige()) L.forEach(function(p){ if(!conheciEspera.has(p.peer)){ conheciEspera.add(p.peer); toast(p.nome + (ehVisitante(p.uid) ? ' (pelo link)' : S.sala.convitesLidos && !convite(p.uid) ? ' (da equipe, sem convite)' : '') + ' está na sala de espera. Deixe entrar, ou não, na aba Sala.'); } });
       conhecerVisitantes();
       renderSala();
     }
@@ -3222,6 +3257,114 @@
         aplicar(false); renderDispositivos(); renderSala();
         conhecerVisitantes();
       });
+    }
+
+    // ── O QUADRO DA SALA (06/12): quem entrou pelo link não monta a unidade (ela só abre com conta); vê o quadro como
+    //    vídeo, o mesmo que está sendo gravado. Quem manda é o "principal" de quem dirige: a cópia da captura da aba
+    //    (Captura, a mesma da gravação) vai por uma segunda entrada na sala, o "Quadro da sala" (estudio-quadro.html,
+    //    escondida aqui dentro; a função estudio-ingresso entrega o ingresso, ação "quadro"). Liga sozinho quando a
+    //    captura já existe (gravando); senão, no clique de "Deixar entrar" de quem entrou pelo link ou no botão "Mostrar
+    //    o quadro" da aba Sala (o Chrome só pergunta depois de um clique). Desliga 1 minuto depois que a última dessas
+    //    pessoas sai, ou na hora, quando eu deixo de ser o principal. ──
+    const TX = { estado: 'parado', faixa: null, frame: null, erro: '', semVisitasDesde: 0, gen: 0, tentativas: 0, avisado: false };
+    const visitasNaSala = function(){ return S.sala ? Array.from(S.sala.pessoas.keys()).filter(ehVisitante) : []; };
+    const quadroPodeIr = function(){ return !!(S.sala && conn && S.sala.estado === 'dentro' && souPrincipal()); };
+    const quadroPreciso = function(){ return quadroPodeIr() && visitasNaSala().length > 0; };
+    function paginaQuadro(){
+      return new Promise(function(ok, falha){
+        const ja = TX.frame && TX.frame.contentWindow && TX.frame.contentWindow.QuadroSala;
+        if(ja){ ok(ja); return; }
+        if(TX.frame) TX.frame.remove();
+        const f = document.createElement('iframe');
+        f.src = 'estudio-quadro.html?v=1'; f.title = 'Quadro da sala'; f.tabIndex = -1; f.setAttribute('aria-hidden', 'true');
+        f.style.cssText = 'position:fixed;left:-10px;top:-10px;width:1px;height:1px;border:0;opacity:0;pointer-events:none';
+        const prazo = setTimeout(function(){ falha(new Error('a página do quadro não abriu')); }, 20000);
+        f.onload = function(){ clearTimeout(prazo); const q = f.contentWindow && f.contentWindow.QuadroSala; if(q) ok(q); else falha(new Error('a página do quadro não abriu')); };
+        document.body.appendChild(f);
+        TX.frame = f;
+      });
+    }
+    // 1) a captura (pode perguntar ao Chrome: chamar dentro de um clique, se ela ainda não existe)
+    async function mostrarQuadro(){
+      if(TX.estado !== 'parado' || !quadroPodeIr()) return;
+      const gen = ++TX.gen;
+      TX.estado = 'pedindo'; TX.erro = ''; TX.tentativas = 0; renderSala();
+      let copia;
+      try{ copia = await Captura.pegar('quadro'); }
+      catch(e){
+        if(gen !== TX.gen) return;
+        TX.estado = 'parado';
+        TX.erro = e && e.name === 'NotAllowedError' ? 'recusou' : e && e.message === 'outra-aba' ? 'outra-aba' : ((e && e.message) || 'falha');
+        toast(TX.erro === 'recusou' ? 'Sem a permissão do Chrome, quem entrou pelo link não vê o quadro. Para mostrar, clique em "Mostrar o quadro", na aba Sala.'
+          : TX.erro === 'outra-aba' ? 'Escolha ESTA aba (Estúdio · Falcon) na janela do Chrome: quem entrou pelo link vê o quadro desta página.'
+          : 'O quadro não foi para quem entrou pelo link: ' + TX.erro, true);
+        renderSala(); return;
+      }
+      if(gen !== TX.gen){ Captura.soltar('quadro'); return; }
+      copia.getAudioTracks().forEach(function(t){ t.stop(); copia.removeTrack(t); });
+      const faixa = copia.getVideoTracks()[0];
+      // texto nítido (o quadro quase não se mexe) e leve: até 1280 x 720, 15 imagens por segundo
+      try{ faixa.contentHint = 'detail'; }catch(_){}
+      try{ await faixa.applyConstraints({ width: { max: 1280 }, height: { max: 720 }, frameRate: { max: 15 } }); }catch(_){}
+      faixa.addEventListener('ended', function(){ if(TX.faixa === faixa){ pararQuadro(); toast('O Chrome parou de compartilhar a aba: quem entrou pelo link deixou de ver o quadro.', true); } });
+      TX.faixa = faixa;
+      conectarQuadro(gen);
+    }
+    // 2) a entrada do Quadro da sala (de novo sozinha, se cair: a captura continua)
+    async function conectarQuadro(gen){
+      if(gen !== TX.gen || !TX.faixa) return;
+      TX.estado = 'ligando'; renderSala();
+      try{
+        const r = await sb.functions.invoke('estudio-ingresso', { body: { acao: 'quadro', evento: S.ev.id } });
+        let d = r.data; if(r.error){ try{ d = await r.error.context.json(); }catch(_){ d = null; } }
+        if(!d || !d.ok) throw new Error(NOMES_ERRO[d && d.erro] || (d && (d.detalhe || d.erro)) || 'a sala não respondeu');
+        if(gen !== TX.gen) return;
+        const q = await paginaQuadro();
+        if(gen !== TX.gen) return;
+        q.aoMudar(function(st){
+          if(gen !== TX.gen || st !== 'fora' || TX.estado !== 'no_ar') return;
+          if(++TX.tentativas > 5){ pararQuadro(); TX.erro = 'caiu'; toast('A conexão do quadro com quem entrou pelo link caiu várias vezes. Para tentar de novo, clique em "Mostrar o quadro", na aba Sala.', true); renderSala(); return; }
+          TX.estado = 'ligando'; renderSala();
+          setTimeout(function(){ conectarQuadro(gen); }, 3000);
+        });
+        await q.ligar(d.token, TX.faixa);
+        if(gen !== TX.gen){ q.desligar(); return; }
+        TX.estado = 'no_ar'; TX.erro = ''; TX.avisado = false; renderSala();
+      }catch(e){
+        if(gen !== TX.gen) return;
+        console.warn('[sala] quadro', e);
+        pararQuadro();
+        TX.erro = (e && e.message) || String(e);
+        toast('O quadro não foi para quem entrou pelo link: ' + TX.erro, true);
+        renderSala();
+      }
+    }
+    function pararQuadro(){
+      TX.gen++;
+      const q = TX.frame && TX.frame.contentWindow && TX.frame.contentWindow.QuadroSala;
+      if(q) q.desligar();
+      TX.faixa = null;
+      Captura.soltar('quadro');
+      TX.estado = 'parado'; TX.semVisitasDesde = 0; TX.erro = '';
+      renderSala();
+    }
+    // a cada 2 s e quando alguém entra ou sai
+    function cuidarQuadro(){
+      if(!S.sala) return;
+      if(quadroPreciso()){
+        TX.semVisitasDesde = 0;
+        if(TX.estado !== 'parado') return;
+        // gravando, a captura já existe: liga sem perguntar
+        if(Captura.viva()){ mostrarQuadro(); return; }
+        if(!TX.avisado){ TX.avisado = true; toast('Quem entrou pelo link ainda não vê o quadro. Clique em "Mostrar o quadro", na aba Sala.'); renderSala(); }
+        return;
+      }
+      if(!visitasNaSala().length) TX.avisado = false;
+      if(TX.estado === 'parado') return;
+      // outra pessoa que dirige virou o principal (o dono chegou): ela manda o quadro, eu paro
+      if(S.sala.estado === 'dentro' && !souPrincipal()){ pararQuadro(); return; }
+      if(!TX.semVisitasDesde) TX.semVisitasDesde = Date.now();
+      else if(Date.now() - TX.semVisitasDesde > 60000) pararQuadro();
     }
 
     // ── as camadas das outras pessoas no quadro (criadas uma vez por pessoa: o vídeo nunca sai do lugar) ──
@@ -3356,7 +3499,8 @@
       if(para || h !== hashSlides){ hashSlides = h; mandarSlides(para); }
       if(!para) mandarPalcoVisitas();
     }
-    // quem entrou pelo link não recebe o quadro: só quem está no palco (para saber se aparece na gravação)
+    // quem entrou pelo link não recebe as mensagens do quadro (vê o quadro pelo vídeo do Quadro da sala): só quem está
+    // no palco, para saber se aparece na gravação
     let ultimoPv = '';
     function mandarPalcoVisitas(para){
       if(!conn || !S.sala || S.sala.estado !== 'dentro' || !dirige()) return;
@@ -3584,14 +3728,14 @@
     function abrirConvidar(){
       if(!S.ev || (S.sala ? S.sala.papel : 'dono') !== 'dono'){ toast('Só o dono da gravação convida.'); return; }
       janela('<span class="lab">Convidar para a gravação</span><h2>Quem entra nesta sala</h2>'
-        + '<p class="sub">Entram só admins e professores da Falcon, até 7 convidados. O convite chega por e-mail, com o botão para entrar; quem chega passa pela sala de espera até você (ou quem gerencia) deixar entrar.</p>'
+        + '<div class="caixa" id="convVisita"></div>'
+        + '<div class="blk-t" style="margin-top:1.4rem"><span class="lab">Convidar alguém da equipe pelo nome</span></div>'
+        + '<p class="sub">Para admins e professores da Falcon, até 7. O convite chega por e-mail e no sino. É por aqui que você escolhe quem gerencia a gravação (escolhe a cena, quem aparece e também grava).</p>'
         + '<div class="field"><label for="convBusca">Buscar admin ou professor</label><input class="inp" id="convBusca" placeholder="Nome ou e-mail" autocomplete="off"></div>'
         + '<div class="lista-conv" id="convPessoas"><p class="dica" style="padding:.6rem .8rem;margin:0">Carregando…</p></div>'
         + '<div class="field" style="margin-top:1rem"><label for="convPapel">Entra como</label><select class="inp" id="convPapel"><option value="convidado">Convidado: entra fora do palco e aparece na gravação quando quem dirige puser no palco</option><option value="gerente">Gerencia a gravação: escolhe a cena, quem aparece e o que mostrar, e pode gravar</option></select></div>'
         + '<div class="jan-pe" style="margin-top:.2rem"><span class="esp"></span><button class="btn btn-primary" type="button" data-acao="convEnviar" disabled id="convEnviar">Convidar e avisar por e-mail</button></div>'
         + '<div style="height:1.2rem"></div><div class="blk-t"><span class="lab">Já convidados</span><span class="sub" id="convN"></span></div><div id="convLista"></div>'
-        + '<div class="field" style="margin-top:1rem"><label for="convLink">Link da sala</label><div class="link-sala"><input class="inp" id="convLink" readonly value="' + esc(location.origin + location.pathname + '?e=' + S.ev.id) + '"><button class="btn btn-sm" type="button" data-acao="convCopiar">Copiar</button></div><p class="dica">O link só abre para quem foi convidado aqui. Quem não foi vê "Sem acesso".</p></div>'
-        + '<div class="caixa" id="convVisita" style="margin-top:1.2rem"></div>'
         + '<div class="jan-pe"><button class="btn" type="button" data-fechar="1">Fechar</button></div>', true);
       buscarPessoas('');
       pintarConvites();
@@ -3602,20 +3746,20 @@
         pintarLinkVisita();
       });
     }
-    // ── o link para quem não tem conta (SQL 214): só o dono cria, troca e desliga ──
+    // ── o link da sala (SQL 214; um link só para todos desde 06/12): só o dono cria, troca e desliga ──
     let _linkVisita;   // undefined: carregando · null: não abriu · '': sem link · o código
     const urlVisita = function(c){ return location.origin + location.pathname + '?e=' + S.ev.id + '&v=' + c; };
     function pintarLinkVisita(){
       const box = $('#convVisita'); if(!box) return;
       const c = _linkVisita;
-      let h = '<h4>Link para quem não tem conta</h4>';
+      let h = '<h4>Link da sala</h4>';
       if(c === undefined) h += '<p>Carregando…</p>';
       else if(c === null) h += '<p>O link não abriu agora. Feche e abra esta janela de novo.</p>';
-      else if(!c) h += '<p>Para chamar alguém de fora da Falcon (um convidado, um entrevistado), crie um link. Quem abre digita o nome e o cargo e espera na sala de espera até você deixar entrar. Lá dentro, vê e ouve só as pessoas (não vê o quadro nem a plataforma) e só aparece na gravação quando você puser no palco.</p><button class="btn btn-sm btn-primary" type="button" data-acao="linkGerar">Criar o link</button>';
-      else h += '<p>Quem abre este link digita o nome e o cargo e espera na sala de espera até você (ou quem gerencia) deixar entrar. Lá dentro, vê e ouve só as pessoas da sala.</p>'
+      else if(!c) h += '<p>Um link só, para todo mundo: quem tem conta na Falcon entra com a conta; quem não tem digita o nome e o cargo. Todos passam pela sala de espera (menos quem gerencia), e você decide quem entra. Lá dentro, cada um vê o quadro e as pessoas e só aparece na gravação quando você puser no palco.</p><button class="btn btn-sm btn-primary" type="button" data-acao="linkGerar">Criar o link</button>';
+      else h += '<p>Mande este link para quem vai participar, por WhatsApp ou e-mail. Quem tem conta na Falcon entra com a conta; quem não tem digita o nome e o cargo. Todos passam pela sala de espera (menos quem gerencia), e você decide quem entra.</p>'
         + '<div class="link-sala"><input class="inp" id="convLinkVisita" readonly value="' + esc(urlVisita(c)) + '"><button class="btn btn-sm" type="button" data-acao="linkCopiar">Copiar</button></div>'
         + '<div class="duo-bt" style="margin-top:.7rem"><button class="mini-tog" type="button" data-acao="linkTrocar">Trocar por outro link</button><button class="mini-tog" type="button" data-acao="linkDesligar">Desligar o link</button></div>'
-        + '<p class="dica">Trocar ou desligar faz este link parar de abrir. Quem já está na sala continua.</p>';
+        + '<p class="dica">Trocar ou desligar faz este link parar de abrir. Quem já está na sala continua. Quem não é da equipe vê o quadro como um vídeo, que sai do seu computador: o Chrome pede, uma vez, para compartilhar esta aba.</p>';
       box.innerHTML = h;
     }
     async function linkVisitaAcao(acao, bt){
@@ -3757,6 +3901,24 @@
       return '<span class="chip">Fora do palco · a gravação não pega você</span><button class="btn btn-sm" type="button" data-acao="salaPedir">' + IC.erguer + (S.sala.pediu ? 'Cancelar o pedido' : 'Pedir para subir') + '</button>';
     }
 
+    // ── o quadro para quem entrou pelo link (a aba Sala de quem dirige) ──
+    function caixaQuadro(){
+      if(!dirige()) return '';
+      const nv = visitasNaSala().length;
+      if(!souPrincipal()){
+        if(!nv) return '';
+        const ds = presentes().filter(dirigeUid), pr = ds.indexOf(S.sala.dono) >= 0 ? S.sala.dono : ds.sort()[0];
+        return '<div class="caixa"><h4>Quem entrou pelo link</h4><p>Vê o quadro como um vídeo, que sai do computador de ' + esc(identidade(pr).nome) + '.</p></div>';
+      }
+      if(TX.estado === 'no_ar') return nv ? '<div class="caixa"><h4>Quem entrou pelo link vê o quadro</h4><p>Como um vídeo, que sai deste computador: é o mesmo que está sendo gravado. ' + (nv === 1 ? '1 pessoa vendo.' : nv + ' pessoas vendo.') + '</p></div>' : '';
+      if(TX.estado === 'pedindo') return '<div class="caixa ouro"><h4>Quadro para quem entrou pelo link</h4><p>Na janela do Chrome, escolha esta aba (Estúdio · Falcon) e clique em Compartilhar.</p></div>';
+      if(TX.estado === 'ligando') return '<div class="caixa"><h4>Quadro para quem entrou pelo link</h4><p>Ligando…</p></div>';
+      if(!nv) return '';
+      return '<div class="caixa ouro"><h4>Quem entrou pelo link não vê o quadro</h4><p>A unidade só abre com conta, então essa pessoa vê o quadro como um vídeo, que sai deste computador. Clique abaixo e, na janela do Chrome, escolha esta aba (Estúdio · Falcon) e clique em Compartilhar. É a mesma permissão de quando você grava.</p>'
+        + (TX.erro && TX.erro !== 'recusou' && TX.erro !== 'outra-aba' ? '<p class="dica">Da última vez: ' + esc(TX.erro) + '</p>' : '')
+        + '<button class="btn btn-sm btn-primary" type="button" data-acao="mostrarQuadro">Mostrar o quadro</button></div>';
+    }
+
     // ── a checagem (aba Checagem) ──
     function checagem(){
       const L = [];
@@ -3766,6 +3928,7 @@
       if(S.sala.pessoas.size) L.push(['at', 'Use fone de ouvido: sem ele, a voz da sala sai pela caixa e volta pelo seu microfone.']);
       if(dirige() && S.conteudo === 'unidade') L.push(['at', 'Na sala, o som tocado dentro da unidade (vídeos e áudios) não entra na gravação. Para mostrar um vídeo com som, compartilhe a aba dele.']);
       if(S.sala.somBloqueado) L.push(['at', 'O Chrome segurou o som da sala: clique em "Ouvir a sala", na aba Sala.']);
+      if(quadroPreciso() && TX.estado !== 'no_ar') L.push(['at', 'Quem entrou pelo link ainda não vê o quadro: clique em "Mostrar o quadro", na aba Sala.']);
       return L;
     }
 
@@ -3779,6 +3942,7 @@
       const go = gravandoOutro();
       if(go) h += '<div class="caixa verm"><p><b>' + esc(go.nome) + '</b> está ' + (go.st === 'pausado' ? 'com a gravação em pausa' : 'gravando') + '. Quem está no palco aparece e é ouvido.</p></div>';
       if(dirige() && X.espera.length) h += '<div class="caixa ouro"><h4>Sala de espera</h4>' + X.espera.map(function(p){ return '<div class="pess solta"><span class="av"><span class="ini">' + esc(iniciais(p.nome)) + '</span></span><div class="tx"><b>' + esc(p.nome) + '</b><span>' + (ehVisitante(p.uid) ? rotuloVisitante(p.uid) + ' · quer entrar' : X.convitesLidos && !convite(p.uid) ? 'quer entrar sem convite (é da equipe da Falcon)' : 'quer entrar') + '</span></div></div><div class="duo-bt"><button class="btn btn-sm btn-primary" type="button" data-aceitar="' + esc(p.peer) + '">Deixar entrar</button><button class="btn btn-sm" type="button" data-recusar="' + esc(p.peer) + '">Recusar</button></div>'; }).join('') + '</div>';
+      h += caixaQuadro();
       const pedidos = Array.from(X.pessoas.keys()).filter(function(u){ const p = X.pessoas.get(u); return p.pediu && X.palco.indexOf(u) < 0; });
       if(dirige() && pedidos.length) h += '<div class="caixa ouro"><h4>Pediu para subir ao palco</h4>' + pedidos.map(function(u){ return '<div class="pess solta">' + retrato(u) + '<div class="tx"><b>' + esc(identidade(u).nome) + '</b><span>está fora do palco, na sala</span></div></div><div class="duo-bt"><button class="btn btn-sm btn-primary" type="button" data-palco="' + esc(u) + '">Pôr no palco</button><button class="btn btn-sm" type="button" data-negar="' + esc(u) + '">Agora não</button></div>'; }).join('') + '</div>';
       const nPalco = noPalco().length;
@@ -3822,6 +3986,7 @@
       const g = gravandoOutro(), k = g ? g.por + g.st : '';
       if(k !== _gravaVisto){ _gravaVisto = k; renderTopo(); renderBarra(); renderSala(); }
       if(S.sala.estado === 'esperando') verEspera();
+      cuidarQuadro();
     }
 
     // ── cliques e campos ──
@@ -3831,18 +3996,26 @@
       if(ac === 'linkGerar' || ac === 'linkTrocar'){ linkVisitaAcao('gerar', a); return true; }
       if(ac === 'linkDesligar'){ linkVisitaAcao('desligar', a); return true; }
       if(ac === 'linkCopiar'){ const i = $('#convLinkVisita'); if(navigator.clipboard) navigator.clipboard.writeText(i.value).then(function(){ toast('Link copiado.'); }, function(){ i.select(); toast('Selecionei o link: copie com Cmd+C (ou Ctrl+C).'); }); else { i.select(); toast('Selecionei o link: copie com Cmd+C (ou Ctrl+C).'); } return true; }
-      if(ac === 'convCopiar'){ const i = $('#convLink'); if(navigator.clipboard) navigator.clipboard.writeText(i.value).then(function(){ toast('Link copiado.'); }, function(){ i.select(); toast('Selecionei o link: copie com Cmd+C (ou Ctrl+C).'); }); else { i.select(); toast('Selecionei o link: copie com Cmd+C (ou Ctrl+C).'); } return true; }
       if(!S.sala) return false;
       if(ac === 'salaPedir'){ pedir(); return true; }
       if(ac === 'salaEntrar'){ entrar(); return true; }
       if(ac === 'salaOuvir'){ liberarSom(); return true; }
+      if(ac === 'mostrarQuadro'){ mostrarQuadro(); return true; }
       if(ac === 'seguirFala'){ S.sala.seguirFala = !S.sala.seguirFala; S.sala.falaCena = ''; aplicar(true); renderCenas(); salvarEvento(); return true; }
       return false;
     }
     function clique(t){
       const pa = t.closest('[data-palco]'); if(pa){ palco(pa.dataset.palco); return true; }
       const de = t.closest('[data-dest]'); if(de){ destacar(de.dataset.dest); return true; }
-      const ac = t.closest('[data-aceitar]'); if(ac){ if(conn) conn.aceitar(ac.dataset.aceitar); S.sala.espera = S.sala.espera.filter(function(p){ return p.peer !== ac.dataset.aceitar; }); renderSala(); return true; }
+      const ac = t.closest('[data-aceitar]');
+      if(ac){
+        const w = S.sala.espera.find(function(p){ return p.peer === ac.dataset.aceitar; });
+        if(conn) conn.aceitar(ac.dataset.aceitar);
+        S.sala.espera = S.sala.espera.filter(function(p){ return p.peer !== ac.dataset.aceitar; });
+        // quem entra pelo link vê o quadro como vídeo: no mesmo clique, para o Chrome poder perguntar
+        if(w && ehVisitante(w.uid) && TX.estado === 'parado') mostrarQuadro();
+        renderSala(); return true;
+      }
       const re = t.closest('[data-recusar]'); if(re){ if(conn) conn.recusar(re.dataset.recusar); S.sala.espera = S.sala.espera.filter(function(p){ return p.peer !== re.dataset.recusar; }); renderSala(); return true; }
       const ng = t.closest('[data-negar]'); if(ng){ const p = S.sala.pessoas.get(ng.dataset.negar); if(p) p.pediu = false; if(conn) conn.enviar('negar', { uid: ng.dataset.negar }, { para: [ng.dataset.negar] }); renderSala(); renderDispositivos(); return true; }
       const si = t.closest('[data-silenciar]'); if(si){ const peer = pessoaPeer(si.dataset.silenciar); if(peer && conn){ conn.silenciar(peer); toast('Microfone de ' + identidade(si.dataset.silenciar).nome + ' desligado. Só a pessoa liga de novo.'); } return true; }

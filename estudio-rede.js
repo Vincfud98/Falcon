@@ -7,9 +7,11 @@
    Mensagens: o RealtimeKit aceita valores simples e umas 5 por segundo; aqui cada mensagem vira { j: JSON } e passa por
    uma fila de no máximo 4 por segundo, em que as do mesmo assunto (a rolagem, o apontador, o quadro) ficam só com a
    última.
-   Quem entrou pelo link sem conta (SQL 214: o id dele na sala começa com "v-") vê só as pessoas: o que é do quadro (a
-   unidade, os slides, os traços, a rolagem) vai só para a equipe ({ so: 'equipe' }) e o palco vai à parte para essas
-   pessoas ({ so: 'visitas' }). Quem recebe cada uma é decidido na hora de mandar, não na hora de entrar na fila. */
+   Quem entrou pelo link (SQL 214: o id dele na sala começa com "v-") não monta a unidade: vê o quadro como VÍDEO, que o
+   computador de quem dirige manda por uma segunda entrada na sala, o "Quadro da sala" (id "q-...", estudio-quadro.html).
+   Por isso o que é do quadro (a unidade, os slides, os traços, a rolagem) vai só para a equipe ({ so: 'equipe' }), o
+   palco vai à parte para quem entrou pelo link ({ so: 'visitas' }) e o Quadro da sala não aparece como pessoa: sai de
+   pessoas() e vem por quadro(). Quem recebe cada mensagem é decidido na hora de mandar, não na hora de entrar na fila. */
 (function(){
   'use strict';
   const SDK = 'vendor/realtimekit-2.2.0.js';
@@ -30,6 +32,8 @@
 
   // quem entrou pelo link sem conta (o id na sala vem do servidor: "v-" e o número da entrada)
   const ehVisita = function(p){ return /^v-/.test(String(p.customParticipantId || '')); };
+  // o Quadro da sala (o vídeo do quadro para quem entrou pelo link): não é pessoa
+  const ehQuadro = function(p){ return /^q-/.test(String(p.customParticipantId || '')); };
 
   // uma pessoa da sala, como o estúdio enxerga
   function pessoaDe(p){
@@ -99,10 +103,11 @@
       let para = m.para;
       if(m.so){
         // decidido agora: quem está na sala neste momento
-        const todos = Array.from(P.joined.values()), vis = todos.filter(ehVisita);
-        if(m.so === 'visitas') para = vis.map(function(p){ return p.id; });
-        else if(vis.length) para = todos.filter(function(p){ return !ehVisita(p); }).map(function(p){ return p.id; });
-        if((m.so === 'visitas' || vis.length) && !para.length){ tique = setTimeout(bombear, 0); return; }   // ninguém para receber: não gasta a vez
+        const todos = Array.from(P.joined.values());
+        const quer = todos.filter(m.so === 'visitas' ? ehVisita : function(p){ return !ehVisita(p) && !ehQuadro(p); });
+        // para todos (sem lista) só quando a mensagem é da equipe e só há equipe na sala
+        para = m.so === 'equipe' && quer.length === todos.length ? null : quer.map(function(p){ return p.id; });
+        if(para && !para.length){ tique = setTimeout(bombear, 0); return; }   // ninguém para receber: não gasta a vez
       }
       enviados.push(agora);
       const alvo = para && para.length ? { participantIds: para } : undefined;
@@ -159,7 +164,9 @@
     const conn = {
       eu: function(){ return { peer: eu.id, uid: eu.customParticipantId || eu.userId || eu.id, preset: eu.presetName || '' }; },
       estado: function(){ const st = eu.roomState; return st === 'joined' ? 'dentro' : st === 'waitlisted' ? 'esperando' : st === 'init' ? 'entrando' : 'fora'; },
-      pessoas: function(){ return Array.from(P.joined.values()).map(pessoaDe); },
+      pessoas: function(){ return Array.from(P.joined.values()).filter(function(p){ return !ehQuadro(p); }).map(pessoaDe); },
+      // o vídeo do quadro (para quem entrou pelo link): o do Quadro da sala que estiver mandando imagem
+      quadro: function(){ const q = Array.from(P.joined.values()).find(function(p){ return ehQuadro(p) && p.videoEnabled && p.videoTrack; }); return q ? q.videoTrack : null; },
       espera: function(){ return Array.from(P.waitlisted.values()).map(function(p){ return { peer: p.id, uid: p.customParticipantId || p.id, nome: p.name || '', foto: p.picture || '' }; }); },
       aceitar: function(peer){ try{ P.acceptWaitingRoomRequest(peer); }catch(e){ console.warn('[sala] aceitar', e && e.message); } },
       recusar: function(peer){ return P.rejectWaitingRoomRequest(peer).catch(function(e){ console.warn('[sala] recusar', e && e.message); }); },

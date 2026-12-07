@@ -1,11 +1,15 @@
-/* Falcon · Estúdio: quem entra pelo LINK, sem conta (04/12/2026; SQL 214 + função estudio-ingresso v1.1).
-   O dono do evento cria, na janela Convidar, um link com um código secreto (estudio.html?e=<evento>&v=<código>). Quem
-   abre o link sem conta (ou com uma conta que não é da equipe nem foi convidada) digita o nome (obrigatório) e o cargo
-   (pode ficar vazio), vê como aparece na câmera e pede para entrar. A pessoa fica na sala de espera até o dono (ou quem
-   gerencia) deixar. Lá dentro ela vê e ouve SÓ as pessoas da sala: não vê o quadro, a unidade, os slides nem a tela
-   compartilhada (essas mensagens nem chegam a ela: estudio-rede.js manda o quadro só para a equipe). Liga e desliga a
-   câmera e o microfone, pede para subir ao palco e sai. Não grava, não dirige, não compartilha a tela, não convida.
-   Quem já tem conta e está logado entra com o nome e a foto da conta (quem decide é a função, no servidor).
+/* Falcon · Estúdio: quem entra pelo LINK DA SALA (04/12/2026; v2 06/12/2026; SQL 214 + função estudio-ingresso v1.2).
+   Um link só, para todo mundo (estudio.html?e=<evento>&v=<código>), que o dono do evento cria na janela Convidar.
+   Quem abre o link:
+   - sem conta: digita o nome (obrigatório) e o cargo (pode ficar vazio). Não precisa criar conta para entrar;
+   - com conta: clica em "Tenho conta" e entra ali mesmo (e-mail e senha, ou Google); a página recarrega. Se a conta é
+     da equipe e tem papel no evento, abre o estúdio completo (estudio.js); se não (um aluno, por exemplo), volta aqui,
+     com o nome e a foto da conta (quem decide é a função, no servidor).
+   Vê como aparece na câmera e pede para entrar; fica na sala de espera até o dono (ou quem gerencia) deixar.
+   Lá dentro vê o QUADRO (o que está no ar: a unidade, os slides, a tela) como vídeo, ao lado das pessoas da sala. Esse
+   vídeo sai do computador de quem dirige, por uma segunda entrada na sala, o "Quadro da sala" (estudio-quadro.js).
+   Liga e desliga a câmera e o microfone, pede para subir ao palco (no palco, aparece na gravação) e sai. Não grava,
+   não dirige, não compartilha a tela, não convida.
    O estúdio (estudio.js) chama EstudioVisita.abrir quando o link tem v= e não há conta, ou a conta não tem papel no
    evento. */
 (function(){
@@ -25,6 +29,9 @@
     erguer: '<svg class="ic" viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-4 0M14 10V4a2 2 0 0 0-4 0v2M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-6-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>',
     ajustes: '<svg class="ic" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>',
     som: '<svg class="ic" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>',
+    cheia: '<svg class="ic" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>',
+    sairCheia: '<svg class="ic" viewBox="0 0 24 24"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>',
+    google: '<svg class="ic-g" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>',
   };
   const ERROS = {
     link_invalido: ['Este link não vale mais', '<p>Quem organiza a gravação trocou ou desligou o link. Peça o link novo a essa pessoa.</p>'],
@@ -59,6 +66,7 @@
     $('#janelas').addEventListener('click', clique);
     document.addEventListener('change', mudou);
     window.addEventListener('resize', medirGrade);
+    document.addEventListener('fullscreenchange', mudouTelaCheia);
     window.addEventListener('pagehide', function(){ if(X && X.conn){ const c = X.conn; X.conn = null; c.sair(); } });
     $('#carregando').hidden = true;
   }
@@ -150,7 +158,7 @@
       + '<button class="rbtn ' + (X.camOn && camOk ? '' : 'off') + '" type="button" data-va="cam" title="' + (X.camOn ? 'Desligar a câmera' : 'Ligar a câmera') + '" aria-label="' + (X.camOn ? 'Desligar a câmera' : 'Ligar a câmera') + '"' + (camOk ? '' : ' disabled') + '>' + (X.camOn && camOk ? IC.cam : IC.camOff) + '</button>';
   }
 
-  // ── 1. o formulário: nome, cargo e a câmera ──
+  // ── 1. o formulário: a câmera à esquerda; à direita, "Entrar sem conta" (nome e cargo) ou "Tenho conta" ──
   function formulario(){
     X.fase = 'form';
     $('#vsCtrl').hidden = true;
@@ -158,26 +166,80 @@
     $('#vsCorpo').innerHTML = '<div class="vs-entrada">'
       + '<div class="vs-col-cam"><div class="espera-cam vs-previa"><span class="cam-ini" id="vsPreviaIni"></span><video autoplay muted playsinline id="vsPrevia" hidden></video></div>'
       + '<div class="vs-previa-bts" id="vsPreviaBts"></div><p class="dica" id="vsPreviaDica"></p><div id="vsAparelhos"></div></div>'
-      + '<form class="vs-col-form" id="vsForm" novalidate><span class="lab">Convite para uma gravação</span><h1>Entrar na gravação</h1>'
-      + '<p class="sub"><b>' + esc(i.dono_nome || 'Um professor da Falcon') + '</b> chamou você para <b>' + esc(i.titulo || 'uma gravação') + '</b>' + (i.quando ? ', ' + esc(quando(i.quando)) : '') + '. Você vê e ouve as pessoas da sala; quem dirige decide quando você entra e quando aparece na gravação.</p>'
-      + (conta
+      + '<form class="vs-col-form" id="vsForm" novalidate><span class="lab">Convite para uma gravação</span><h1>Entrar na sala</h1>'
+      + '<p class="sub"><b>' + esc(i.dono_nome || 'Um professor da Falcon') + '</b> chamou você para <b>' + esc(i.titulo || 'uma gravação') + '</b>' + (i.quando ? ', ' + esc(quando(i.quando)) : '') + '. Lá dentro você vê o quadro (a aula, os slides, a tela) e as pessoas da sala; quem dirige decide quando você entra e quando aparece na gravação.</p>'
+      + (X.sessao ? '' : '<div class="seg vs-modo" role="tablist" aria-label="Como entrar">'
+        + '<button type="button" role="tab" data-va="modo" data-m="sem" aria-selected="' + (X.modo === 'sem') + '"' + (X.modo === 'sem' ? ' class="on"' : '') + '>Entrar sem conta</button>'
+        + '<button type="button" role="tab" data-va="modo" data-m="conta" aria-selected="' + (X.modo === 'conta') + '"' + (X.modo === 'conta' ? ' class="on"' : '') + '>Tenho conta</button></div>')
+      + '<div id="vsModo">' + (X.modo === 'conta' && !X.sessao ? camposConta() : camposSemConta(conta)) + '</div>'
+      + '</form></div>';
+    $('#vsForm').addEventListener('submit', function(e){ e.preventDefault(); if(X.modo === 'conta' && !X.sessao) entrarComConta(); else pedirParaEntrar(); });
+    ligarCampos();
+    cabecalho();
+    pintarPrevia();
+    if(!X.cam && !X.ligando) ligarAparelhos();
+  }
+  // sem conta (ou já logado numa conta que não é da equipe): o nome e o cargo
+  function camposSemConta(conta){
+    return (conta
         ? '<div class="caixa"><p>Você entra com a sua conta da Falcon, como <b>' + esc(conta) + '</b>.</p></div>'
         : '<div class="field"><label for="vsNome">Seu nome</label><input class="inp" id="vsNome" maxlength="60" autocomplete="name" required value="' + esc(X.nome) + '" placeholder="Como deve aparecer na gravação"></div>')
       + '<div class="field"><label for="vsCargo">Cargo <span class="opc">pode ficar em branco</span></label><input class="inp" id="vsCargo" maxlength="80" autocomplete="organization-title" value="' + esc(X.cargo) + '" placeholder="Ex.: Diplomata, professora de Direito"></div>'
       + '<p class="dica">O nome e o cargo aparecem para quem está na sala e embaixo da sua câmera, na gravação.</p>'
       + '<p class="vs-erro" id="vsErro" role="alert" hidden></p>'
-      + '<div class="vs-bts"><button class="btn btn-primary" type="submit" id="vsEntrar">Pedir para entrar</button></div>'
-      + (X.sessao ? '' : '<p class="vs-conta">Já tem conta na Falcon? <a href="index.html" target="_blank" rel="noopener">Entre nela</a> (abre em outra aba) e depois <button type="button" class="vs-link" data-va="recarregar">volte e continue por aqui</button>.</p>')
-      + '</form></div>';
-    $('#vsForm').addEventListener('submit', function(e){ e.preventDefault(); pedirParaEntrar(); });
+      + '<div class="vs-bts"><button class="btn btn-primary" type="submit" id="vsEntrar">Pedir para entrar</button></div>';
+  }
+  // tenho conta: entra na conta aqui mesmo e a página recarrega, no mesmo link
+  function camposConta(){
+    return '<div class="field"><label for="vsEmail">E-mail da conta</label><input class="inp" id="vsEmail" type="email" maxlength="120" autocomplete="username" inputmode="email"></div>'
+      + '<div class="field"><label for="vsSenha">Senha</label><input class="inp" id="vsSenha" type="password" maxlength="200" autocomplete="current-password"></div>'
+      + '<p class="vs-erro" id="vsErro" role="alert" hidden></p>'
+      + '<div class="vs-bts"><button class="btn btn-primary" type="submit" id="vsEntrar">Entrar e continuar</button>'
+      + '<button class="btn vs-google" type="button" data-va="google" id="vsGoogle">' + IC.google + 'Entrar com o Google</button></div>'
+      + '<p class="dica vs-conta-dica">Depois de entrar, você volta para esta mesma sala. Esqueceu a senha? <a href="index.html" target="_blank" rel="noopener">Abra a Falcon em outra aba</a> e use "Esqueci minha senha".</p>';
+  }
+  function ligarCampos(){
     const n = $('#vsNome');
     if(n){
       n.addEventListener('input', function(){ $('#vsErro').hidden = true; const ini = $('#vsPreviaIni'); if(ini) ini.textContent = iniciais(n.value) || '·'; });
       if(!n.value) n.focus();
     }
-    cabecalho();
-    pintarPrevia();
-    if(!X.cam && !X.ligando) ligarAparelhos();
+    $$('#vsEmail, #vsSenha').forEach(function(c){ c.addEventListener('input', function(){ $('#vsErro').hidden = true; }); });
+    const em = $('#vsEmail'); if(em) em.focus();
+  }
+  function trocarModo(m){
+    if(X.entrando || X.modo === m) return;
+    const n = $('#vsNome'), c = $('#vsCargo');
+    if(n) X.nome = limpo(n.value, 60);
+    if(c) X.cargo = limpo(c.value, 80);
+    X.modo = m;
+    $$('.vs-modo button').forEach(function(b){ const on = b.dataset.m === m; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
+    $('#vsModo').innerHTML = m === 'conta' ? camposConta() : camposSemConta('');
+    ligarCampos();
+  }
+  async function entrarComConta(){
+    if(X.entrando) return;
+    const email = String(($('#vsEmail') || {}).value || '').trim().toLowerCase(), senha = String(($('#vsSenha') || {}).value || '');
+    if(!email || !senha){ erroForm('Escreva o e-mail e a senha da sua conta da Falcon.'); return; }
+    X.entrando = true;
+    const b = $('#vsEntrar'); if(b){ b.disabled = true; b.textContent = 'Entrando…'; }
+    let r = null;
+    try{ r = await sb.auth.signInWithPassword({ email: email, password: senha }); }catch(e){ r = { error: e }; }
+    if(r && !r.error && r.data && r.data.session){ location.reload(); return; }
+    X.entrando = false;
+    if(b){ b.disabled = false; b.textContent = 'Entrar e continuar'; }
+    const msg = String((r && r.error && r.error.message) || '');
+    erroForm(/invalid login|credentials/i.test(msg) ? 'E-mail ou senha incorretos.'
+      : /confirm/i.test(msg) ? 'Este e-mail ainda não foi confirmado. Abra o e-mail da Falcon, confirme e tente de novo.'
+      : 'Não consegui entrar agora. Confira a internet e tente de novo.');
+  }
+  // o Google volta para este mesmo endereço (com o evento e o código), já com a conta
+  async function entrarGoogle(b){
+    if(X.entrando) return;
+    X.entrando = true; b.disabled = true;
+    let r = null;
+    try{ r = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname + location.search } }); }catch(e){ r = { error: e }; }
+    if(r && r.error){ X.entrando = false; b.disabled = false; erroForm('Não consegui abrir o login do Google. Tente de novo, ou entre com o e-mail e a senha.'); }
   }
   function quando(iso){
     const d = new Date(iso); if(isNaN(d)) return '';
@@ -252,12 +314,17 @@
     pintarPrevia();
   }
 
-  // ── 4. dentro: só as pessoas ──
+  // ── 4. dentro: o quadro (em vídeo) e as pessoas ao lado ──
   function dentro(antes){
     X.fase = 'dentro';
     X.chegada = performance.now();
     if(antes === 'esperando') toast('Você entrou na sala. Você começa fora do palco: a sala vê e ouve você; a gravação, não.');
-    $('#vsCorpo').innerHTML = '<div class="vs-grade" id="vsGrade"></div>';
+    // sem o quadro no ar, as pessoas ocupam tudo; quando o quadro chega, ele fica grande e as pessoas vão para o lado
+    $('#vsCorpo').innerHTML = '<div class="vs-sala" id="vsSala">'
+      + '<div class="vs-quadro" id="vsQuadro"><video autoplay muted playsinline id="vsQuadroV"></video>'
+      + '<button class="rbtn vs-cheia" type="button" data-va="cheia" id="vsCheia" title="Tela cheia" aria-label="Ver o quadro em tela cheia">' + IC.cheia + '</button></div>'
+      + '<div class="vs-gente"><p class="vs-sem-quadro">O quadro (a aula, os slides, a tela) aparece aqui quando quem dirige começar a mostrar.</p><div class="vs-grade" id="vsGrade"></div></div>'
+      + '</div>';
     $('#vsCtrl').hidden = false;
     cabecalho();
     atualizarPessoas();
@@ -282,7 +349,32 @@
     }
     antes.forEach(function(p, uid){ if(!novo.has(uid) && X.grava && X.grava.por === uid) X.grava = null; });
     X.pessoas = novo;
-    somDaSala(); pintarGrade(); pintarBarra(); pintarGrava();
+    pintarQuadro(); somDaSala(); pintarGrade(); pintarBarra(); pintarGrava();
+  }
+  // o quadro: o vídeo que o "Quadro da sala" (o computador de quem dirige) manda; o vídeo nasce uma vez e só troca a faixa
+  function pintarQuadro(){
+    const sala = $('#vsSala'); if(!sala) return;
+    const tr = X.conn ? X.conn.quadro() : null;
+    const v = $('#vsQuadroV');
+    if(tr){ if(v._track !== tr){ v._track = tr; v.srcObject = new MediaStream([tr]); v.play().catch(function(){}); } }
+    else if(v._track){ v._track = null; v.srcObject = null; }
+    const com = !!tr;
+    if(sala.classList.contains('com-quadro') === com) return;
+    sala.classList.toggle('com-quadro', com);
+    if(!com && document.fullscreenElement) document.exitFullscreen().catch(function(){});
+    medirGrade();
+  }
+  function telaCheia(){
+    const q = $('#vsQuadro'); if(!q) return;
+    if(document.fullscreenElement) document.exitFullscreen().catch(function(){});
+    else if(q.requestFullscreen) q.requestFullscreen().catch(function(){ toast('O navegador não deixou abrir em tela cheia.', true); });
+  }
+  function mudouTelaCheia(){
+    const b = $('#vsCheia'); if(!b) return;
+    const on = !!document.fullscreenElement;
+    b.innerHTML = on ? IC.sairCheia : IC.cheia;
+    b.title = on ? 'Sair da tela cheia' : 'Tela cheia';
+    b.setAttribute('aria-label', on ? 'Sair da tela cheia' : 'Ver o quadro em tela cheia');
   }
   const dirigeUid = function(uid){ const p = X.pessoas.get(uid); return !!p && /-(dono|gerente)$/.test(p.preset || ''); };
   // o nome: quem entrou pelo link aparece com o nome que o servidor guardou (o da entrada); a equipe, com o que mandou
@@ -482,6 +574,9 @@
     const b = t.closest('[data-va]'); if(!b) return;
     const a = b.dataset.va;
     if(a === 'recarregar'){ location.reload(); return; }
+    if(a === 'modo'){ trocarModo(b.dataset.m === 'conta' ? 'conta' : 'sem'); return; }
+    if(a === 'google'){ entrarGoogle(b); return; }
+    if(a === 'cheia'){ telaCheia(); return; }
     if(a === 'sair'){ sair(); return; }
     if(a === 'fechar'){ fecharJanela(); return; }
     if(a === 'mic'){ X.micOn = !X.micOn; aplicarLigados(); mandarMidia(); pintarPrevia(); pintarBarra(); pintarGrade(); return; }
@@ -505,6 +600,7 @@
     clearInterval(X.vigiaT); clearInterval(X.falaT);
     const c = X.conn; X.conn = null; if(c) c.sair();
     X.pessoas = new Map(); X.grava = null;
+    if(document.fullscreenElement) document.exitFullscreen().catch(function(){});
     X.analisadores.forEach(function(a){ try{ a.src.disconnect(); }catch(_){} }); X.analisadores.clear();
     const box = $('#vsSom'); if(box){ $$('audio', box).forEach(function(a){ a.srcObject = null; a.remove(); }); }
     pararAparelhos();
@@ -525,7 +621,7 @@
       evento: o.evento, codigo: o.codigo, sessao: o.sessao || null, info: null,
       contaNome: o.sessao ? limpo(md.full_name || md.name || '', 60) : '',
       nome: limpo(guardado.nome, 60), cargo: limpo(guardado.cargo, 80), foto: '', comConta: !!o.sessao,
-      uid: '', dono: '', token: '', fase: 'abrindo', entrando: false, quedas: 0,
+      uid: '', dono: '', token: '', fase: 'abrindo', modo: 'sem', entrando: false, quedas: 0,
       cam: null, camOn: true, micOn: true, camId: '', micId: '', cams: [], mics: [], espelho: espelho, semAparelho: '', ligando: false,
       conn: null, pessoas: new Map(), palco: [], destaque: '', v: -1, pediu: false, grava: null, somBloqueado: false,
       falando: '', analisadores: new Map(), ac: null, ultimoEu: '', chegada: 0, vigiaT: null, falaT: null,
