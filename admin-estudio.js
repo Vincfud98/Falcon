@@ -248,7 +248,7 @@
       const onde = [nomeMateria(c, v.subject_id), nomeUnidade(c, v.subject_id, v.unit_id)].filter(Boolean).join(' · ');
       h += '<tr data-conv="' + esc(v.evento_id) + '"><td><span class="est-tit">' + esc(v.titulo) + '</span><span class="est-sub">' + esc([onde, v.quando ? data(v.quando, true) : 'Sem data marcada'].filter(Boolean).join(' · ')) + '</span></td>'
         + '<td>' + esc(v.dono_nome || '') + '</td>'
-        + '<td><span class="est-chip' + (v.papel === 'gerente' ? ' ok' : '') + '">' + (v.papel === 'gerente' ? 'Gerencia a gravação' : 'Convidado') + '</span>' + (v.situacao === 'aceito' ? '<span class="est-sub">você já entrou uma vez</span>' : '') + '</td>'
+        + '<td><span class="est-chip' + (v.papel === 'gerente' ? ' ok' : '') + '">' + (v.papel === 'gerente' ? 'Gerência' : v.papel === 'equipe' ? 'Equipe' : 'Convidado') + '</span>' + (v.situacao === 'aceito' ? '<span class="est-sub">você já entrou uma vez</span>' : '') + '</td>'
         + '<td class="est-ac"><button type="button" class="btn btn-sm" data-est="entrarConv" data-id="' + esc(v.evento_id) + '">Entrar no estúdio</button>'
         + '<button type="button" class="est-ico perigo" data-est="recusarConv" data-id="' + esc(v.evento_id) + '" title="Recusar o convite" aria-label="Recusar o convite">' + IC.x + '</button></td></tr>';
     });

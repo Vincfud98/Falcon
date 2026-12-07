@@ -26,6 +26,7 @@
     micOff: '<svg class="ic" viewBox="0 0 24 24"><path d="M1 1l22 22M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V5a3 3 0 0 0-5.94-.6M17 16.95A7 7 0 0 1 5 12v-1m14 0v1a7 7 0 0 1-.11 1.23M12 19v3"/></svg>',
     cam: '<svg class="ic" viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-4v12l-6-4z"/></svg>',
     camOff: '<svg class="ic" viewBox="0 0 24 24"><path d="M1 1l22 22M16 16v1a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2m4 0h4a2 2 0 0 1 2 2v3l6-4v12"/></svg>',
+    tela: '<svg class="ic" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>',
     erguer: '<svg class="ic" viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-4 0M14 10V4a2 2 0 0 0-4 0v2M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-6-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>',
     ajustes: '<svg class="ic" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>',
     som: '<svg class="ic" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>',
@@ -276,6 +277,7 @@
       c.on('estado', mudouEstado);
       c.on('pessoas', atualizarPessoas);
       c.on('mensagem', receber);
+      c.on('minhaTela', function(on){ if(!on && X.minha) soltouTela('Você parou de apresentar a tela.'); });
       c.on('calado', function(){ X.micOn = false; aplicarLigados(); mandarMidia(); pintarBarra(); pintarGrade(); toast('Quem dirige a gravação desligou o seu microfone. Para falar de novo, ligue no botão do microfone, embaixo.'); });
       mudouEstado(c.estado());
     }catch(e){
@@ -294,6 +296,7 @@
     else if(X.fase === 'dentro' || X.fase === 'esperando'){
       // caiu: tenta de novo sozinho, com o mesmo ingresso (quem já entrou não volta para a sala de espera)
       const c = X.conn; X.conn = null; if(c) c.sair();
+      if(X.minha){ X.minha = null; toast('A sua tela parou de ir para a sala. Quando a sala voltar, peça de novo.', true); }
       X.quedas = (X.quedas || 0) + 1;
       if(X.quedas > 5){ aviso('A conexão caiu', '<p>A conexão com a sala caiu várias vezes. Confira a internet e entre de novo.</p>', btNovo); return; }
       toast('A conexão com a sala caiu. Entrando de novo…', true);
@@ -399,6 +402,12 @@
       const agora = noPalco(X.uid);
       if(agora && X.pediu){ X.pediu = false; mandarEu(); }
       if(agora !== antes) toast(agora ? 'Você subiu ao palco: aparece e é ouvido na gravação.' : 'Você saiu do palco: continua na sala, vendo e conversando, mas fora da gravação.');
+      // a tela (07/12): quem dirige deixou (ou deixou de deixar) você apresentar
+      const okAntes = X.telaOk.indexOf(X.uid) >= 0;
+      X.telaOk = Array.isArray(o.telaOk) ? o.telaOk.filter(function(u){ return typeof u === 'string'; }).slice(0, 20) : [];
+      const ok = X.telaOk.indexOf(X.uid) >= 0;
+      if(ok && !okAntes){ X.pediuTela = false; mandarEu(); toast(nomeDe(de) + ' deixou você apresentar a tela: clique em "Apresentar agora", embaixo.'); }
+      if(!ok && X.minha) pararTela('Quem dirige tirou a sua tela do quadro.');
       pintarGrade(); pintarBarra(); pintarGrava();
     }
     else if(tipo === 'grava'){
@@ -414,6 +423,7 @@
     }
     else if(tipo === 'negar'){
       if(!dirigeUid(de) || o.uid !== X.uid) return;
+      if(o.tela){ X.pediuTela = false; mandarEu(); pintarBarra(); toast(nomeDe(de) + ': agora não para a tela. Você continua na sala.'); return; }
       X.pediu = false; mandarEu(); pintarBarra();
       toast(nomeDe(de) + ': agora não. Você continua na sala, fora do palco.');
     }
@@ -421,7 +431,7 @@
   }
   function mandarEu(forcar){
     if(!X.conn || X.fase !== 'dentro') return;
-    const o = { nome: X.nome, cargo: X.cargo, enq: { x: 50, y: 50, z: 1 }, espelho: !!X.espelho, pediu: !!X.pediu };
+    const o = { nome: X.nome, cargo: X.cargo, enq: { x: 50, y: 50, z: 1 }, espelho: !!X.espelho, pediu: !!X.pediu, pediuTela: !!X.pediuTela };
     const j = JSON.stringify(o);
     if(j === X.ultimoEu && !forcar) return;
     X.ultimoEu = j;
@@ -533,13 +543,42 @@
     if(melhor !== X.falando){ X.falando = melhor; $$('#vsGrade .vs-p').forEach(function(el){ el.classList.toggle('fala', el.dataset.uid === melhor); }); }
   }
 
+  // ── a tela (07/12): pedir; quem dirige deixa; "Apresentar agora" (o Chrome só pergunta depois de um clique); parar ──
+  async function apresentar(b){
+    if(!X.conn || X.fase !== 'dentro' || X.minha) return;
+    if(X.telaOk.indexOf(X.uid) < 0){ toast('Peça antes: quem dirige decide quem apresenta a tela.', true); return; }
+    if(b) b.disabled = true;
+    let st = null;
+    try{ st = await X.conn.tela('janela'); }
+    catch(e){ if(b) b.disabled = false; if(e && e.name === 'NotAllowedError') return; toast('A tela não abriu: ' + ((e && e.message) || e) + '. Se já houver 2 telas no quadro, espere uma sair.', true); return; }
+    if(b) b.disabled = false;
+    if(!st) return;
+    X.minha = st; X.pediuTela = false; mandarEu();
+    toast('Você está apresentando a tela. Ela entra no quadro, e quem dirige pode tirar quando quiser.');
+    pintarBarra();
+  }
+  function pararTela(aviso){
+    if(!X.minha) return;
+    if(X.conn) X.conn.tela(null).catch(function(){});
+    soltouTela(aviso);
+  }
+  function soltouTela(aviso){
+    X.minha = null; pintarBarra();
+    if(aviso) toast(aviso);
+  }
+  function botaoTela(){
+    if(X.minha) return '<button class="btn btn-sm" type="button" data-va="pararTela">' + IC.tela + 'Parar de apresentar</button>';
+    if(X.telaOk.indexOf(X.uid) >= 0) return '<button class="btn btn-sm btn-primary" type="button" data-va="apresentar">' + IC.tela + 'Apresentar agora</button>';
+    return '<button class="btn btn-sm" type="button" data-va="pedirTela">' + IC.tela + (X.pediuTela ? 'Cancelar o pedido de tela' : 'Pedir para apresentar a tela') + '</button>';
+  }
+
   // ── a barra de baixo e o aviso de gravação ──
   function pintarBarra(){
     const c = $('#vsCtrl'); if(!c || X.fase !== 'dentro') return;
     const no = noPalco(X.uid);
     c.innerHTML = '<div class="gr">' + botoesMidia() + '</div>'
       + '<div class="gr">' + (no ? '<span class="chip verde">No palco · você aparece e é ouvido na gravação</span>'
-        : '<span class="chip">Fora do palco · a gravação não pega você</span><button class="btn btn-sm" type="button" data-va="pedir">' + IC.erguer + (X.pediu ? 'Cancelar o pedido' : 'Pedir para subir') + '</button>') + '</div>'
+        : '<span class="chip">Fora do palco · a gravação não pega você</span><button class="btn btn-sm" type="button" data-va="pedir">' + IC.erguer + (X.pediu ? 'Cancelar o pedido' : 'Pedir para subir') + '</button>') + botaoTela() + '</div>'
       + '<div class="esp"></div>'
       + (X.somBloqueado ? '<button class="btn btn-sm btn-primary" type="button" data-va="ouvir">' + IC.som + 'Ouvir a sala</button>' : '')
       + '<button class="rbtn" type="button" data-va="ajustes" title="Câmera e microfone" aria-label="Câmera e microfone">' + IC.ajustes + '</button>';
@@ -587,6 +626,14 @@
       toast(X.pediu ? 'Pedido enviado: quem dirige vê e decide.' : 'Pedido cancelado.');
       return;
     }
+    if(a === 'pedirTela'){
+      if(!X.conn || X.fase !== 'dentro') return;
+      X.pediuTela = !X.pediuTela; mandarEu(); pintarBarra();
+      toast(X.pediuTela ? 'Pedido enviado: quem dirige vê e decide se a sua tela entra no quadro.' : 'Pedido de tela cancelado.');
+      return;
+    }
+    if(a === 'apresentar'){ apresentar(b); return; }
+    if(a === 'pararTela'){ pararTela('Você parou de apresentar a tela.'); return; }
     if(a === 'ouvir'){ liberarSom(); return; }
     if(a === 'ajustes'){ abrirAjustes(); return; }
     if(a === 'espelho'){ X.espelho = !X.espelho; b.classList.toggle('on', X.espelho); try{ localStorage.setItem(GUARDA + '-espelho', X.espelho ? '1' : '0'); }catch(_){} mandarEu(); pintarPrevia(); pintarGrade(); return; }
@@ -599,7 +646,7 @@
   function pararSala(){
     clearInterval(X.vigiaT); clearInterval(X.falaT);
     const c = X.conn; X.conn = null; if(c) c.sair();
-    X.pessoas = new Map(); X.grava = null;
+    X.pessoas = new Map(); X.grava = null; X.minha = null; X.telaOk = []; X.pediuTela = false;
     if(document.fullscreenElement) document.exitFullscreen().catch(function(){});
     X.analisadores.forEach(function(a){ try{ a.src.disconnect(); }catch(_){} }); X.analisadores.clear();
     const box = $('#vsSom'); if(box){ $$('audio', box).forEach(function(a){ a.srcObject = null; a.remove(); }); }
@@ -624,6 +671,7 @@
       uid: '', dono: '', token: '', fase: 'abrindo', modo: 'sem', entrando: false, quedas: 0,
       cam: null, camOn: true, micOn: true, camId: '', micId: '', cams: [], mics: [], espelho: espelho, semAparelho: '', ligando: false,
       conn: null, pessoas: new Map(), palco: [], destaque: '', v: -1, pediu: false, grava: null, somBloqueado: false,
+      telaOk: [], pediuTela: false, minha: null,
       falando: '', analisadores: new Map(), ac: null, ultimoEu: '', chegada: 0, vigiaT: null, falaT: null,
     };
     montar();
