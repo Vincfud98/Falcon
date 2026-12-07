@@ -111,6 +111,10 @@
     '.nx-ger-ativ{display:block;font-family:var(--mono);font-size:.64rem;line-height:1.5;color:var(--text-mute);margin-top:.2rem}',
     '.nx-ger-ativ.erro{color:#c77272}',
     '#nxModal .modal.nx-modal-largo{max-width:960px}',
+    // Buscar outra notícia (07/12): a lista dos fatos que a edição não usou
+    '.nx-bx{max-height:52vh;overflow:auto;margin:.4rem 0 .8rem}',
+    '.nx-bx .nx-st{margin:0 0 0 .4rem;vertical-align:1px}',
+    '.nx-bx-res{display:block;margin-top:.3rem}',
     '.nx-res-h{margin:1.3rem 0 .5rem;font-size:.62rem;letter-spacing:.22em;text-transform:uppercase;color:var(--accent)}',
     '.nx-res-h:first-child{margin-top:0}',
     '.nx-res-not{padding:.9rem 0;border-top:1px solid var(--accent-border-soft);overflow:hidden}',
@@ -144,7 +148,8 @@
             acesso: null, vbs: null, cards: null, fcSel: null, fcTimers: {}, fcApagar: null,
             audio: null, audioNum: null, audioMsg: '', gerando: false,
             ger: undefined, gerTimer: null, gerCancelar: null, gerPedindo: false,
-            pagina: 'edicoes', fontes: undefined, ftErro: '', ftSel: null, ftTimers: {}, ftApagar: null, ftNova: null, ftCriando: false, receita: null };
+            pagina: 'edicoes', fontes: undefined, ftErro: '', ftSel: null, ftTimers: {}, ftApagar: null, ftNova: null, ftCriando: false, receita: null,
+            fotos: null, vbVivos: {}, bx: null };
 
   function sb(){ return window._sb; }
   function cont(){ return sb().schema('conteudo'); }
@@ -195,7 +200,7 @@
 
   // ── leitura ──
   async function carregarEdicoes(){
-    var r = await cont().from('news_edicoes').select('*').order('numero', { ascending: false });   // * = com o tutor_exemplo, quando o SQL 194 já rodou
+    var r = await cont().from('news_edicoes').select('*').order('numero', { ascending: false });
     if(r.error) throw r.error;
     S.edicoes = r.data || [];
   }
@@ -219,6 +224,7 @@
     S.noticias = rs[0].data || [];
     if(!S.noticias.some(function(n){ return n.id === S.sel; })) S.sel = S.noticias.length ? S.noticias[0].id : null;
     S.vbs = await carregarVerbetes();
+    S.fotos = await fotosDaEdicao();
     // o "Já caiu na prova" como o aluno vê (as notícias tiradas não vêm)
     var ed = (rs[1] && rs[1].data) || {};
     (ed.noticias || []).forEach(function(n){ if(n && n.caiu) S.caiu[n.id] = n.caiu; });
@@ -248,8 +254,32 @@
     if(!ids.length) return [];
     try{
       var r = await cont().from('verbete_sugestoes').select('id,termo,tipo,status,rascunho,formas,subject_id,verbete_id,noticias').overlaps('noticias', ids).order('termo');
-      return r.error ? null : (r.data || []);
+      if(r.error) return null;
+      // o aprovado mostra o verbete como está na plataforma (com as correções feitas depois), não o rascunho da IA
+      S.vbVivos = {};
+      var vids = (r.data || []).filter(function(v){ return v.status === 'aprovada' && v.verbete_id; }).map(function(v){ return v.verbete_id; });
+      if(vids.length){
+        var q = await cont().from('verbetes').select('id,definition').in('id', vids);
+        ((q && q.data) || []).forEach(function(x){ S.vbVivos[String(x.id)] = x.definition; });
+      }
+      return r.data || [];
     }catch(_){ return null; }
+  }
+  function textoPuro(h){ var d = document.createElement('div'); d.innerHTML = String(h || ''); return String(d.textContent || '').replace(/\s+/g, ' ').trim(); }
+  // As fotos da edição para o seletor: as que estão em uso, as que a geração trouxe e as da pasta da edição
+  // (antes eram só as em uso: a foto trocada sumia da lista)
+  async function fotosDaEdicao(){
+    var urls = [], poe = function(u){ if(u && urls.indexOf(u) < 0) urls.push(u); };
+    S.noticias.forEach(function(x){ poe(x.imagem && x.imagem.url); });
+    try{
+      var g = await cont().from('news_geracoes').select('noticias:resultado->noticias').eq('edicao_id', S.ed.id).eq('status', 'pronta');
+      ((g && g.data) || []).forEach(function(r){ (r.noticias || []).forEach(function(n){ poe(n && n.imagem && n.imagem.url); }); });
+    }catch(_){ }
+    try{
+      var pasta = 'news/' + S.ed.numero, l = await sb().storage.from(BUCKET).list(pasta, { limit: 500, sortBy: { column: 'name', order: 'asc' } });
+      ((l && l.data) || []).forEach(function(f){ if(f && f.id && f.name) poe(sb().storage.from(BUCKET).getPublicUrl(pasta + '/' + f.name).data.publicUrl); });
+    }catch(_){ }
+    return urls;
   }
   // aprovar cria o verbete da plataforma: fica com quem edita verbetes (o superadmin ou o pedagógico)
   function podeAprovar(){
@@ -263,7 +293,8 @@
     var h = '<div class="field"><label>Verbetes desta notícia · rascunhos da IA</label>';
     if(!lista.length) h += '<div class="nx-vb-vazio">Nenhum termo proposto nesta notícia.</div>';
     else h += '<div class="nx-vbs">' + lista.map(function(v){
-      var def = String((v.rascunho && v.rascunho.definicao) || '').trim(), acoes = '';
+      var vivo = v.status === 'aprovada' && v.verbete_id && S.vbVivos[String(v.verbete_id)] != null;
+      var def = vivo ? textoPuro(S.vbVivos[String(v.verbete_id)]) : String((v.rascunho && v.rascunho.definicao) || '').trim(), acoes = '';
       if(v.status === 'aprovada') acoes = v.verbete_id && pode && typeof window.openVerbeteModal === 'function' ? '<button type="button" class="nx-item-acao" data-nx-vb-abrir="' + esc(v.verbete_id) + '">Abrir o verbete</button>' : '';
       else if(v.status === 'descartada') acoes = '<button type="button" class="nx-item-acao" data-nx-vb-volta="' + esc(v.id) + '">Desfazer</button>';
       else acoes = (pode && v.rascunho ? '<button type="button" class="nx-item-acao" data-nx-vb-aprovar="' + esc(v.id) + '">Revisar e aprovar</button>' : '')
@@ -286,6 +317,10 @@
     var v = (S.vbs || []).filter(function(x){ return String(x.id) === String(id); })[0];
     if(!v || typeof window.vbAbrirComRascunho !== 'function') return;
     window.vbAbrirComRascunho(v);
+    vbAoFechar();
+  }
+  // quando o formulário do verbete fecha, a lista se atualiza (aprovado ou corrigido)
+  function vbAoFechar(){
     var m = document.getElementById('verbeteModal'); if(!m) return;
     var obs = new MutationObserver(function(){
       if(m.classList.contains('active')) return;
@@ -355,11 +390,13 @@
 
   function fotoHtml(n){
     var im = n.imagem || {};
-    var urls = [];
+    var urls = (S.fotos || []).slice();
     S.noticias.forEach(function(x){ var u = x.imagem && x.imagem.url; if(u && urls.indexOf(u) < 0) urls.push(u); });
+    // ao lado do nome, em que notícia a foto está (para não pôr a mesma foto em duas sem querer)
+    var uso = function(u){ var k = []; S.noticias.forEach(function(x, i){ if(x !== n && x.imagem && x.imagem.url === u) k.push(i === 0 ? 'manchete' : String(i + 1)); }); return k.length ? ' · em uso: ' + k.join(', ') : ''; };
     return '<div class="field"><label>Imagem</label><div class="nx-img"><div class="nx-img-foto">' + (im.url ? '<img src="' + esc(im.url) + '" alt="">' : 'Sem foto') + '</div>'
-      + '<div class="nx-img-acoes"><select data-nx-foto>' + (im.url ? '' : '<option value="">Sem foto</option>')
-      + urls.map(function(u){ return '<option value="' + esc(u) + '"' + (u === im.url ? ' selected' : '') + '>' + esc(nomeArquivo(u)) + '</option>'; }).join('') + '</select>'
+      + '<div class="nx-img-acoes"><select data-nx-foto><option value=""' + (im.url ? '' : ' selected') + '>Sem foto</option>'
+      + urls.map(function(u){ return '<option value="' + esc(u) + '"' + (u === im.url ? ' selected' : '') + '>' + esc(nomeArquivo(u) + uso(u)) + '</option>'; }).join('') + '</select>'
       + '<label class="btn btn-ghost btn-sm" style="cursor:pointer;align-self:flex-start">' + (S.subindo ? 'Enviando…' : 'Subir imagem') + '<input type="file" accept="image/*" data-nx-subir hidden' + (S.subindo ? ' disabled' : '') + '></label></div></div>'
       + '<label>Legenda (descrição e autor)</label><input type="text" data-nx-img="legenda" value="' + esc(im.legenda || '') + '">'
       + '<label style="margin-top:.7rem">Licença (só a equipe vê; não vai para a legenda)</label><input type="text" data-nx-img="licenca" value="' + esc(im.licenca || '') + '"></div>';
@@ -394,7 +431,8 @@
         + '<div class="field"><label>Dia do fato</label><input type="date" data-nx-dia value="' + esc(n.data || '') + '"></div></div>'
         + '<div class="field"><label>Título</label><input type="text" data-nx-txt="titulo" value="' + esc(L.titulo || '') + '"></div>'
         + '<div class="field"><label>O que aconteceu</label><textarea data-nx-txt="texto">' + esc(L.texto || '') + '</textarea>'
-        + (S.lang === 'pt' ? '<span class="nx-ajuda">Mudou o português? Confira também os outros idiomas. Idioma sem texto mostra o português.</span>' : '') + '</div>'
+        + '<span class="nx-ajuda">Uma linha em branco separa os parágrafos.' + (S.lang === 'pt' ? ' Mudou o português? Confira também os outros idiomas. Idioma sem texto mostra o português.' : '') + '</span>'
+        + (e.status !== 'publicada' ? '<span class="nx-ger-acoes"><button type="button" class="nx-item-acao" data-nx-reescrever="' + n.id + '">Reescrever com a IA</button></span>' : '') + '</div>'
         + '<div class="field"><label>Já caiu na prova · por que importa (gerado com o banco, editável; fica em português)</label><textarea data-nx-prova>' + esc(n.para_prova || '') + '</textarea></div>'
         + '<div class="field"><label>Já caiu na prova · itens reais mostrados (do banco)</label>' + caiuHtml(n) + '</div>'
         + vbHtml(n)
@@ -415,7 +453,7 @@
     } else {
       h += '<div class="nx-vazio">Esta edição ainda não tem notícias. Use "Escrever notícia própria".</div>';
     }
-    h += colunaHtml() + exemploHtml();
+    h += colunaHtml();
     return h + barraHtml(e) + '</section>';
   }
   function barraHtml(e){
@@ -423,13 +461,16 @@
     if(e.status === 'publicada') pub = '<button type="button" class="btn" disabled>Publicada</button>';
     else if(S.super) pub = '<button type="button" class="btn" data-nx-publicar>Publicar edição</button>';
     else pub = '<button type="button" class="btn' + (e.status === 'revisao' ? ' btn-ghost' : '') + '" data-nx-pronta>' + (e.status === 'revisao' ? 'Voltar para revisão' : 'Marcar como pronta para publicar') + '</button>';
-    return '<div class="nx-barra"><div class="nx-barra-l"><button type="button" class="btn btn-ghost btn-sm" data-nx-nova>Escrever notícia própria</button>'
+    return '<div class="nx-barra"><div class="nx-barra-l">' + (e.status !== 'publicada' ? '<button type="button" class="btn btn-ghost btn-sm" data-nx-buscar>Buscar outra notícia</button>' : '')
+      + '<button type="button" class="btn btn-ghost btn-sm" data-nx-nova>Escrever notícia própria</button>'
       + (temColuna() ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-nx-coluna>Adicionar coluna do convidado</button>') + '</div>' + pub + '</div>'
       + '<p class="nx-nota">O que você muda aqui é gravado na hora e aparece no app ("Ver no app"; a equipe vê o rascunho). A edição só vai para os alunos depois de "Publicar"' + (S.super ? '' : ', que é do superadmin') + '.</p>';
   }
 
   // ── Treine atualidades (SQL 189): a equipe revisa os itens; o aluno só vê o gabarito depois de marcar ──
   function trSel(){ return (S.treine || []).filter(function(x){ return x.id === S.trSel; })[0] || null; }
+  // o item (ou card) de notícia tirada não vai para o aluno (SQL 215): no painel ele aparece riscado
+  function daTirada(nid){ var n = S.noticias.filter(function(y){ return y.id === nid; })[0]; return !!(n && n.fora); }
   function trechoConfere(x){
     var n = S.noticias.filter(function(y){ return y.id === x.noticia_id; })[0];
     if(!n || !String(x.onde || '').trim()) return null;
@@ -437,10 +478,10 @@
   }
   function treineHtml(){
     if(!S.treine) return '<div class="nx-vazio">O Treine desta edição aparece aqui depois do SQL 189.</div>';
-    var x = trSel();
+    var x = trSel(), algumFora = false;
     var h = '<div class="nx-lista">' + S.treine.map(function(t, i){
-      var ok = trechoConfere(t);
-      return '<div class="nx-item' + (t.id === S.trSel ? ' is-on' : '') + '"><button type="button" class="nx-item-t" data-tr-sel="' + t.id + '">' + (i + 1) + '. ' + esc(String(t.assertiva || '').trim() || '(item sem texto)') + '</button>'
+      var ok = trechoConfere(t), fora = daTirada(t.noticia_id); if(fora) algumFora = true;
+      return '<div class="nx-item' + (t.id === S.trSel ? ' is-on' : '') + (fora ? ' fora' : '') + '"' + (fora ? ' title="Item de notícia tirada: o aluno não vê"' : '') + '><button type="button" class="nx-item-t" data-tr-sel="' + t.id + '">' + (i + 1) + '. ' + esc(String(t.assertiva || '').trim() || '(item sem texto)') + '</button>'
         + '<span class="nx-gab ' + (t.gabarito ? 'c' : 'e') + '" title="Gabarito">' + (t.gabarito ? 'C' : 'E') + '</span>'
         + (ok === false ? '<span class="nx-alerta" title="O trecho não está no texto da notícia">!</span>' : '')
         + (i > 0 ? '<button type="button" class="nx-item-acao" data-tr-subir="' + t.id + '">Subir</button>' : '')
@@ -459,7 +500,7 @@
       h += '<div class="nx-vazio">Esta edição ainda não tem itens no Treine.</div>';
     }
     h += '<div class="nx-barra" style="border-top:0;margin-top:.2rem;padding-top:0"><button type="button" class="btn btn-ghost btn-sm" data-tr-novo>Novo item</button>'
-      + '<span class="nx-ajuda">Regra da prova: +1 por acerto, −0,25 por erro, 0 em branco. Cada item tem que se responder só com o texto da edição.' + (S.ed.status === 'publicada' ? ' A edição está no ar: as notas já dadas não mudam.' : '') + '</span></div>';
+      + '<span class="nx-ajuda">' + (algumFora ? 'Os itens riscados são de notícia tirada: o aluno não vê (voltam se a notícia for incluída). ' : '') + 'Regra da prova: +1 por acerto, −0,25 por erro, 0 em branco. Cada item tem que se responder só com o texto da edição.' + (S.ed.status === 'publicada' ? ' A edição está no ar: as notas já dadas não mudam.' : '') + '</span></div>';
     return h;
   }
   function trAgendar(x){
@@ -512,9 +553,10 @@
   // ── Flashcards da edição (pacote 4): pergunta, resposta e a notícia; o aluno salva no caderno Atualidades ──
   function fcSel(){ return (S.cards || []).filter(function(x){ return x.id === S.fcSel; })[0] || null; }
   function cardsHtml(){
-    var x = fcSel();
+    var x = fcSel(), algumFora = false;
     var h = '<div class="nx-lista">' + S.cards.map(function(c, i){
-      return '<div class="nx-item' + (c.id === S.fcSel ? ' is-on' : '') + '"><button type="button" class="nx-item-t" data-fc-sel="' + c.id + '">' + (i + 1) + '. ' + esc(String(c.frente || '').trim() || '(card sem pergunta)') + '</button>'
+      var fora = daTirada(c.noticia_id); if(fora) algumFora = true;
+      return '<div class="nx-item' + (c.id === S.fcSel ? ' is-on' : '') + (fora ? ' fora' : '') + '"' + (fora ? ' title="Card de notícia tirada: o aluno não vê"' : '') + '><button type="button" class="nx-item-t" data-fc-sel="' + c.id + '">' + (i + 1) + '. ' + esc(String(c.frente || '').trim() || '(card sem pergunta)') + '</button>'
         + (i > 0 ? '<button type="button" class="nx-item-acao" data-fc-subir="' + c.id + '">Subir</button>' : '')
         + '<button type="button" class="nx-item-acao" data-fc-apagar="' + c.id + '">' + (S.fcApagar === c.id ? 'Clique de novo' : 'Apagar') + '</button></div>';
     }).join('') + '</div>';
@@ -527,7 +569,7 @@
       h += '<div class="nx-vazio">Esta edição ainda não tem flashcards.</div>';
     }
     return h + '<div class="nx-barra" style="border-top:0;margin-top:.2rem;padding-top:0"><button type="button" class="btn btn-ghost btn-sm" data-fc-novo>Novo card</button>'
-      + '<span class="nx-ajuda">Em português. Cada card se responde com o texto da edição, inclusive a linha de abertura (lugar e dia). Quem já salvou um card no caderno fica com a versão que salvou.</span></div>';
+      + '<span class="nx-ajuda">' + (algumFora ? 'Os cards riscados são de notícia tirada: o aluno não vê (voltam se a notícia for incluída). ' : '') + 'Em português. Cada card se responde com o texto da edição, inclusive a linha de abertura (lugar e dia). Quem já salvou um card no caderno fica com a versão que salvou.</span></div>';
   }
   function fcAgendar(x){
     clearTimeout(S.fcTimers[x.id]);
@@ -840,7 +882,7 @@
   // ── Geração automática (pacote 8, SQL 196): a IA monta o rascunho (função news-gerar) ──
   // Só o superadmin pede (custa IA). A geração de teste fica à parte: não vira edição e não aparece para ninguém.
   var NOME_PASSO = { coleta: 'Coleta nas fontes', escolha: 'Escolha das notícias', conferencia: 'Conferência na segunda fonte', desempate: 'Desempate na terceira fonte', redacao: 'Redação e Para a prova',
-    extras: 'Treine, flashcards e verbetes', traducao: 'Tradução', fotos: 'Fotos', montar: 'Montagem' };
+    extras: 'Treine e flashcards', verbetes: 'Verbetes', traducao: 'Tradução', fotos: 'Fotos', montar: 'Montagem' };
   var LINGUA_PASSO = { en: 'inglês', es: 'espanhol', fr: 'francês' };
   var ST_GER = { na_fila: ['', 'Na fila'], rodando: ['rev', 'Gerando'], pronta: ['pub', 'Pronta'], falhou: ['', 'Falhou'], cancelada: ['', 'Cancelada'] };
   function nomePasso(p){
@@ -869,7 +911,14 @@
       var antes = (S.ger || []).filter(function(x){ return x.status === 'pronta' && x.edicao_id; }).length;
       await carregarGeracoes();
       var depois = (S.ger || []).filter(function(x){ return x.status === 'pronta' && x.edicao_id; }).length;
-      if(depois > antes){ await carregarEdicoes(); pintar(); } else pintarGer();
+      if(depois > antes){
+        // uma geração terminou: a edição volta do servidor (a notícia avulsa nova, a reescrita ou o rascunho inteiro)
+        await gravarPendentes();
+        await carregarEdicoes();
+        if(S.numero != null) await carregarEdicao(S.numero);
+        pintar();
+        if(S.bx && S.bx.aberto) bxCarregar();
+      } else pintarGer();
     }, 15000);
   }
   function pintarGer(){ var b = document.getElementById('nxGerCx'); if(b) b.outerHTML = gerHtml(); }
@@ -881,14 +930,15 @@
     if(!S.ger.length) h += '<p class="nx-ajuda">Nenhuma geração ainda.</p>';
     else h += '<ul class="nx-ger">' + S.ger.map(function(x){
       var st = ST_GER[x.status] || ['', x.status], ativa = gerAtiva(x);
-      return '<li><b>' + (x.tipo === 'teste' ? 'Teste' : 'Edição nº ' + x.numero) + '</b> · ' + dataCurta(x.periodo_ini) + ' a ' + dataCurta(x.periodo_fim) + (x.origem === 'agenda' ? ' · automática' : '')
+      var mexe = S.super || x.tipo === 'noticia';   // a notícia avulsa a equipe da News também cancela e retoma
+      return '<li><b>' + (x.tipo === 'teste' ? 'Teste' : x.tipo === 'noticia' ? 'Notícia avulsa · nº ' + x.numero : 'Edição nº ' + x.numero) + '</b> · ' + dataCurta(x.periodo_ini) + ' a ' + dataCurta(x.periodo_fim) + (x.origem === 'agenda' ? ' · automática' : '')
         + '<br><span class="nx-st ' + st[0] + '" style="margin-top:0">' + st[1] + '</span> · ' + usdTxt(x.custo_usd)
         + (ativa ? '<span class="nx-ger-ativ">' + esc(nomePasso(x.passo)) + (x.atividade ? ' · ' + esc(x.atividade) : '') + '</span>' : '')
         + (x.status === 'falhou' && x.erro ? '<span class="nx-ger-ativ erro">' + esc(x.erro) + '</span>' : '')
         + '<span class="nx-ger-acoes"><button type="button" class="nx-item-acao" data-ger-ver="' + esc(x.id) + '">Ver</button>'
-        + (S.super && ativa ? '<button type="button" class="nx-item-acao" data-ger-cancelar="' + esc(x.id) + '">' + (S.gerCancelar === x.id ? 'Clique de novo' : 'Cancelar') + '</button>' : '')
+        + (mexe && ativa ? '<button type="button" class="nx-item-acao" data-ger-cancelar="' + esc(x.id) + '">' + (S.gerCancelar === x.id ? 'Clique de novo' : 'Cancelar') + '</button>' : '')
         // a geração que falhou continua do ponto em que parou (o que já foi feito e pago fica)
-        + (S.super && x.status === 'falhou' ? '<button type="button" class="nx-item-acao" data-ger-retomar="' + esc(x.id) + '" title="Continua do ponto em que parou; o que já foi feito não é refeito">' + (S.gerRetomar === x.id ? 'Clique de novo' : 'Retomar') + '</button>' : '')
+        + (mexe && x.status === 'falhou' ? '<button type="button" class="nx-item-acao" data-ger-retomar="' + esc(x.id) + '" title="Continua do ponto em que parou; o que já foi feito não é refeito">' + (S.gerRetomar === x.id ? 'Clique de novo' : 'Retomar') + '</button>' : '')
         + (x.edicao_id && x.numero ? '<button type="button" class="nx-item-acao" data-nx-ed="' + Number(x.numero) + '">Abrir o rascunho</button>' : '') + '</span></li>';
     }).join('') + '</ul>';
     return h + '<p class="nx-nota">Cerca de US$ 5 a 12 por edição (o gasto real aparece em cada geração) e de 30 a 60 minutos.</p></div>';
@@ -985,10 +1035,9 @@
         + res.treine.map(function(t, j){ return '<tr><td>' + (j + 1) + '</td><td>' + esc(t.assertiva) + '<br><span class="nx-res-meta">' + esc(t.justificativa || '') + '</span></td><td>' + (t.gabarito ? 'C' : 'E') + '</td><td>' + esc(t.onde || '') + '</td></tr>'; }).join('') + '</table>';
       if((res.flashcards || []).length) h += '<p class="nx-res-h">Flashcards</p><table class="nx-res-tab">' + res.flashcards.map(function(c){ return '<tr><td>' + esc(c.frente) + '</td><td>' + esc(c.verso) + '</td></tr>'; }).join('') + '</table>';
       if((res.verbetes || []).length) h += '<p class="nx-res-h">Verbetes (rascunhos)</p><table class="nx-res-tab">' + res.verbetes.map(function(v){ return '<tr><td><b>' + esc(v.termo) + '</b><br><span class="nx-res-meta">' + esc(v.tipo || '') + '</span></td><td>' + esc((v.rascunho && v.rascunho.definicao) || '') + '</td></tr>'; }).join('') + '</table>';
-      var tu = (res.tutor_exemplo && res.tutor_exemplo.pt) || {};
-      if(tu.pergunta) h += '<p class="nx-res-h">Pergunte ao tutor · o exemplo</p><p class="nx-modal-txt"><b>Aluno:</b> ' + esc(tu.pergunta) + '</p><p class="nx-modal-txt"><b>Tutor:</b> ' + esc(tu.resposta || '') + '</p>';
-    } else if(!gerAtiva(g)) h += '<p class="nx-ajuda">Esta geração não chegou ao resultado.</p>';
-    modal((g.tipo === 'teste' ? 'Teste' : 'Edição nº ' + g.numero) + ' · ' + dataCurta(g.periodo_ini) + ' a ' + dataCurta(g.periodo_fim), 'Geração automática', h,
+    } else if(res && res.fatos != null) h += '<p class="nx-modal-txt">A busca achou ' + Number(res.fatos) + ' fatos novos da semana. Eles estão em "Buscar outra notícia".</p>';
+    else if(!gerAtiva(g)) h += '<p class="nx-ajuda">Esta geração não chegou ao resultado.</p>';
+    modal((g.tipo === 'teste' ? 'Teste' : g.tipo === 'noticia' ? 'Notícia avulsa · nº ' + g.numero : 'Edição nº ' + g.numero) + ' · ' + dataCurta(g.periodo_ini) + ' a ' + dataCurta(g.periodo_fim), 'Geração automática', h,
       '<button type="button" class="btn btn-ghost" data-nx-fechar>Fechar</button>');
     var md = document.querySelector('#nxModal .modal'); if(md) md.classList.add('nx-modal-largo');
   }
@@ -1073,6 +1122,7 @@
       var up = await sb().storage.from(BUCKET).upload(path, blob, { contentType: blob.type, cacheControl: '3600', upsert: false });
       if(up.error) throw up.error;
       var url = sb().storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+      if(S.fotos && S.fotos.indexOf(url) < 0) S.fotos.push(url);
       n.imagem = Object.assign({}, n.imagem || {}, { url: url });
       if(await gravarNoticia(n, { imagem: n.imagem })) toast('Foto enviada.');
     }catch(e){
@@ -1147,7 +1197,98 @@
       + '<div class="modal-body">' + corpo + '</div><div class="modal-footer"><div class="modal-actions">' + rodape + '</div></div></div>';
     m.classList.add('active');
   }
-  function fecharModal(){ var m = document.getElementById('nxModal'); if(m) m.classList.remove('active'); }
+  function fecharModal(){ var m = document.getElementById('nxModal'); if(m) m.classList.remove('active'); if(S.bx) S.bx.aberto = false; }
+
+  // ── Buscar outra notícia e Reescrever (07/12, SQL 215): uma notícia só, pela função news-gerar ──
+  // A lista dos fatos que a edição não usou é de graça (já foi coletada). Escolhido um, a IA confere o fato, escreve a notícia
+  // com a receita de agora e ela entra no fim da lista, TIRADA: a equipe confere e inclui. "Procurar mais" faz uma busca nova.
+  var MODO_PED = { nova: 'Notícia nova', reescrever: 'Reescrita', procurar: 'Busca de mais fatos' };
+  function bxPedidosHtml(peds){
+    if(!(peds || []).length) return '';
+    return '<p class="nx-res-h">Pedidos desta edição</p><ul class="nx-ger" style="margin-bottom:.9rem">' + peds.slice(0, 4).map(function(x){
+      var st = ST_GER[x.status] || ['', x.status], ativa = gerAtiva(x);
+      return '<li><b>' + esc(MODO_PED[x.modo] || 'Pedido') + '</b>' + (x.titulo && x.modo !== 'procurar' ? ' · ' + esc(x.titulo) : '')
+        + '<br><span class="nx-st ' + st[0] + '" style="margin-top:0">' + st[1] + '</span> · ' + usdTxt(x.custo_usd) + ' · ' + esc(diaHora(x.criado_em))
+        + (ativa ? '<span class="nx-ger-ativ">' + esc(nomePasso(x.passo)) + (x.atividade ? ' · ' + esc(x.atividade) : '') + '</span>' : '')
+        + (x.status === 'falhou' && x.erro ? '<span class="nx-ger-ativ erro">' + esc(x.erro) + '</span>' : '') + '</li>';
+    }).join('') + '</ul>';
+  }
+  function bxHtml(){
+    var b = S.bx;
+    if(b.erro) return '<p class="nx-erro">' + esc(b.erro) + '</p>';
+    if(!b.dados) return '<div class="loading">Carregando</div>';
+    var d = b.dados, fatos = d.fatos || [], ocupado = (d.pedidos || []).some(gerAtiva);
+    var h = '<p class="nx-modal-txt">Os fatos da semana que a IA achou e a edição não usou (ver a lista não custa nada). Escolhido um, a IA confere o fato na fonte e escreve a notícia com a receita de agora, nos quatro idiomas, com o Para a prova, o Já caiu, o Treine, os flashcards, os verbetes e a foto. Ela entra no fim da lista, <b>tirada</b>: confira e clique em Incluir. Cerca de US$ 1,50 e de 10 a 15 minutos.</p>'
+      + bxPedidosHtml(d.pedidos)
+      + (ocupado ? '<p class="nx-modal-txt"><b>Há um pedido em andamento.</b> Espere ele terminar para pedir outro; esta lista se atualiza sozinha.</p>' : '');
+    if(!fatos.length) h += '<div class="nx-vb-vazio">' + (d.tem_geracao ? 'Todos os fatos que a IA achou já estão na edição ou foram descartados na conferência. Use "Procurar mais fatos".' : 'Esta edição não veio da geração automática: não há fatos guardados. Use "Procurar mais fatos".') + '</div>';
+    else h += '<p class="nx-res-h">' + fatos.length + (fatos.length === 1 ? ' fato' : ' fatos') + ' fora da edição</p><ul class="nx-ger nx-bx">' + fatos.map(function(f){
+      var conf = b.confirma === f.ref;
+      return '<li><b>' + esc(f.titulo) + '</b>' + (f.reserva ? '<span class="nx-st pronta">Reserva da escolha</span>' : '') + (f.procura ? '<span class="nx-st">Da busca extra</span>' : '')
+        + '<span class="nx-ger-ativ">' + [dataCurta(f.data), f.lugar, f.fonte].filter(Boolean).map(esc).join(' · ') + (f.url ? ' · <a href="' + esc(f.url) + '" target="_blank" rel="noopener">abrir a fonte</a>' : '') + '</span>'
+        + (f.resumo ? '<span class="nx-bx-res">' + esc(f.resumo) + '</span>' : '')
+        + '<span class="nx-ger-acoes"><button type="button" class="nx-item-acao" data-bx-escrever="' + esc(f.ref) + '"' + (ocupado ? ' disabled' : '') + '>' + (conf ? 'Clique de novo para escrever (cerca de US$ 1,50)' : 'Escrever esta notícia') + '</button></span></li>';
+    }).join('') + '</ul>';
+    return h;
+  }
+  function bxPintar(){
+    if(!S.bx || !S.bx.aberto) return;
+    var corpo = document.querySelector('#nxModal .modal-body'); if(corpo) corpo.innerHTML = bxHtml();
+    var bp = document.querySelector('#nxModal [data-bx-procurar]');
+    if(bp){ var oc = !!(S.bx.dados && (S.bx.dados.pedidos || []).some(gerAtiva)); bp.disabled = oc || !S.bx.dados; bp.textContent = S.bx.confirma === 'procurar' ? 'Clique de novo para procurar (cerca de US$ 2,50)' : 'Procurar mais fatos'; }
+  }
+  async function bxCarregar(){
+    if(!S.bx) return;
+    clearTimeout(S.bx.timer);
+    try{ S.bx.dados = await chamarGerador({ acao: 'candidatos', edicao_id: S.ed.id }); S.bx.erro = ''; }
+    catch(e){ S.bx.erro = (e && e.message) || String(e); }
+    bxPintar();
+    // com pedido andando, a lista se atualiza a cada 15 s enquanto a janela está aberta
+    if(S.bx.aberto && S.bx.dados && (S.bx.dados.pedidos || []).some(gerAtiva)) S.bx.timer = setTimeout(bxCarregar, 15000);
+  }
+  function abrirBuscar(){
+    if(!S.ed) return;
+    S.bx = { aberto: true, dados: null, erro: '', confirma: null, timer: null };
+    modal('Buscar outra notícia', 'Edição nº ' + S.ed.numero, bxHtml(),
+      '<button type="button" class="btn btn-ghost" data-nx-fechar>Fechar</button><button type="button" class="btn btn-ghost" data-bx-procurar disabled>Procurar mais fatos</button>');
+    var md = document.querySelector('#nxModal .modal'); if(md) md.classList.add('nx-modal-largo');
+    bxCarregar();
+  }
+  function abrirReescrever(id){
+    var n = S.noticias.filter(function(x){ return x.id === id; })[0]; if(!n) return;
+    S.bx = null;
+    modal('Reescrever a notícia', 'Edição nº ' + S.ed.numero,
+      '<p class="nx-modal-txt"><b>' + esc(tituloPt(n)) + '</b></p>'
+      + '<p class="nx-modal-txt">A IA reescreve esta notícia com a receita de agora, a partir do fato e da fonte que ela já conferiu: o texto nos quatro idiomas, o Para a prova, o Já caiu, o Treine e os flashcards dela, e propõe os verbetes. A foto, as fontes, as matérias e o lugar na edição ficam como estão.</p>'
+      + '<p class="nx-modal-txt"><b>O que foi mudado à mão no texto, no Para a prova, no Treine e nos flashcards desta notícia se perde.</b> Cerca de US$ 1 e de 5 a 10 minutos; o andamento aparece no quadro Geração automática.</p>'
+      + '<p class="nx-erro" id="nxGerErro" hidden></p>',
+      '<button type="button" class="btn btn-ghost" data-nx-fechar>Voltar</button><button type="button" class="btn" data-rx-ir="' + n.id + '">Reescrever</button>');
+  }
+  // os três pedidos pagos: dois cliques na lista (o 1º mostra o custo); o Reescrever já confirmou na janela
+  async function bxPedir(corpo, bt){
+    if(S.gerPedindo) return;
+    var chave = corpo.acao === 'procurar' ? 'procurar' : corpo.ref;
+    if(corpo.acao !== 'reescrever' && S.bx && S.bx.confirma !== chave){
+      S.bx.confirma = chave; bxPintar();
+      setTimeout(function(){ if(S.bx && S.bx.confirma === chave){ S.bx.confirma = null; bxPintar(); } }, 5000);
+      return;
+    }
+    S.gerPedindo = true; bt.disabled = true; bt.textContent = 'Pedindo…';
+    try{
+      await chamarGerador(corpo);
+      toast(corpo.acao === 'procurar' ? 'A IA está procurando mais fatos da semana. Em uns 10 a 15 minutos eles aparecem nesta lista.'
+        : corpo.acao === 'reescrever' ? 'Reescrita pedida. A notícia muda sozinha no editor quando terminar.'
+        : 'Notícia pedida. Quando terminar, ela aparece no fim da lista, tirada.');
+      if(corpo.acao === 'reescrever') fecharModal();
+      else if(S.bx){ S.bx.confirma = null; bxCarregar(); }
+      await carregarGeracoes(); pintarGer();
+    }catch(e){
+      var msg = (e && e.message) || String(e);
+      if(corpo.acao === 'reescrever'){ var er = document.getElementById('nxGerErro'); if(er){ er.hidden = false; er.textContent = msg; } bt.disabled = false; bt.textContent = 'Reescrever'; }
+      else { toast('Não pediu: ' + msg, 'error'); if(S.bx){ S.bx.confirma = null; bxCarregar(); } }
+    }
+    S.gerPedindo = false;
+  }
 
   // ── coluna do convidado ──
   // Só aparece no editor quando a edição tem coluna; sem coluna, fica o botão "Adicionar coluna do convidado".
@@ -1208,47 +1349,10 @@
     marcarGravado('Gravado às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }));
     return true;
   }
-  // ── exemplo do "Pergunte ao tutor" (SQL 194) ──
-  // Uma pergunta de aluno e a resposta do tutor, no fim da edição, nos 4 idiomas. Grava sozinho, como a coluna.
-  // Sem exemplo, o fim da edição mostra só o convite e o botão do tutor. Antes do SQL 194 o bloco não aparece.
-  var EXT = { lang: 'pt', timer: null };
-  function exemploHtml(){
-    if(!S.ed || !('tutor_exemplo' in S.ed)) return '';
-    var L = (S.ed.tutor_exemplo || {})[EXT.lang] || {};
-    return '<div class="nx-col"><div class="nx-col-topo"><h3>Pergunte ao tutor · o exemplo no fim da edição</h3></div>'
-      + '<p class="nx-ajuda" style="margin:0 0 .9rem">Uma pergunta de aluno e a resposta do tutor ligando uma notícia desta edição a uma unidade do curso. Confira cada fato na notícia e na unidade. Sem exemplo, o fim da edição mostra só o convite e o botão do tutor.</p>'
-      + '<div class="seg" role="group" aria-label="Idioma do exemplo">' + LANGS.map(function(l){ return '<button type="button" class="seg-btn' + (EXT.lang === l ? ' is-active' : '') + '" data-ext-lang="' + l + '">' + NOME_L[l] + '</button>'; }).join('') + '</div>'
-      + '<div class="field"><label>Pergunta do aluno</label><textarea data-ext="pergunta" rows="2">' + esc(L.pergunta || '') + '</textarea></div>'
-      + '<div class="field"><label>Resposta do tutor</label><textarea data-ext="resposta">' + esc(L.resposta || '') + '</textarea>'
-      + '<span class="nx-ajuda">O exemplo só aparece com a pergunta e a resposta. Idioma sem texto mostra o português.</span></div></div>';
-  }
-  // o que vai para o banco: sem idiomas vazios
-  function exemploLimpo(x){
-    var out = {};
-    LANGS.forEach(function(l){ var L = x && x[l]; if(L && (String(L.pergunta || '').trim() || String(L.resposta || '').trim())) out[l] = { pergunta: String(L.pergunta || '').trim(), resposta: String(L.resposta || '').trim() }; });
-    return out;
-  }
-  function agendarExemplo(){
-    clearTimeout(EXT.timer);
-    marcarGravado('Gravando…');
-    EXT.timer = setTimeout(function(){ EXT.timer = null; gravarExemplo(); }, 700);
-  }
-  async function gravarExemplo(){
-    var r = await cont().from('news_edicoes').update({ tutor_exemplo: exemploLimpo(S.ed.tutor_exemplo) }).eq('id', S.ed.id).select('id');
-    if(r.error || !(r.data || []).length){
-      marcarGravado('Não gravou: ' + ((r.error && r.error.message) || 'sem permissão'), true);
-      toast('O exemplo do tutor não foi gravado: ' + ((r.error && r.error.message) || 'sem permissão para editar a News.'), 'error');
-      return false;
-    }
-    marcarGravado('Gravado às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }));
-    return true;
-  }
-
   // antes de publicar: grava o que ainda está esperando o instante depois da última tecla
   async function gravarPendentes(){
     var ok = true;
     if(COL.timer){ clearTimeout(COL.timer); COL.timer = null; ok = (await gravarColuna()) && ok; }
-    if(EXT.timer){ clearTimeout(EXT.timer); EXT.timer = null; ok = (await gravarExemplo()) && ok; }
     var fids = Object.keys(S.fcTimers);
     for(var k = 0; k < fids.length; k++){
       clearTimeout(S.fcTimers[fids[k]]); delete S.fcTimers[fids[k]];
@@ -1286,6 +1390,9 @@
       pedirGeracao({ acao: 'gerar', tipo: 'teste', periodo_ini: ini, periodo_fim: fim }, bg); return;
     }
     if((bg = ev.target.closest('[data-ger-agora-ir]'))){ pedirGeracao({ acao: 'gerar', tipo: 'edicao' }, bg); return; }
+    if((bg = ev.target.closest('[data-bx-escrever]'))){ bxPedir({ acao: 'noticia', edicao_id: S.ed.id, ref: bg.getAttribute('data-bx-escrever') }, bg); return; }
+    if((bg = ev.target.closest('[data-bx-procurar]'))){ bxPedir({ acao: 'procurar', edicao_id: S.ed.id }, bg); return; }
+    if((bg = ev.target.closest('[data-rx-ir]'))){ bxPedir({ acao: 'reescrever', noticia_id: Number(bg.getAttribute('data-rx-ir')) }, bg); return; }
     if(ev.target.closest('[data-nx-agendar]') || ev.target.closest('[data-nx-desagendar]')){
       var ba = ev.target.closest('[data-nx-agendar]') || ev.target.closest('[data-nx-desagendar]'), marca = !!ev.target.closest('[data-nx-agendar]');
       var quando = marca ? horaDeAgendar() : null, rot0 = ba.textContent;
@@ -1362,13 +1469,14 @@
       if(ev.target.closest('[data-nx-nova-edicao]')){ novaEdicao(); return; }
       if(ev.target.closest('[data-nx-coluna]')){ COL.aberta = true; COL.lang = 'pt'; S.vista = 'noticias'; pintar(); var au = el.querySelector('[data-col="autor"]'); if(au){ au.focus(); au.scrollIntoView({ block: 'center' }); } return; }
       if((b = ev.target.closest('[data-col-lang]'))){ COL.lang = b.getAttribute('data-col-lang'); pintar(); return; }
-      if((b = ev.target.closest('[data-ext-lang]'))){ EXT.lang = b.getAttribute('data-ext-lang'); pintar(); return; }
       if((b = ev.target.closest('[data-col-tirar]'))){ tirarColuna(b); return; }
       if(ev.target.closest('[data-nx-publicar]')){ abrirPublicar(); return; }
       if((b = ev.target.closest('[data-nx-vb-aprovar]'))){ vbAprovar(b.getAttribute('data-nx-vb-aprovar')); return; }
       if((b = ev.target.closest('[data-nx-vb-descartar]'))){ vbStatus(b.getAttribute('data-nx-vb-descartar'), 'descartada'); return; }
       if((b = ev.target.closest('[data-nx-vb-volta]'))){ var vv = (S.vbs || []).filter(function(x){ return String(x.id) === b.getAttribute('data-nx-vb-volta'); })[0]; vbStatus(b.getAttribute('data-nx-vb-volta'), vv && vv.rascunho ? 'rascunho' : 'sugerida'); return; }
-      if((b = ev.target.closest('[data-nx-vb-abrir]'))){ if(typeof window.openVerbeteModal === 'function') window.openVerbeteModal(b.getAttribute('data-nx-vb-abrir')); return; }
+      if((b = ev.target.closest('[data-nx-vb-abrir]'))){ if(typeof window.openVerbeteModal === 'function'){ window.openVerbeteModal(b.getAttribute('data-nx-vb-abrir')); vbAoFechar(); } return; }
+      if(ev.target.closest('[data-nx-buscar]')){ abrirBuscar(); return; }
+      if((b = ev.target.closest('[data-nx-reescrever]'))){ abrirReescrever(Number(b.getAttribute('data-nx-reescrever'))); return; }
       if(ev.target.closest('[data-nx-pronta]')){ marcarPronta(); return; }
     });
     el.addEventListener('input', function(ev){
@@ -1395,13 +1503,6 @@
         if(kt === 'assertiva'){ var li = el.querySelector('.nx-item.is-on .nx-item-t'); if(li) li.textContent = (S.treine.indexOf(xt) + 1) + '. ' + (t.value.trim() || '(item sem texto)'); }
         if(kt === 'onde'){ var cf = el.querySelector('[data-tr-confere]'), okc = trechoConfere(xt); if(cf){ cf.classList.toggle('nx-erro', okc === false); cf.textContent = okc === false ? 'Este trecho não está no texto em português da notícia escolhida. Copie o trecho do texto, sem mudar nada.' : (okc ? 'O trecho está no texto da notícia.' : 'Cole o trecho do texto da notícia que responde o item.'); } }
         trAgendar(xt); return;
-      }
-      var ke = t.getAttribute('data-ext');
-      if(ke && S.ed){
-        var xe = S.ed.tutor_exemplo = Object.assign({}, S.ed.tutor_exemplo || {});
-        var Le = xe[EXT.lang] = Object.assign({}, xe[EXT.lang] || {});
-        Le[ke] = t.value;
-        agendarExemplo(); return;
       }
       var kc = t.getAttribute('data-col');
       if(kc && S.ed){
