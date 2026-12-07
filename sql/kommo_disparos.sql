@@ -38,6 +38,9 @@ create table if not exists crm.disparos_config (
   atualizado_em        timestamptz not null default now()
 );
 insert into crm.disparos_config (id) values (1) on conflict do nothing;
+-- 07/12: dias mínimos entre duas mensagens automáticas para a MESMA pessoa (era 24h fixo;
+-- a regra semanal mandava a mesma mensagem toda semana).
+alter table crm.disparos_config add column if not exists intervalo_pessoa_dias int not null default 14;
 
 -- ── Regras e textos ───────────────────────────────────────────────────────
 -- {{nome}} = primeiro nome; {{curso}} = curso/matéria/módulo da regra.
@@ -379,16 +382,20 @@ begin
   if extract(hour from agora) < cfg.hora_ini or extract(hour from agora) >= cfg.hora_fim then return; end if;
   if (select count(*) from crm.disparos where status = 'enviado' and enviado_em > now() - interval '1 hour') >= cfg.max_por_hora then return; end if;
   if (select count(*) from crm.disparos where status = 'enviado' and enviado_em > now() - interval '1 day') >= cfg.max_por_dia then return; end if;
-  if exists (select 1 from crm.disparos where status = 'enviado' and enviado_em > now() - make_interval(mins => cfg.intervalo_min) + interval '30 seconds') then return;  -- folga: o cron roda a cada 5 min cravados end if;
+  -- folga de 30s: o cron roda a cada 5 min cravados
+  if exists (select 1 from crm.disparos where status = 'enviado' and enviado_em > now() - make_interval(mins => cfg.intervalo_min) + interval '30 seconds') then return; end if;
 
   select * into d from crm.disparos x
   where x.status = 'pendente' and x.expira_em > now()
     and (not cfg.modo_teste or x.phone = any(cfg.telefones_teste))
     and x.phone not in (select phone from crm.disparos_bloqueio)
-    -- no máximo 1 mensagem por pessoa a cada 24h (de qualquer regra)
+    -- no máximo 1 mensagem por pessoa a cada N dias (de qualquer regra; padrão 14)
     and not exists (select 1 from crm.disparos y
                     where y.phone = x.phone and y.status in ('enviado','enviando')
-                      and coalesce(y.enviado_em, now()) > now() - interval '24 hours')
+                      and coalesce(y.enviado_em, now()) > now() - make_interval(days => coalesce(cfg.intervalo_pessoa_dias, 14)))
+    -- a mesma mensagem (regra) nunca vai duas vezes para a mesma pessoa
+    and not exists (select 1 from crm.disparos y
+                    where y.phone = x.phone and y.regra = x.regra and y.status = 'enviado')
   order by x.prioridade desc, x.criado_em
   limit 1
   for update skip locked;

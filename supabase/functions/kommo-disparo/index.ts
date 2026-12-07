@@ -82,6 +82,25 @@ Deno.serve(async (req) => {
       (ct.custom_fields_values || []).some((f: any) => f.field_code === "PHONE" &&
         (f.values || []).some((v: any) => String(v.value).replace(/\D/g, "").endsWith(final))));
 
+    // 1b. Quem já respondeu a uma mensagem automática sai da automação: a conversa
+    //     é da Kátia daqui pra frente. Olha se chegou mensagem da pessoa no WhatsApp
+    //     depois do primeiro disparo automático para esse telefone.
+    const { data: prim } = await db.from("disparos").select("enviado_em")
+      .eq("phone", d.phone).eq("status", "enviado").not("enviado_em", "is", null)
+      .order("enviado_em", { ascending: true }).limit(1);
+    if (prim && prim[0] && contatos.length) {
+      const desde = Math.floor(new Date(prim[0].enviado_em).getTime() / 1000);
+      const filtroCts = contatos.map((ct: any) => `filter[entity_id][]=${ct.id}`).join("&");
+      const ev = await api("GET",
+        `/api/v4/events?filter[entity]=contact&${filtroCts}&filter[type][]=incoming_chat_message&filter[created_at][from]=${desde}&limit=1`)
+        .catch(() => ({}));
+      if ((ev?._embedded?.events || []).length) {
+        const motivo = "pulado: a pessoa já respondeu uma mensagem automática (a conversa segue com a Kátia)";
+        await db.from("disparos").update({ status: "pulado", erro: motivo }).eq("id", d.id);
+        return json({ ok: true, enviado: false, id: d.id, motivo });
+      }
+    }
+
     // 2. Nunca duplicar: se a pessoa já tem QUALQUER lead (qualquer funil, aberto ou
     //    fechado), usa esse. Prefere um aberto; senão, o mais recente.
     const donoDoLead: Record<number, number> = {};
