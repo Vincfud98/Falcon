@@ -2111,17 +2111,19 @@
   const SIT = { gravando: ['verm', 'Gravando'], enviando: ['ambar', 'Subindo'], pronta: ['verde', 'Pronta'], erro: ['verm', 'Com erro'] };
   async function abrirGravacoes(){
     janela('<span class="lab">Gravações</span><h2>As suas gravações</h2><div id="gravLista"><p class="dica">Carregando…</p></div><div class="jan-pe"><button class="btn btn-primary" type="button" data-fechar="1">Fechar</button></div>', true);
-    const r = await conteudo().from('estudio_gravacoes').select('id, evento_id, titulo, situacao, caminho, tamanho, duracao_seg, capitulos, criado_em, erro')
+    // estudio_vimeo (SQL 217): a gravação que já está no Vimeo; depois de "Liberar o espaço", toca pelo Vimeo
+    const r = await conteudo().from('estudio_gravacoes').select('id, evento_id, titulo, situacao, caminho, tamanho, duracao_seg, capitulos, criado_em, erro, estudio_vimeo(situacao, player, arquivo_apagado_em)')
       .or('criado_por.eq.' + S.uid + ',evento_id.eq.' + S.ev.id).order('criado_em', { ascending: false }).limit(200);
     const box = $('#gravLista'); if(!box) return;
     if(r.error){ box.innerHTML = '<div class="caixa verm"><p>Não consegui ler as gravações: ' + esc(r.error.message) + '</p></div>'; return; }
-    _gravs = r.data || [];
+    _gravs = (r.data || []).map(function(g){ const v = g.estudio_vimeo; g.vimeo = (Array.isArray(v) ? v[0] : v) || null; delete g.estudio_vimeo; return g; });
     const linha = function(g){
       const st = SIT[g.situacao] || ['', g.situacao], caps = Array.isArray(g.capitulos) ? g.capitulos.length : 0, pronta = g.situacao === 'pronta' && g.caminho;
+      const noVimeo = !!(g.vimeo && g.vimeo.situacao === 'pronto'), liberada = !!(noVimeo && g.vimeo.arquivo_apagado_em && g.vimeo.player);
       const d = new Date(g.criado_em), quando = d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-      return '<div class="gl"><div class="gl-tx"><b>' + esc(g.titulo || 'Gravação') + '</b><span>' + esc([quando, g.duracao_seg ? fmt(g.duracao_seg) : '', g.tamanho ? tamanho(g.tamanho) : '', caps ? caps + (caps === 1 ? ' capítulo' : ' capítulos') : ''].filter(Boolean).join(' · ')) + '</span>'
+      return '<div class="gl"><div class="gl-tx"><b>' + esc(g.titulo || 'Gravação') + '</b><span>' + esc([quando, g.duracao_seg ? fmt(g.duracao_seg) : '', liberada ? '' : g.tamanho ? tamanho(g.tamanho) : '', caps ? caps + (caps === 1 ? ' capítulo' : ' capítulos') : '', noVimeo ? 'no Vimeo' : ''].filter(Boolean).join(' · ')) + '</span>'
         + (g.erro ? '<span class="gl-erro">' + esc(g.erro) + '</span>' : '') + '</div><span class="chip ' + st[0] + '">' + esc(st[1]) + '</span>'
-        + (pronta ? '<button class="btn btn-sm" type="button" data-assistir="' + g.id + '">' + IC.play + 'Assistir</button><button class="btn btn-sm" type="button" data-baixar="' + g.id + '">Baixar</button>' : '') + '</div>';
+        + (pronta ? '<button class="btn btn-sm" type="button" data-assistir="' + g.id + '">' + IC.play + 'Assistir</button>' + (liberada ? '' : '<button class="btn btn-sm" type="button" data-baixar="' + g.id + '">Baixar</button>') : '') + '</div>';
     };
     const deste = _gravs.filter(function(g){ return String(g.evento_id) === String(S.ev.id); }), outras = _gravs.filter(function(g){ return String(g.evento_id) !== String(S.ev.id); });
     const locais = Envio.lista().filter(function(x){ return !x.pronto; });
@@ -2135,6 +2137,8 @@
   }
   async function linkGravacao(id, baixar){
     const g = _gravs.find(function(x){ return String(x.id) === String(id); }); if(!g) return null;
+    // o arquivo saiu da Falcon depois de ir para o Vimeo: toca pelo player do Vimeo
+    if(!baixar && g.vimeo && g.vimeo.arquivo_apagado_em && g.vimeo.player) return { g: g, url: g.vimeo.player, vimeo: true };
     const nome = String(g.titulo || 'gravacao').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').slice(0, 80) + '.' + (/webm/.test(g.caminho || '') ? 'webm' : 'mp4');
     const r = await sb.storage.from(BALDE).createSignedUrl(g.caminho, 3600, baixar ? { download: nome } : undefined);
     if(r.error){ toast('Não consegui abrir a gravação: ' + r.error.message, true); return null; }
@@ -2143,7 +2147,7 @@
   async function assistirGravacao(id){
     const x = await linkGravacao(id, false); if(!x) return;
     const caps = Array.isArray(x.g.capitulos) ? x.g.capitulos : [];
-    janela('<span class="lab">Assistir</span><h2>' + esc(x.g.titulo || 'Gravação') + '</h2><div class="player"><video id="gPlayer" controls autoplay playsinline src="' + esc(x.url) + '"></video></div>'
+    janela('<span class="lab">Assistir' + (x.vimeo ? ' · pelo Vimeo' : '') + '</span><h2>' + esc(x.g.titulo || 'Gravação') + '</h2><div class="player">' + (x.vimeo ? '<iframe id="gVimeo" src="' + esc(x.url) + '" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen title="' + esc(x.g.titulo || 'Gravação') + '"></iframe>' : '<video id="gPlayer" controls autoplay playsinline src="' + esc(x.url) + '"></video>') + '</div>'
       + (caps.length ? '<div class="blk-t"><span class="lab">Capítulos</span><span class="sub">' + caps.length + '</span></div>' + caps.map(function(c){ return '<button type="button" class="sec-l" data-pular="' + (Number(c.t) || 0) + '"><b>' + fmt(c.t) + '</b><span>' + esc(c.titulo || '') + '</span></button>'; }).join('') : '')
       + '<div class="jan-pe"><button class="btn" type="button" data-acao="gravacoes">Voltar à lista</button><button class="btn btn-primary" type="button" data-fechar="1">Fechar</button></div>', true);
   }
@@ -2908,7 +2912,12 @@
       const sl = t.closest('[data-slide]'); if(sl){ mudarSlide(Number(sl.dataset.slide)); return; }
       const ga = t.closest('[data-assistir]'); if(ga){ assistirGravacao(ga.dataset.assistir); return; }
       const gb = t.closest('[data-baixar]'); if(gb){ baixarGravacao(gb.dataset.baixar); return; }
-      const pl = t.closest('[data-pular]'); if(pl){ const v = $('#gPlayer'); if(v){ v.currentTime = Number(pl.dataset.pular) || 0; v.play().catch(function(){}); } return; }
+      const pl = t.closest('[data-pular]'); if(pl){
+        const v = $('#gPlayer'), fr = $('#gVimeo'), sec = Number(pl.dataset.pular) || 0;
+        if(v){ v.currentTime = sec; v.play().catch(function(){}); }
+        else if(fr) fr.src = String(fr.src).split('#')[0] + '#t=' + Math.floor(sec) + 's';   // o player do Vimeo começa no minuto pelo #t=
+        return;
+      }
       const sm = t.closest('[data-sl-mover]'); if(sm){ const i = Number(sm.dataset.i), j = i + Number(sm.dataset.slMover); if(j >= 0 && j < _slEd.length){ const x = _slEd[i]; _slEd[i] = _slEd[j]; _slEd[j] = x; pintarEditorSlides(); } return; }
       const sx = t.closest('[data-sl-tirar]'); if(sx){ _slEd.splice(Number(sx.dataset.slTirar), 1); if(!_slEd.length) _slEd.push({ k: '', h: '', li: [] }); pintarEditorSlides(); return; }
       const tm = t.closest('[data-tirar-marca]'); if(tm){ S.marcas.splice(Number(tm.dataset.tirarMarca), 1); const g = $('#gCaps'); if(g) g.innerHTML = capitulosHTML(true); renderPainel(); return; }

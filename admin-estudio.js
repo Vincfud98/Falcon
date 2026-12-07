@@ -7,6 +7,9 @@
      - visita do superadmin à Sala de um professor: os do professor visitado, só para ler e assistir;
      - super-aba Estúdio (equipe do Pedagógico e superadmin): todos, com filtro por professor e matéria e o espaço usado.
    O contexto (quem é o professor, as matérias, as unidades) vem do painel por window._estudioCtx(modo).
+   Vimeo (SQL 217, 07/12/2026): cada gravação pronta sobe para o Vimeo da Falcon pela função estudio-vimeo (o Vimeo
+   puxa o arquivo sozinho), na pasta escolhida; depois, o link da biblioteca do Vimeo, "Pôr na unidade" (cria o bloco
+   de vídeo, para quem edita a matéria) e "Liberar o espaço" (apaga o arquivo da Falcon, só com o vídeo pronto lá).
    Script comum (sem módulo), carregado no fim do admin.html. Expõe window.EstudioAdmin. */
 (function(){
   'use strict';
@@ -71,6 +74,23 @@
     '.est-modal textarea.field-input{min-height:84px;resize:vertical}',
     '.est-modal .est-player{background:#000;border-radius:4px;overflow:hidden;aspect-ratio:16/9;margin-bottom:1rem}',
     '.est-modal .est-player video{width:100%;height:100%;display:block;background:#000}',
+    '.est-modal .est-player iframe{width:100%;height:100%;display:block;border:0}',
+    // Vimeo (SQL 217): a coluna da lista e as janelas
+    '.est .est-vm{min-width:150px}',
+    '.est .est-vm .est-sub a{color:var(--accent);text-decoration:none}',
+    '.est .est-vm .est-sub a:hover{text-decoration:underline}',
+    '.est .est-vm-ac{display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.45rem}',
+    '.est .est-vm-ac .btn{margin:0}',
+    '.est .est-vm-ac .est-ico{margin:0}',
+    '.est .btn.conf{color:var(--red);border-color:var(--red-border)}',
+    '.est-modal .check{margin:.2rem 0 1rem}',
+    '.est-modal .check-box svg{stroke:var(--bg);stroke-width:2.2}',
+    '.est-modal .est-vm-espaco{display:flex;flex-wrap:wrap;gap:.4rem 1.4rem;margin:0 0 1rem;font-size:.78rem;color:var(--text-dim)}',
+    '.est-modal .est-vm-espaco b{font-family:var(--mono);font-weight:400;color:var(--text)}',
+    '.est-modal .alert{margin:0 0 1rem}',
+    '.est-modal .alert-warn{border-color:var(--amber-border);background:var(--amber-lo)}',
+    '.est-modal .alert-warn .alert-icon,.est-modal .alert-warn .alert-title{color:var(--amber)}',
+    '.est-modal .alert-icon{width:20px;height:20px}',
     '.est-modal .est-caps{display:flex;flex-direction:column;gap:.15rem;max-height:240px;overflow:auto}',
     '.est-modal .est-cap{display:flex;gap:.8rem;align-items:center;padding:.45rem .6rem;border:none;background:transparent;border-radius:3px;text-align:left;color:var(--text);font:300 .86rem var(--sans);cursor:pointer}',
     '.est-modal .est-cap:hover{background:var(--accent-xlo)}',
@@ -91,6 +111,9 @@
     x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
     aviso: '<svg class="alert-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.01"/></svg>',
     atualizar: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg>',
+    nuvem: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a5 5 0 0 1-.6-9.96A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9"/><path d="M12 12v8M9 15l3-3 3 3"/></svg>',
+    externo: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+    unidade: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="M10 9l5 3-5 3z"/></svg>',
   };
   const SITUACAO = {
     gravando: ['vivo', 'Gravando'],
@@ -138,7 +161,7 @@
     if(!T.eventos) pintar(el);
     try{
       let qe = conteudo().from('estudio_eventos').select('id, tipo, titulo, descricao, subject_id, unit_id, quando, abre_com, professor_id, criado_em').order('criado_em', { ascending: false }).limit(500);
-      let qg = conteudo().from('estudio_gravacoes').select('id, evento_id, titulo, descricao, subject_id, unit_id, situacao, caminho, mime, tamanho, duracao_seg, largura, altura, capitulos, erro, professor_id, criado_em, atualizado_em').order('criado_em', { ascending: false }).limit(500);
+      let qg = conteudo().from('estudio_gravacoes').select('id, evento_id, titulo, descricao, subject_id, unit_id, situacao, caminho, mime, tamanho, duracao_seg, largura, altura, capitulos, erro, professor_id, criado_em, atualizado_em, estudio_vimeo(*)').order('criado_em', { ascending: false }).limit(500);
       if(c.modo === 'visita' && c.professorId != null){ qe = qe.eq('professor_id', c.professorId); qg = qg.eq('professor_id', c.professorId); }
       const pedidos = [qe, qg, T.modo === 'equipe' ? conteudo().rpc('estudio_espaco') : null, c.modo !== 'visita' ? conteudo().rpc('estudio_meus_convites') : null];
       const r = await Promise.all(pedidos);
@@ -149,8 +172,9 @@
       // o evento de outro professor em que a pessoa foi convidada aparece em "Convites para você", não na lista dela
       const conv = new Set(T.convites.map(function(v){ return String(v.evento_id); }));
       T.eventos = (r[0].data || []).filter(function(e){ return c.modo !== 'professor' || !conv.has(String(e.id)) || String(e.professor_id) === String(c.professorId); });
-      T.gravacoes = r[1].data || [];
+      T.gravacoes = (r[1].data || []).map(function(g){ const v = g.estudio_vimeo; g.vimeo = (Array.isArray(v) ? v[0] : v) || null; delete g.estudio_vimeo; return g; });
       T.espaco = (r[2] && !r[2].error) ? r[2].data : null;
+      await extrasVimeo(T, c);
     }catch(e){
       const m = String((e && e.message) || e);
       T.erro = /does not exist|schema cache|relation/i.test(m) ? 'As tabelas do Estúdio ainda não existem no banco (falta o SQL 208).' : m;
@@ -158,11 +182,125 @@
     }finally{ if(vez === T.vez) T.carregando = false; }
     pintar(el);
     if(T.modo === 'equipe' && T.parte !== 'eventos') carregarUso(el);
-    // enquanto alguma gravação sobe, a lista se atualiza sozinha (a cada 30 s, só com a tela à vista)
+    // o Vimeo ainda buscando ou processando: pergunta a situação agora (a função confere com o Vimeo e guarda)
+    if(vimeoPendentes(T).length && el.offsetParent) await atualizarVimeo(el);
+    // enquanto alguma gravação sobe (para a Falcon ou para o Vimeo), a lista se atualiza sozinha (a cada 30 s, só com a tela à vista)
     clearTimeout(T.relogio);
-    if((T.gravacoes || []).some(function(g){ return g.situacao === 'gravando' || g.situacao === 'enviando'; })){
+    if((T.gravacoes || []).some(function(g){ return g.situacao === 'gravando' || g.situacao === 'enviando'; }) || vimeoPendentes(T).length){
       T.relogio = setTimeout(function(){ if(el.isConnected && el.offsetParent) carregar(el); }, 30000);
     }
+  }
+
+  // ═══════════════════ VIMEO (SQL 217) ═══════════════════
+  function vimeoDe(g){ return (g && g.vimeo) || null; }
+  function arquivoLiberado(g){ const v = vimeoDe(g); return !!(v && v.arquivo_apagado_em); }
+  function vimeoPendentes(T){ return (T.gravacoes || []).filter(function(g){ const v = vimeoDe(g); return v && (v.situacao === 'enviando' || v.situacao === 'processando'); }); }
+  // pergunta à função como está cada vídeo que ainda sobe (no máximo 6 por vez; cada um no máximo a cada 20 s)
+  const _vimeoVisto = new Map();
+  async function atualizarVimeo(el){
+    const T = telas.get(el); if(!T) return;
+    const L = vimeoPendentes(T).filter(function(g){ return !_vimeoVisto.has(g.id) || Date.now() - _vimeoVisto.get(g.id) > 20000; }).slice(0, 6);
+    let mudou = false;
+    for(const g of L){
+      _vimeoVisto.set(g.id, Date.now());
+      const d = await funcaoVimeo({ acao: 'situacao', gravacao: g.id });
+      if(d && d.ok && d.vimeo){ const antes = (g.vimeo || {}).situacao; g.vimeo = d.vimeo; if(antes !== d.vimeo.situacao) mudou = true; }
+    }
+    if(mudou){ await extrasVimeo(T, ctx(T.modo)); if(el.isConnected) pintar(el); if(T.modo === 'equipe' || T.espaco) recarregarEspaco(el); }
+  }
+  async function recarregarEspaco(el){
+    const T = telas.get(el); if(!T || T.modo !== 'equipe') return;
+    const r = await conteudo().rpc('estudio_espaco');
+    if(!r.error){ T.espaco = r.data; if(el.isConnected) pintar(el); }
+  }
+  // chama a função estudio-vimeo e devolve o corpo da resposta (também quando ela responde com erro)
+  async function funcaoVimeo(corpo){
+    try{
+      const r = await window._sb.functions.invoke('estudio-vimeo', { body: corpo });
+      if(r.error){ try{ return await r.error.context.json(); }catch(_){ return { ok: false, erro: 'falha', detalhe: r.error.message }; } }
+      return r.data;
+    }catch(e){ return { ok: false, erro: 'falha', detalhe: String((e && e.message) || e) }; }
+  }
+  // o que a função respondeu, em português
+  function erroVimeo(d){
+    const e = d && d.erro;
+    if(e === 'nao_configurado') return 'O token do Vimeo não está nos segredos das funções do Supabase (VIMEO_UPLOAD_TOKEN).';
+    if(e === 'sem_acesso') return 'Você não pode mexer nesta gravação.';
+    if(e === 'gravacao_nao_pronta') return 'A gravação ainda está subindo para a Falcon. Espere ficar pronta.';
+    if(e === 'arquivo_apagado') return 'O arquivo desta gravação já saiu da Falcon: não dá para subir de novo.';
+    if(e === 'vimeo_nao_pronto') return 'O Vimeo ainda não terminou de processar o vídeo. O arquivo só sai da Falcon depois disso.';
+    if(e === 'vimeo'){
+      const det = String((d && d.detalhe) || '');
+      if(/interact/i.test(det)) return 'O token do Vimeo não tem a permissão de pastas (Interact). Suba sem pasta, ou crie um token novo com Interact.';
+      if(d.status === 401) return 'O Vimeo recusou o token (venceu ou foi apagado).';
+      if(d.status === 403) return 'O Vimeo recusou o pedido por falta de permissão do token: ' + det;
+      return 'O Vimeo respondeu com erro: ' + det;
+    }
+    return 'Não deu certo' + (d && d.detalhe ? ': ' + d.detalhe : '.');
+  }
+  // conta e pastas do Vimeo: guardadas por 5 minutos
+  let _vimeoConta = null, _vimeoPastas = null;
+  async function contaVimeo(){
+    if(_vimeoConta && Date.now() - _vimeoConta.em < 300000) return _vimeoConta.d;
+    const d = await funcaoVimeo({ acao: 'conferir' });
+    if(d && d.ok) _vimeoConta = { em: Date.now(), d: d };
+    return d;
+  }
+  async function pastasVimeo(){
+    if(_vimeoPastas && Date.now() - _vimeoPastas.em < 300000) return _vimeoPastas.d;
+    const d = await funcaoVimeo({ acao: 'pastas' });
+    if(d && d.ok) _vimeoPastas = { em: Date.now(), d: d };
+    return d;
+  }
+  // quem pode pôr na unidade (edita a matéria) e se o vídeo já está num bloco da unidade
+  async function extrasVimeo(T, c){
+    T.edita = T.edita || {};
+    T.naUnidade = {};
+    const prontos = (T.gravacoes || []).filter(function(g){ const v = vimeoDe(g); return v && v.situacao === 'pronto' && g.unit_id != null; });
+    if(!prontos.length) return;
+    const mats = Array.from(new Set(prontos.map(function(g){ return String(g.subject_id); }))).filter(function(s){ return s !== 'null' && !(s in T.edita); });
+    if(!c.somenteLeitura) await Promise.all(mats.map(async function(sid){
+      const r = await window._sb.rpc('edita_materia', { p_subject_id: Number(sid) });
+      T.edita[sid] = !r.error && r.data === true;
+    }));
+    const unis = Array.from(new Set(prontos.map(function(g){ return Number(g.unit_id); })));
+    const r = await conteudo().from('unit_blocks').select('id, unit_id, section_id, content').in('unit_id', unis).eq('type', 'video');
+    if(r.error) return;
+    prontos.forEach(function(g){
+      const id = String(g.vimeo.video_id), re = new RegExp('vimeo\\.com/(?:video/)?' + id + '(?![0-9])');
+      const b = (r.data || []).find(function(x){ return String(x.unit_id) === String(g.unit_id) && re.test(String((x.content && (x.content.url || x.content.video_url)) || '')); });
+      if(b) T.naUnidade[g.id] = b;
+    });
+  }
+  // a célula "Vimeo" de cada gravação
+  function celulaVimeo(c, T, g, ler){
+    const v = vimeoDe(g), pronta = g.situacao === 'pronta' && g.caminho;
+    if(!pronta) return '<span class="est-sub">—</span>';
+    if(!v) return ler ? '<span class="est-sub">Ainda não</span>' : '<button type="button" class="btn btn-sm" data-est="vimeo" data-id="' + g.id + '" title="O Vimeo busca o arquivo sozinho; o vídeo só toca dentro da Falcon">' + IC.nuvem + ' Subir no Vimeo</button>';
+    let h = '';
+    if(v.situacao === 'enviando') h += '<span class="est-chip at">Vimeo buscando</span><span class="est-sub">O Vimeo está buscando o arquivo. Esta lista se atualiza sozinha.</span>';
+    else if(v.situacao === 'processando') h += '<span class="est-chip at">Vimeo processando</span><span class="est-sub">O arquivo chegou; o Vimeo prepara o vídeo.</span>';
+    else if(v.situacao === 'erro'){
+      h += '<span class="est-chip er">Vimeo com erro</span>' + (v.erro ? '<span class="est-erro">' + esc(v.erro) + '</span>' : '');
+      if(!ler && !v.arquivo_apagado_em) h += '<div class="est-vm-ac"><button type="button" class="btn btn-sm" data-est="vimeo" data-id="' + g.id + '">' + IC.nuvem + ' Subir de novo</button></div>';
+      return h;
+    }
+    else h += '<span class="est-chip ok">No Vimeo</span>';
+    if(v.pasta_nome) h += '<span class="est-sub">Pasta: ' + esc(v.pasta_nome) + '</span>';
+    if(v.situacao === 'pronto' && v.erro) h += '<span class="est-erro">' + esc(v.erro) + '</span>';
+    if(v.situacao === 'pronto' && v.capitulos === 'falhou') h += '<span class="est-sub">Os capítulos não entraram no Vimeo.</span>';
+    let ac = '';
+    if(v.link && !ler) ac += '<a class="est-ico" href="' + esc(v.link) + '" target="_blank" rel="noopener" title="Abrir na biblioteca do Vimeo (organizar nas pastas, legendas, miniatura)" aria-label="Abrir na biblioteca do Vimeo">' + IC.externo + '</a>';
+    if(v.situacao === 'pronto'){
+      const bl = T.naUnidade && T.naUnidade[g.id];
+      if(bl) h += '<span class="est-sub">Já está na unidade.</span>';
+      else if(g.unit_id == null) h += '<span class="est-sub">Ligue a gravação a uma unidade (lápis) para pôr o vídeo nela.</span>';
+      else if(!ler && T.edita && T.edita[String(g.subject_id)]) ac += '<button type="button" class="btn btn-sm" data-est="porUnidade" data-id="' + g.id + '">' + IC.unidade + ' Pôr na unidade</button>';
+      else h += '<span class="est-sub">Quem edita a matéria põe o vídeo na unidade.</span>';
+      if(!ler && !v.arquivo_apagado_em) ac += '<button type="button" class="btn btn-sm btn-ghost" data-est="liberar" data-id="' + g.id + '" title="Apaga o arquivo da Falcon; o vídeo continua no Vimeo">Liberar ' + esc(tamanho(g.tamanho) || 'o espaço') + '</button>';
+    }
+    if(ac) h += '<div class="est-vm-ac">' + ac + '</div>';
+    return h;
   }
 
   // os minutos da sala de vídeo no mês (a função pergunta à Cloudflare; guarda por 5 minutos)
@@ -288,12 +426,12 @@
     let h = '<section class="est-sec">' + subTitulo(T.parte !== 'tudo' ? 'Lista' : c.modo === 'professor' ? 'Minhas gravações' : 'Gravações', gvs.length, ['gravação', 'gravações'], '');
     if(!gvs.length) return h + '<div class="table-wrap"><div class="est-vazio"><b>Nenhuma gravação ainda</b>Cada gravação feita no estúdio aparece aqui, com os capítulos. Ela sobe para a Falcon enquanto você grava.</div></div></section>';
     const ler = !!c.somenteLeitura;
-    h += '<div class="table-wrap"><table><thead><tr><th>Gravação</th><th>Situação</th><th>Duração</th><th>Tamanho</th>' + (T.modo === 'equipe' ? '<th>Professor</th>' : '') + '<th></th></tr></thead><tbody>';
+    h += '<div class="table-wrap"><table><thead><tr><th>Gravação</th><th>Situação</th><th>Duração</th><th>Tamanho</th><th>Vimeo</th>' + (T.modo === 'equipe' ? '<th>Professor</th>' : '') + '<th></th></tr></thead><tbody>';
     gvs.forEach(function(g){
       const onde = [nomeMateria(c, g.subject_id), nomeUnidade(c, g.subject_id, g.unit_id)].filter(Boolean).join(' · ');
       const st = SITUACAO[g.situacao] || ['', g.situacao];
       const caps = Array.isArray(g.capitulos) ? g.capitulos.length : 0;
-      const pronta = g.situacao === 'pronta' && g.caminho;
+      const pronta = g.situacao === 'pronta' && g.caminho, liberado = arquivoLiberado(g);
       let nota = '';
       if(g.situacao === 'gravando') nota = 'Se a gravação foi interrompida, ela termina de subir quando o estúdio abrir de novo no computador em que foi gravada.';
       else if(g.situacao === 'enviando') nota = 'Subindo do computador em que foi gravada. Se a aba fechou, termina quando o estúdio abrir de novo nele.';
@@ -301,11 +439,12 @@
         + (g.erro ? '<span class="est-erro">' + esc(g.erro) + '</span>' : nota ? '<span class="est-sub">' + esc(nota) + '</span>' : '') + '</td>'
         + '<td><span class="est-chip ' + st[0] + '">' + esc(st[1]) + '</span></td>'
         + '<td class="est-num-c">' + esc(duracao(g.duracao_seg)) + '</td>'
-        + '<td class="est-num-c">' + esc(tamanho(g.tamanho)) + '</td>'
+        + '<td class="est-num-c">' + (liberado ? '<span title="O arquivo saiu da Falcon; o vídeo está no Vimeo">no Vimeo</span>' : esc(tamanho(g.tamanho))) + '</td>'
+        + '<td class="est-vm">' + celulaVimeo(c, T, g, ler) + '</td>'
         + (T.modo === 'equipe' ? '<td>' + esc(nomeProf(c, g.professor_id)) + '</td>' : '')
-        + '<td class="est-ac">' + (pronta ? '<button type="button" class="btn btn-sm" data-est="assistir" data-id="' + g.id + '">' + IC.play + ' Assistir</button><button type="button" class="est-ico" data-est="baixar" data-id="' + g.id + '" title="Baixar o arquivo" aria-label="Baixar o arquivo">' + IC.baixar + '</button>' : '')
+        + '<td class="est-ac">' + (pronta ? '<button type="button" class="btn btn-sm" data-est="assistir" data-id="' + g.id + '">' + IC.play + ' Assistir</button>' + (liberado ? '' : '<button type="button" class="est-ico" data-est="baixar" data-id="' + g.id + '" title="Baixar o arquivo" aria-label="Baixar o arquivo">' + IC.baixar + '</button>') : '')
           + (ler ? '' : '<button type="button" class="est-ico" data-est="editarGrav" data-id="' + g.id + '" title="Editar os dados e a unidade" aria-label="Editar os dados">' + IC.editar + '</button>'
-          + '<button type="button" class="est-ico perigo" data-est="apagarGrav" data-id="' + g.id + '" title="Apagar a gravação e o arquivo" aria-label="Apagar a gravação">' + IC.lixo + '</button>') + '</td></tr>';
+          + '<button type="button" class="est-ico perigo" data-est="apagarGrav" data-id="' + g.id + '" title="' + (vimeoDe(g) ? 'Apagar a gravação da Falcon (o vídeo continua no Vimeo)' : 'Apagar a gravação e o arquivo') + '" aria-label="Apagar a gravação">' + IC.lixo + '</button>') + '</td></tr>';
     });
     return h + '</tbody></table></div></section>';
   }
@@ -420,17 +559,29 @@
 
   // ── assistir ──
   async function assistir(g){
-    const r = await window._sb.storage.from('estudio').createSignedUrl(g.caminho, 3 * 3600);
-    if(r.error){ toast('Não consegui abrir o vídeo: ' + r.error.message, 'error'); return; }
+    const v = vimeoDe(g), peloVimeo = arquivoLiberado(g) && v && v.player;
+    let src = '';
+    if(!peloVimeo){
+      const r = await window._sb.storage.from('estudio').createSignedUrl(g.caminho, 3 * 3600);
+      if(r.error){ toast('Não consegui abrir o vídeo: ' + r.error.message, 'error'); return; }
+      src = r.data.signedUrl;
+    }
     const caps = Array.isArray(g.capitulos) ? g.capitulos : [];
-    const j = modal(cabecalho('Gravação · ' + (duracao(g.duracao_seg) || ''), g.titulo)
-      + '<div class="modal-body"><div class="est-player"><video controls playsinline preload="metadata" src="' + esc(r.data.signedUrl) + '"></video></div>'
+    const tocador = peloVimeo
+      ? '<iframe src="' + esc(v.player) + '" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen title="' + esc(g.titulo) + '"></iframe>'
+      : '<video controls playsinline preload="metadata" src="' + esc(src) + '"></video>';
+    const j = modal(cabecalho('Gravação · ' + (duracao(g.duracao_seg) || '') + (peloVimeo ? ' · pelo Vimeo' : ''), g.titulo)
+      + '<div class="modal-body"><div class="est-player">' + tocador + '</div>'
       + (g.descricao ? '<p style="margin:0 0 1rem;color:var(--text-dim);font-size:.88rem;line-height:1.6">' + esc(g.descricao) + '</p>' : '')
       + (caps.length ? '<span class="est-lab">Capítulos · clique para ir</span><div class="est-caps">' + caps.map(function(cp){ return '<button type="button" class="est-cap' + (cp.tipo === 'ops' ? ' ops' : '') + '" data-t="' + (Number(cp.t) || 0) + '"><span class="t">' + esc(duracao(cp.t) || '0:00') + '</span><span>' + esc(cp.titulo) + '</span></button>'; }).join('') + '</div>' : '<p class="est-dica">Sem capítulos.</p>')
       + '</div>', true);
     j.addEventListener('click', function(x){
       const b = x.target.closest('.est-cap'); if(!b) return;
-      const v = j.querySelector('video'); v.currentTime = Number(b.dataset.t) || 0; v.play().catch(function(){});
+      const t = Number(b.dataset.t) || 0;
+      const fr = j.querySelector('iframe');
+      // o player do Vimeo começa no minuto pelo #t= do endereço
+      if(fr){ fr.src = String(v.player).split('#')[0] + '#t=' + Math.floor(t) + 's'; return; }
+      const vid = j.querySelector('video'); vid.currentTime = t; vid.play().catch(function(){});
     });
   }
   async function baixar(g){
@@ -466,6 +617,119 @@
     });
   }
 
+  // ── Vimeo: subir (com a pasta) ──
+  const PASTA_GUARDADA = 'falcon-estudio-vimeo-pasta';
+  function gb(bytes){ const n = Number(bytes); return isFinite(n) && n > 0 ? tamanho(n) : '—'; }
+  async function subirVimeo(g){
+    const caps = (Array.isArray(g.capitulos) ? g.capitulos : []).filter(function(x){ return x && x.tipo !== 'ops'; });
+    let guardada = ''; try{ guardada = localStorage.getItem(PASTA_GUARDADA) || ''; }catch(_){}
+    const j = modal(cabecalho('Vimeo', 'Subir no Vimeo')
+      + '<div class="modal-body">'
+      + '<div id="vmAviso"></div>'
+      + '<div class="field"><label for="vmNome">Título no Vimeo *</label><input class="field-input" id="vmNome" maxlength="128" value="' + esc(g.titulo) + '"></div>'
+      + '<div class="field"><label for="vmDesc">Descrição</label><textarea class="field-input" id="vmDesc" maxlength="4000">' + esc(g.descricao || '') + '</textarea></div>'
+      + '<div class="field"><label for="vmPasta">Pasta do Vimeo</label><select class="field-input" id="vmPasta" disabled><option value="">Carregando as pastas…</option></select>'
+      + '<p class="est-dica" id="vmPastaDica">Depois dá para mudar de pasta na própria biblioteca do Vimeo.</p></div>'
+      + (caps.length ? '<label class="check"><input type="checkbox" id="vmCaps" checked><span class="check-box"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></span><span>Levar os ' + caps.length + (caps.length === 1 ? ' capítulo' : ' capítulos') + ' da gravação para o vídeo</span></label>' : '')
+      + '<div class="est-vm-espaco" id="vmEspaco"></div>'
+      + '<p class="est-dica">O Vimeo busca o arquivo sozinho, direto da Falcon: pode fechar esta janela e até o painel. O vídeo fica escondido no vimeo.com e só toca dentro da Falcon. Quando ficar pronto, aparecem o link da biblioteca, "Pôr na unidade" e "Liberar o espaço".</p>'
+      + '</div><div class="modal-footer"><div class="est-msg" id="vmMsg"></div><div class="modal-actions"><button type="button" class="btn btn-ghost" data-est-fechar>Cancelar</button><button type="button" class="btn" id="vmSubir">' + IC.nuvem + ' Subir no Vimeo</button></div></div>');
+    const sel = j.querySelector('#vmPasta'), msg = j.querySelector('#vmMsg'), bt = j.querySelector('#vmSubir');
+    // conta (permissões e espaço) e pastas, juntas
+    const res = await Promise.all([contaVimeo(), pastasVimeo()]);
+    if(!j.isConnected) return;
+    const conta = res[0], ps = res[1];
+    let aviso = '';
+    if(!conta || !conta.ok){
+      aviso = erroVimeo(conta);
+      bt.disabled = true;
+    } else {
+      const faltam = (conta.faltam || []).filter(function(e){ return e !== 'interact'; });
+      if(faltam.length){ aviso = 'O token do Vimeo não tem as permissões ' + faltam.join(', ') + '. Crie um token novo com Upload, Edit, Private e Interact e troque o segredo VIMEO_UPLOAD_TOKEN.'; bt.disabled = true; }
+      const e = conta.espaco || {}, sem = e.semana, esc2 = e.escondidos;
+      let txt = '';
+      if(e.livre != null && e.unidade !== 'video_count') txt += '<span>Livre na conta: <b>' + gb(e.livre) + '</b> de ' + gb(e.total) + '</span>';
+      if(sem && sem.livre != null) txt += '<span>Envio livre nesta ' + (sem.periodo === 'week' ? 'semana' : sem.periodo === 'month' ? 'mês' : 'período') + ': <b>' + gb(sem.livre) + '</b></span>';
+      if(esc2 && esc2.livre != null) txt += '<span>Espaço para vídeos escondidos: <b>' + gb(esc2.livre) + '</b> livres</span>';
+      j.querySelector('#vmEspaco').innerHTML = txt;
+      const livreMin = [e.unidade !== 'video_count' ? e.livre : null, sem && sem.livre, esc2 && esc2.livre].filter(function(x){ return x != null; });
+      if(livreMin.length && Number(g.tamanho) > Math.min.apply(null, livreMin)) aviso = aviso || ('A gravação (' + tamanho(g.tamanho) + ') é maior que o espaço livre no Vimeo. O Vimeo vai recusar.');
+    }
+    const semPasta = conta && conta.ok && (conta.faltam || []).indexOf('interact') >= 0;
+    if(semPasta){
+      sel.innerHTML = '<option value="">Sem pasta (fica em Vídeos)</option>';
+      j.querySelector('#vmPastaDica').textContent = 'Para escolher a pasta daqui, o token do Vimeo precisa da permissão Interact. Sem ela, o vídeo entra na biblioteca e você arrasta para a pasta no Vimeo.';
+    } else if(ps && ps.ok){
+      sel.innerHTML = '<option value="">Sem pasta (fica em Vídeos)</option>' + (ps.pastas || []).map(function(f){ return '<option value="' + esc(f.uri) + '"' + (f.uri === guardada ? ' selected' : '') + '>' + esc(f.caminho) + '</option>'; }).join('');
+      sel.disabled = false;
+    } else {
+      sel.innerHTML = '<option value="">Sem pasta (fica em Vídeos)</option>';
+      j.querySelector('#vmPastaDica').textContent = 'Não consegui ler as pastas: ' + erroVimeo(ps);
+    }
+    if(aviso) j.querySelector('#vmAviso').innerHTML = '<div class="alert alert-warn" role="alert">' + IC.aviso + '<div class="alert-body"><div class="alert-text">' + esc(aviso) + '</div></div></div>';
+    bt.addEventListener('click', async function(){
+      msg.textContent = '';
+      const nome = j.querySelector('#vmNome').value.trim();
+      if(!nome){ msg.textContent = 'Dê um título ao vídeo.'; return; }
+      const uri = sel.value, op = sel.options[sel.selectedIndex];
+      bt.disabled = true; bt.textContent = 'Enviando ao Vimeo…';
+      const d = await funcaoVimeo({ acao: 'subir', gravacao: g.id, nome: nome, descricao: j.querySelector('#vmDesc').value.trim(), pasta: uri || null, pasta_nome: uri && op ? op.textContent : null, capitulos: !!(j.querySelector('#vmCaps') && j.querySelector('#vmCaps').checked) });
+      if(!d || !d.ok){ bt.disabled = false; bt.innerHTML = IC.nuvem + ' Subir no Vimeo'; msg.textContent = erroVimeo(d); return; }
+      try{ if(uri) localStorage.setItem(PASTA_GUARDADA, uri); else localStorage.removeItem(PASTA_GUARDADA); }catch(_){}
+      fecharModal();
+      toast(d.ja ? 'Esta gravação já estava no Vimeo.' : 'O Vimeo está buscando o arquivo. Fica pronto em alguns minutos; esta lista se atualiza sozinha.');
+      recarregarTodas();
+    });
+  }
+
+  // ── Vimeo: pôr na unidade (cria o bloco de vídeo no fim da seção escolhida) ──
+  function htmlDescricao(t){ return String(t || '').trim().split(/\n{2,}/).map(function(p){ return '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>'; }).join(''); }
+  async function porNaUnidade(modo, g){
+    const c = ctx(modo), v = vimeoDe(g);
+    if(!v || v.situacao !== 'pronto' || g.unit_id == null) return;
+    const r = await Promise.all([
+      conteudo().from('unit_sections').select('id, title, position').eq('unit_id', g.unit_id).order('position').order('id'),
+      conteudo().from('units').select('id, status').eq('id', g.unit_id).maybeSingle(),
+    ]);
+    if(r[0].error){ toast('Não consegui ler as seções da unidade: ' + r[0].error.message, 'error'); return; }
+    const secs = r[0].data || [];
+    if(!secs.length){ toast('A unidade ainda não tem seções. Crie uma no editor da unidade.', 'error'); return; }
+    const publicada = r[1].data && r[1].data.status && r[1].data.status !== 'draft';
+    const prof = (g.professor_id != null && typeof c.professorBloco === 'function') ? c.professorBloco(g.professor_id) : null;
+    const j = modal(cabecalho('Vimeo', 'Pôr na unidade')
+      + '<div class="modal-body">'
+      + (publicada ? '<div class="alert alert-warn" role="alert">' + IC.aviso + '<div class="alert-body"><div class="alert-text">Esta unidade está publicada: os alunos veem o vídeo assim que você confirmar.</div></div></div>' : '')
+      + '<div class="field"><label>Unidade</label><input class="field-input" value="' + esc(nomeUnidade(c, g.subject_id, g.unit_id)) + '" disabled></div>'
+      + '<div class="field"><label for="puSec">Em qual seção</label><select class="field-input" id="puSec">' + secs.map(function(x, i){ return '<option value="' + esc(x.id) + '"' + (i === secs.length - 1 ? ' selected' : '') + '>' + esc((i + 1) + ' · ' + (plain(x.title) || 'Seção')) + '</option>'; }).join('') + '</select><p class="est-dica">O vídeo entra no fim da seção. Para mudar de lugar, arraste no editor da unidade.</p></div>'
+      + '<div class="field"><label for="puTit">Título do bloco</label><input class="field-input" id="puTit" maxlength="200" value="' + esc(v.nome || g.titulo) + '"></div>'
+      + (prof ? '<p class="est-dica" style="margin:-.4rem 0 1rem">Apresentado por ' + esc(prof.name) + ' (a foto e o nome aparecem no bloco).</p>' : '')
+      + '</div><div class="modal-footer"><div class="est-msg" id="puMsg"></div><div class="modal-actions"><button type="button" class="btn btn-ghost" data-est-fechar>Cancelar</button><button type="button" class="btn" id="puOk">' + IC.unidade + ' Pôr no fim da seção</button></div></div>');
+    j.querySelector('#puOk').addEventListener('click', async function(){
+      const b = this, msg = j.querySelector('#puMsg'); msg.textContent = '';
+      const sec = Number(j.querySelector('#puSec').value), tit = j.querySelector('#puTit').value.trim();
+      b.disabled = true;
+      const u = await conteudo().from('unit_blocks').select('position').eq('unit_id', g.unit_id).eq('section_id', sec).order('position', { ascending: false }).limit(1);
+      const pos = (u.data && u.data[0] && Number(u.data[0].position) >= 0) ? Number(u.data[0].position) + 1 : 0;
+      const content = { url: v.player || ('https://player.vimeo.com/video/' + v.video_id) };
+      if(g.descricao) content.description = htmlDescricao(g.descricao);
+      if(prof) content.presenters = [prof];
+      const ins = await conteudo().from('unit_blocks').insert({ unit_id: g.unit_id, section_id: sec, type: 'video', title: tit, position: pos, content: content }).select('id').single();
+      if(ins.error){ b.disabled = false; msg.textContent = /row-level security|permission/i.test(ins.error.message) ? 'Você não pode editar esta matéria.' : 'Não deu certo: ' + ins.error.message; return; }
+      fecharModal();
+      toast('O vídeo entrou na unidade, no fim da seção.' + (publicada ? ' Os alunos já veem.' : ''));
+      recarregarTodas();
+    });
+  }
+
+  // ── Vimeo: liberar o espaço (a função confere com o Vimeo antes de apagar o arquivo) ──
+  async function liberarEspaco(g, b){
+    b.disabled = true;
+    const d = await funcaoVimeo({ acao: 'liberar', gravacao: g.id });
+    if(!d || !d.ok){ b.disabled = false; toast(erroVimeo(d), 'error'); return; }
+    toast('O arquivo saiu da Falcon' + (g.tamanho ? ' (' + tamanho(g.tamanho) + ' livres)' : '') + '. A gravação continua tocando pelo Vimeo.');
+    recarregarTodas();
+  }
+
   // apagar: dois cliques no mesmo botão (sem janela de confirmação)
   function confirmar(b, fazer, pergunta){
     if(b.dataset.conf){ fazer(); return; }
@@ -473,7 +737,7 @@
     setTimeout(function(){ if(b.isConnected){ delete b.dataset.conf; b.classList.remove('conf'); b.innerHTML = antes; } }, 4000);
   }
   async function apagarGravacao(g){
-    if(g.caminho){
+    if(g.caminho && !arquivoLiberado(g)){
       const r = await window._sb.storage.from('estudio').remove([g.caminho]);
       if(r.error && !/not.?found/i.test(r.error.message)){ toast('Não apaguei o arquivo: ' + r.error.message, 'error'); return; }
     }
@@ -509,6 +773,9 @@
       else if(ac === 'baixar' && g) baixar(g);
       else if(ac === 'editarGrav' && g) editarGravacao(T.modo, g);
       else if(ac === 'apagarGrav' && g) confirmar(b, function(){ apagarGravacao(g); });
+      else if(ac === 'vimeo' && g) subirVimeo(g);
+      else if(ac === 'porUnidade' && g) porNaUnidade(T.modo, g);
+      else if(ac === 'liberar' && g) confirmar(b, function(){ liberarEspaco(g, b); }, 'Apagar o arquivo da Falcon?');
     });
     el.addEventListener('change', function(x){
       const f = x.target.dataset.estFiltro; if(!f) return;
