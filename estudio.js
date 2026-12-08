@@ -1647,7 +1647,7 @@
     rec.start(1000);
     Grav.rec = rec;
     S.rec = 'gravando'; S.tempoBase = 0; S.tempoDesde = performance.now(); S.marcas = []; S.tracosNaGravacao = true;
-    Relogio.gravacao('comecou');
+    Relogio.gravacao('comecou'); Extras.aoGravar('comecou');
     vigiarPagina(); vigiarCamera();
     if(S.conteudo === 'unidade' && S.secAtual) marcarSecao();
     else if(S.conteudo === 'slides' && nSlides()) marcarSlide();
@@ -1661,8 +1661,8 @@
   }
   function pausar(){
     if(!Grav.rec) return;
-    if(S.rec === 'gravando'){ S.tempoBase = tempo(); S.rec = 'pausado'; try{ Grav.rec.pause(); }catch(_){} Relogio.gravacao('pausou'); }
-    else if(S.rec === 'pausado'){ S.tempoDesde = performance.now(); S.rec = 'gravando'; try{ Grav.rec.resume(); }catch(_){} Relogio.gravacao('retomou'); }
+    if(S.rec === 'gravando'){ S.tempoBase = tempo(); S.rec = 'pausado'; try{ Grav.rec.pause(); }catch(_){} Relogio.gravacao('pausou'); Extras.aoGravar('pausou'); }
+    else if(S.rec === 'pausado'){ S.tempoDesde = performance.now(); S.rec = 'gravando'; try{ Grav.rec.resume(); }catch(_){} Relogio.gravacao('retomou'); Extras.aoGravar('retomou'); }
     marcarGravando();
     renderTopo(); renderBarra();
   }
@@ -1724,7 +1724,7 @@
   function marcarParado(){
     S.tempoBase = tempo(); S.rec = 'parado';
     clearInterval(Grav.relogio);
-    Relogio.gravacao('parou');
+    Relogio.gravacao('parou'); Extras.aoGravar('parou');
     marcarGravando();
     renderTopo(); renderBarra(); renderFontes(); renderDispositivos();
   }
@@ -2497,6 +2497,7 @@
     if(S.aba === 'notas' && ativo && ativo.id === 'notaTxt' && ativo.dataset.chave === notaChave()) return;
     let h = '';
     if(S.aba === 'sala' && S.sala){ $('#painel').innerHTML = Sala.painel(); return; }
+    if(Extras.renderAba($('#painel'))) return;
     if(S.aba === 'antes'){
       const pend = Envio.lista().filter(function(x){ return !x.pronto; });
       if(pend.length) h += '<div class="caixa ouro"><h4>Gravações subindo para a Falcon</h4>' + pend.map(function(x){ const pct = x.total ? Math.floor(x.enviados / x.total * 100) : 0; return '<p><b>' + esc(x.titulo || 'Gravação') + '</b> · ' + (x.erro ? '<span style="color:var(--red)">' + esc(x.erro) + '</span>' : x.fim ? pct + '% de ' + tamanho(x.total) : 'gravando: ' + tamanho(x.enviados) + ' enviados') + (x.msg && !x.erro ? '<br><span class="dica">' + esc(x.msg) + '</span>' : '') + '</p><div class="barra-prog"><i style="width:' + pct + '%"></i></div>'; }).join('') + '<p class="dica" style="margin-top:.6rem">Deixe esta aba aberta até terminar. Se fechar, o envio continua na próxima vez que abrir o estúdio neste computador.</p></div>';
@@ -2574,7 +2575,7 @@
     }
     if(S.aba === 'antes' && !document.activeElement.closest('#painel')) renderPainel();
   }
-  function render(){ renderTopo(); renderFontes(); renderDispositivos(); aplicar(false); renderCenas(); renderPainel(); renderBarra(); renderTP(); renderEnvio(); if(S.sala) Sala.render(); }
+  function render(){ renderTopo(); renderFontes(); renderDispositivos(); aplicar(false); renderCenas(); renderPainel(); renderBarra(); renderTP(); renderEnvio(); if(S.sala) Sala.render(); Extras.aoRender(); }
   const renderTudo = function(){ render(); };   // a sala tem um render() só dela; quando ela liga, tudo se redesenha
 
   // ── medidor de som e luz da câmera ──
@@ -3189,12 +3190,15 @@
           return;
         }
         if(d.papel && d.papel !== S.sala.papel){ S.sala.papel = d.papel; }
+        // as legendas (v1.5): o ingresso diz se estão ligadas agora (alguém pode ter mudado enquanto eu estava fora)
+        if(typeof d.legendas === 'boolean') S.ev.legendas = d.legendas;
         const c = await window.EstudioRede.conectar(d.token);
         conn = c; diag.entradas++;
         c.on('estado', mudouEstado);
         c.on('pessoas', atualizarPessoas);
         c.on('espera', atualizarEspera);
         c.on('mensagem', receber);
+        c.on('fala', Extras.fala);
         // quem dirige desligou o meu microfone: o botão de baixo apaga e eu fico sabendo (ligar de novo é comigo)
         c.on('calado', function(){ S.mic = false; S.ptt = false; if(S.real.cam) S.real.cam.getAudioTracks().forEach(function(x){ x.enabled = false; }); renderBarra(); renderSala(); toast('Quem dirige a gravação desligou o seu microfone. Para falar de novo, ligue no botão do microfone, embaixo.'); });
         c.on('minhaTela', function(on){ if(!on && S.sala.minha) soltouMinhaTela('Você parou de compartilhar a tela.'); });
@@ -3216,6 +3220,7 @@
     function mudouEstado(st){
       const antes = S.sala.estado;
       S.sala.estado = st;
+      Extras.aoSala(st);
       if(st === 'esperando'){
         telaCheia('Esperando para entrar', (S.sala.semConvite
             ? '<p>Você não foi convidado para esta gravação de <b>' + esc(S.sala.donoNome || 'um professor') + '</b>. Como é da equipe da Falcon, pode pedir para entrar: você está na sala de espera e quem dirige a gravação decide. Se entrar, entra fora do palco.</p><p class="dica">Se ninguém responder, quem dirige ainda não abriu o estúdio.</p>'
@@ -3254,6 +3259,10 @@
       aplicar(true); renderSala();
     }
     function reentrar(){ const c = conn; conn = null; if(c) c.sair(); S.sala.pessoas = new Map(); if(S.sala.minha) soltouMinhaTela(''); setTimeout(entrar, 300); }
+    // quem está na sala vai sair e entrar de novo de propósito (ligar ou desligar as legendas): durante esse tempo,
+    // nada de "saiu da sala" e "entrou na sala" para essas pessoas (uid → até quando, em performance.now())
+    function voltaLogo(ms){ const ate = performance.now() + (ms || 25000); S.sala.voltam = S.sala.voltam || {}; S.sala.pessoas.forEach(function(p, uid){ S.sala.voltam[uid] = ate; }); }
+    function vaiVoltar(uid){ const t = S.sala.voltam && S.sala.voltam[uid]; return !!t && t > performance.now(); }
     function sair(){ ativo = false; if(TX.estado !== 'parado') pararQuadro(); const c = conn; conn = null; if(c) c.sair(); }
 
     // ── quem está ──
@@ -3270,9 +3279,9 @@
       antes.forEach(function(p, uid){ if(!novo.has(uid)) sairam.push({ uid: uid, nome: identidade(uid).nome }); });
       S.sala.pessoas = novo;
       // quem já estava quando eu cheguei não vira aviso (são só os primeiros segundos)
-      novo.forEach(function(p, uid){ if(!antes.has(uid) && S.sala.estado === 'dentro' && performance.now() - (S.sala.chegada || 0) > 4000) toast(identidade(uid).nome + ' entrou na sala' + (S.sala.palco.indexOf(uid) >= 0 ? ' e já está no palco.' : '.')); });
+      novo.forEach(function(p, uid){ if(!antes.has(uid) && S.sala.estado === 'dentro' && performance.now() - (S.sala.chegada || 0) > 4000 && !vaiVoltar(uid)) toast(identidade(uid).nome + ' entrou na sala' + (S.sala.palco.indexOf(uid) >= 0 ? ' e já está no palco.' : '.')); });
       sairam.forEach(function(x){
-        toast(x.nome + ' saiu da sala.');
+        if(!vaiVoltar(x.uid)) toast(x.nome + ' saiu da sala.');
         if(S.sala.grava && S.sala.grava.por === x.uid) S.sala.grava = null;
       });
       diag.maxPessoas = Math.max(diag.maxPessoas, novo.size + 1);
@@ -3284,6 +3293,7 @@
       somDaSala(); atualizarTela(); camadas();
       if(gravando()) Mixer.sala();
       aplicar(false); renderDispositivos(); renderTopo(); renderBarra(); renderSala();
+      Extras.aoPessoas();
     }
     function atualizarEspera(){
       if(!conn) return;
@@ -3843,6 +3853,7 @@
     function receber(tipo, o, de){
       if(!S.sala || !de) return;
       diag.recebidas++;
+      if(Extras.receber(tipo, o, de)) return;
       if(tipo === 'q') receberQuadro(o, de);
       else if(tipo === 'sec') receberRolagem(o, de);
       else if(tipo === 'tr') receberTracos(o, de);
@@ -3861,6 +3872,7 @@
       }
       else if(tipo === 'oi'){
         mandarEu(true);
+        Extras.aoChegar(de);
         if(ehVisitante(de)){
           if(souPrincipal()) mandarPalcoVisitas(de);
           if(gravando()) conn.enviar('grava', { st: S.rec, por: S.uid }, { para: [de] });
@@ -4282,6 +4294,102 @@
       cartaoEu: cartaoEu, cartoesOutros: cartoesOutros, fontesConvidado: fontesConvidado, barraConvidado: barraConvidado,
       checagem: checagem, painel: painel, render: render, acao: acao, clique: clique, mudou: mudou, digitou: digitou, diagnostico: diagnostico,
       abrirConvidar: abrirConvidar, ligarMinis: ligarMinis,
+      // para os módulos à parte (Extras): o quiz e as legendas
+      extras: {
+        enviar: function(tipo, o, op){ if(conn && S.sala && S.sala.estado === 'dentro') conn.enviar(tipo, o, op); },
+        souPrincipal: souPrincipal, noPalco: noPalco, identidade: identidade, dirigeUid: dirigeUid,
+        reentrar: function(){ if(conn) reentrar(); },
+        voltaLogo: voltaLogo,
+      },
+    };
+  })();
+
+  // ═══════════════════════════ EXTRAS (08/12): o quiz e as legendas, em arquivos à parte ═══════════════════════════
+  // estudio-quiz.js e estudio-legendas.js (carregados ANTES deste arquivo) se registram em window.__estudioExtras com
+  // { nome, iniciar(api) }. iniciar roda quando o evento já abriu: recebe o que o módulo pode usar do estúdio (a api,
+  // abaixo) e devolve os ganchos que quer (todos opcionais):
+  //   aba: { id, rotulo, visivel(), render(el) }   uma aba na coluna da direita (depois de Sala); render pinta #painel
+  //   receber(tipo, o, de) → true                  as mensagens da sala do módulo (o tipo começa com o prefixo dele)
+  //   aoChegar(uid)                                alguém entrou na sala e pediu tudo ('oi'); só o principal responde
+  //   fala(f)                                      a transcrição da sala (estudio-rede.js): { uid, nome, texto, parcial, inicio, id }
+  //   aoSala(estado)                               a minha entrada na sala mudou ('dentro', 'esperando', 'fora'...)
+  //   aoPessoas()                                  alguém entrou ou saiu da sala
+  //   aoGravar(ev, info)                           'comecou' | 'pausou' | 'retomou' | 'parou', com { gravId }
+  //   aoRender()                                   o estúdio redesenhou (render)
+  // Um erro num módulo fica no console e não derruba o estúdio.
+  const Extras = (function(){
+    const mods = [];
+    function cada(nome, fn){ mods.forEach(function(h){ if(typeof h[nome] === 'function'){ try{ fn(h); }catch(e){ console.error('[estúdio] ' + h.nome + '.' + nome, e); } } }); }
+    function api(){
+      const x = function(){ return S.sala ? Sala.extras : null; };
+      return {
+        S: S, sb: sb, conteudo: conteudo, $: $, $$: $$, esc: esc, toast: toast, janela: janela, fechar: fechar,
+        dirige: dirige, cuida: cuida, gravando: gravando, tempo: tempo, gravId: function(){ return gravando() ? Grav.gravId : null; },
+        // onde fica o recorte da gravação: 'elemento' (só o quadro entra) ou 'recorte' (o que ficar por cima do quadro também entra)
+        capturaModo: function(){ return Grav.modo || (window.RestrictionTarget ? 'elemento' : 'recorte'); },
+        prog: function(){ return $('#prog'); }, moldura: function(){ return $('#progMoldura'); },
+        // a visibilidade das abas dos módulos pode ter mudado (ex.: as legendas desligaram): reavalia antes de pintar
+        renderPainel: function(){ abas(); renderPainel(); },
+        irAba: function(id){ S.aba = id; renderPainel(); },
+        secaoAtual: function(){ const s = (S.secoes || []).find(function(z){ return z.id === S.secAtual; }); return s ? s.titulo || '' : ''; },
+        sala: {
+          ligada: function(){ return !!S.sala; },
+          dentro: function(){ return !!(S.sala && S.sala.estado === 'dentro'); },
+          enviar: function(tipo, o, op){ const e = x(); if(e) e.enviar(tipo, o, op); },
+          souPrincipal: function(){ const e = x(); return e ? e.souPrincipal() : true; },
+          noPalco: function(){ const e = x(); return e ? e.noPalco() : [S.uid]; },
+          identidade: function(uid){ const e = x(); return e ? e.identidade(uid) : { nome: S.nomeTxt || S.profNome, cargo: S.cargoTxt, foto: S.profFoto }; },
+          ehVisitante: function(uid){ return /^v-/.test(String(uid || '')); },
+          dirigeUid: function(uid){ const e = x(); return e ? e.dirigeUid(uid) : uid === S.uid; },
+          reentrar: function(){ const e = x(); if(e) e.reentrar(); },
+          // todos os que estão na sala vão sair e voltar (a troca das legendas): sem os avisos de saiu/entrou por uns segundos
+          voltaLogo: function(ms){ const e = x(); if(e) e.voltaLogo(ms); },
+        },
+      };
+    }
+    function iniciar(){
+      (window.__estudioExtras || []).forEach(function(m){
+        if(!m || typeof m.iniciar !== 'function') return;
+        try{ const h = m.iniciar(api()) || {}; h.nome = m.nome || 'extra'; mods.push(h); }catch(e){ console.error('[estúdio] extra ' + (m.nome || ''), e); }
+      });
+      // as abas dos módulos entram depois de Sala, na ordem em que se registraram
+      const ref = $('#abas [data-aba="antes"]');
+      mods.forEach(function(h){
+        if(!h.aba || !h.aba.id || $('#abas [data-aba="' + h.aba.id + '"]')) return;
+        const b = document.createElement('button'); b.type = 'button'; b.dataset.aba = h.aba.id; b.textContent = h.aba.rotulo || h.aba.id;
+        if(ref) ref.parentNode.insertBefore(b, ref); else $('#abas').appendChild(b);
+      });
+      abas();
+    }
+    // quem vê cada aba muda com a sala (cargo, entrou, saiu): reavaliado a cada render
+    function abas(){
+      mods.forEach(function(h){
+        if(!h.aba) return;
+        const b = $('#abas [data-aba="' + h.aba.id + '"]'); if(!b) return;
+        let v = true; try{ v = typeof h.aba.visivel === 'function' ? !!h.aba.visivel() : true; }catch(_){ v = false; }
+        b.hidden = !v;
+        if(!v && S.aba === h.aba.id) S.aba = S.sala ? 'sala' : 'antes';
+      });
+    }
+    function renderAba(el){
+      const h = mods.find(function(z){ return z.aba && z.aba.id === S.aba; });
+      if(!h) return false;
+      try{ h.aba.render(el); }catch(e){ console.error('[estúdio] ' + h.nome + '.aba', e); el.innerHTML = '<p class="dica">Esta aba não abriu. Recarregue a página.</p>'; }
+      return true;
+    }
+    function receber(tipo, o, de){
+      let ok = false;
+      mods.forEach(function(h){ if(ok || typeof h.receber !== 'function') return; try{ ok = h.receber(tipo, o, de) === true; }catch(e){ console.error('[estúdio] ' + h.nome + '.receber', e); } });
+      return ok;
+    }
+    return {
+      iniciar: iniciar, abas: abas, renderAba: renderAba, receber: receber,
+      aoChegar: function(uid){ cada('aoChegar', function(h){ h.aoChegar(uid); }); },
+      fala: function(f){ cada('fala', function(h){ h.fala(f); }); },
+      aoSala: function(st){ cada('aoSala', function(h){ h.aoSala(st); }); },
+      aoPessoas: function(){ cada('aoPessoas', function(h){ h.aoPessoas(); }); },
+      aoGravar: function(ev){ const info = { gravId: Grav.gravId }; cada('aoGravar', function(h){ h.aoGravar(ev, info); }); },
+      aoRender: function(){ abas(); cada('aoRender', function(h){ h.aoRender(); }); },
     };
   })();
 
@@ -4319,7 +4427,8 @@
       return;
     }
     // sala: o evento tem convidados (ou o link para quem não tem conta), ou quem abre não é o dono
-    const modoSala = info.papel !== 'dono' || Number(info.convites) > 0 || !!info.link_visita;
+    // com as legendas ligadas (SQL 219) também: a transcrição é feita pela sala de vídeo
+    const modoSala = info.papel !== 'dono' || Number(info.convites) > 0 || !!info.link_visita || !!S.ev.legendas;
     const soAssiste = modoSala && info.papel === 'convidado';
     if(soAssiste && !(navigator.mediaDevices && window.RTCPeerConnection)){
       telaCheia('Use o Google Chrome ou o Microsoft Edge no computador', '<p>A sala de gravação funciona no Chrome e no Edge, no computador.</p>');
@@ -4365,6 +4474,7 @@
     montarQuadro();
     if(info.papel === 'dono' || info.papel === 'gerente') $('#btConvidar').hidden = false;
     if(modoSala) Sala.ligar(info);
+    Extras.iniciar();
     ligarArrastar(); ligarLousa(); ligarTP(); ligarCliques(); ligarMedidores(); Colunas.ligar();
     Envio.ouvir(renderEnvio, function(m){ toast('Gravação enviada: "' + (m.titulo || 'Gravação') + '" já está na lista do painel.'); renderEnvio(); }, function(){ if(S.rec === 'gravando' || S.rec === 'pausado') parar('A gravação chegou perto de 5 GB, o limite de um arquivo, e parou sozinha. Ela está salva; para continuar, grave de novo.'); },
       function(m){

@@ -11,7 +11,11 @@
    Liga e desliga a câmera e o microfone, pede para subir ao palco (no palco, aparece na gravação) e sai. Não grava,
    não dirige, não compartilha a tela, não convida.
    O estúdio (estudio.js) chama EstudioVisita.abrir quando o link tem v= e não há conta, ou a conta não tem papel no
-   evento. */
+   evento.
+   08/12 (legendas ao vivo, SQL 219): com as legendas do evento ligadas, a legenda aparece sobre o quadro (botão Legenda,
+   só para esta pessoa) e o caderno da aula numa gaveta (botão Transcrição). A vista é a mesma do estúdio
+   (estudio-legendas.js). Quando quem dirige liga ou desliga as legendas, a pessoa troca de ingresso SEM sair da sala:
+   a função estudio-ingresso renova a MESMA entrada com o "segredo" que entregou na chegada (não volta à sala de espera). */
 (function(){
   'use strict';
   const LIVRE = 25000;                              // sem notícia de quem grava há 25 s: a gravação acabou
@@ -31,6 +35,7 @@
     ajustes: '<svg class="ic" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>',
     som: '<svg class="ic" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>',
     cheia: '<svg class="ic" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>',
+    fechar: '<svg class="ic" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>',
     sairCheia: '<svg class="ic" viewBox="0 0 24 24"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>',
     google: '<svg class="ic-g" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>',
   };
@@ -66,7 +71,7 @@
     v.addEventListener('click', clique);
     $('#janelas').addEventListener('click', clique);
     document.addEventListener('change', mudou);
-    window.addEventListener('resize', medirGrade);
+    window.addEventListener('resize', function(){ medirGrade(); lugarDaLegenda(); });
     document.addEventListener('fullscreenchange', mudouTelaCheia);
     window.addEventListener('pagehide', function(){ if(X && X.conn){ const c = X.conn; X.conn = null; c.sair(); } });
     $('#carregando').hidden = true;
@@ -267,6 +272,7 @@
     }
     X.uid = d.uid; X.nome = d.nome || nome; X.cargo = d.cargo != null ? d.cargo : cargo; X.foto = d.foto || ''; X.comConta = !!d.com_conta;
     X.dono = d.dono || ''; X.token = d.token;
+    X.segredo = d.segredo || ''; X.legendas = !!d.legendas;
     if(d.dono_nome) X.info.dono_nome = d.dono_nome;
     await conectar();
   }
@@ -277,6 +283,7 @@
       c.on('estado', mudouEstado);
       c.on('pessoas', atualizarPessoas);
       c.on('mensagem', receber);
+      c.on('fala', function(f){ if(X.legendas && X.vista) X.vista.fala(f); });
       c.on('minhaTela', function(on){ if(!on && X.minha) soltouTela('Você parou de apresentar a tela.'); });
       c.on('calado', function(){ X.micOn = false; aplicarLigados(); mandarMidia(); pintarBarra(); pintarGrade(); toast('Quem dirige a gravação desligou o seu microfone. Para falar de novo, ligue no botão do microfone, embaixo.'); });
       mudouEstado(c.estado());
@@ -333,6 +340,7 @@
     atualizarPessoas();
     mandarMidia();
     X.conn.enviar('oi', { v: 1 });
+    legendasNaSala();
     clearInterval(X.vigiaT); X.vigiaT = setInterval(vigiar, 2000);
     clearInterval(X.falaT); X.falaT = setInterval(medirFala, 250);
   }
@@ -347,8 +355,10 @@
       novo.set(p.uid, p);
     });
     if(performance.now() - X.chegada > 4000){
-      novo.forEach(function(p, uid){ if(!antes.has(uid)) toast(nomeDe(uid) + ' entrou na sala.'); });
-      antes.forEach(function(p, uid){ if(!novo.has(uid)) toast(nomeDe(uid, p) + ' saiu da sala.'); });
+      // quem sai e volta de propósito (a troca das legendas) não vira aviso
+      const volta = function(uid){ const t = X.voltam && X.voltam[uid]; return !!t && t > performance.now(); };
+      novo.forEach(function(p, uid){ if(!antes.has(uid) && !volta(uid)) toast(nomeDe(uid) + ' entrou na sala.'); });
+      antes.forEach(function(p, uid){ if(!novo.has(uid) && !volta(uid)) toast(nomeDe(uid, p) + ' saiu da sala.'); });
     }
     antes.forEach(function(p, uid){ if(!novo.has(uid) && X.grava && X.grava.por === uid) X.grava = null; });
     X.pessoas = novo;
@@ -359,12 +369,14 @@
     const sala = $('#vsSala'); if(!sala) return;
     const tr = X.conn ? X.conn.quadro() : null;
     const v = $('#vsQuadroV');
+    if(!v._medida){ v._medida = true; v.addEventListener('resize', lugarDaLegenda); }   // o tamanho do vídeo chegou ou mudou
     if(tr){ if(v._track !== tr){ v._track = tr; v.srcObject = new MediaStream([tr]); v.play().catch(function(){}); } }
     else if(v._track){ v._track = null; v.srcObject = null; }
     const com = !!tr;
     if(sala.classList.contains('com-quadro') === com) return;
     sala.classList.toggle('com-quadro', com);
     if(!com && document.fullscreenElement) document.exitFullscreen().catch(function(){});
+    lugarDaLegenda();
     medirGrade();
   }
   function telaCheia(){
@@ -378,6 +390,83 @@
     b.innerHTML = on ? IC.sairCheia : IC.cheia;
     b.title = on ? 'Sair da tela cheia' : 'Tela cheia';
     b.setAttribute('aria-label', on ? 'Sair da tela cheia' : 'Ver o quadro em tela cheia');
+    lugarDaLegenda();
+  }
+
+  // ── as legendas ao vivo (08/12): a vista do estúdio (estudio-legendas.js), a legenda sobre o quadro e o caderno numa gaveta ──
+  function legendasNaSala(){
+    if(!window.EstudioLegendas || X.fase !== 'dentro') return;
+    if(!X.vista){
+      X.vista = window.EstudioLegendas.Vista({
+        noPalco: function(uid){ return X.palco.indexOf(uid) >= 0; },
+        nome: function(uid, n){ return uid === X.uid ? X.nome : X.pessoas.has(uid) ? nomeDe(uid) : (n || 'Alguém'); },
+        titulo: function(){ return (X.info && X.info.titulo) || ''; },
+      });
+      const el = document.createElement('div'); el.id = 'vsLeg'; el.className = 'lg-leg'; el.setAttribute('aria-hidden', 'true'); el.hidden = true;
+      X.legEl = el;
+    }
+    lugarDaLegenda();
+    X.vista.legenda(X.legEl);
+    if(!X.legendas){ X.vista.apagarLegenda(); X.cadAberto = false; }
+    const sala = $('#vsSala'); let cad = $('#vsCad');
+    if(X.legendas && X.cadAberto && sala){
+      if(!cad){
+        cad = document.createElement('aside'); cad.id = 'vsCad'; cad.className = 'vs-cad'; cad.setAttribute('aria-label', 'Transcrição da aula');
+        cad.innerHTML = '<div class="vs-cad-cab"><span class="lab">Transcrição</span><button class="rbtn" type="button" data-va="cadFechar" title="Fechar a transcrição" aria-label="Fechar a transcrição">' + IC.fechar + '</button></div>';
+        cad.appendChild(X.vista.raiz);
+        sala.appendChild(cad);
+        X.vista.mostrado();
+      }
+    } else if(cad) cad.remove();
+    medirGrade(); pintarBarra();
+    if(X.legendas) carregarCaderno();
+  }
+  // a legenda fica sobre o quadro (em tela cheia, dentro dela); sem o quadro no ar, na base da sala
+  function lugarDaLegenda(){
+    const el = X && X.legEl; if(!el) return;
+    const fs = document.fullscreenElement, q = $('#vsQuadro'), sala = $('#vsSala');
+    const pai = fs && fs.id === 'vsQuadro' ? fs : (sala && q && sala.classList.contains('com-quadro') ? q : sala);
+    if(pai && el.parentNode !== pai) pai.appendChild(el);
+    // no quadro, o vídeo fica inteiro dentro da caixa (object-fit: contain) e sobra uma faixa escura em cima e embaixo
+    // (ou dos lados): a legenda se mede pela IMAGEM, como no quadro de quem dirige, e não pela caixa
+    if(pai === q){
+      const v = $('#vsQuadroV'), W = q.clientWidth, H = q.clientHeight;
+      const ar = v && v.videoWidth && v.videoHeight ? v.videoWidth / v.videoHeight : 16 / 9;
+      const w = Math.min(W, H * ar), h = Math.min(H, W / ar);
+      el.style.bottom = Math.round((H - h) / 2 + h * 0.045) + 'px';
+      el.style.width = Math.round(w * 0.76) + 'px';
+    } else { el.style.bottom = ''; el.style.width = ''; }
+  }
+  // quem chega atrasado vê o que já foi dito (as últimas 12 horas)
+  async function carregarCaderno(){
+    if(X.cadCarregando || !X.legendas || !X.vista || !X.segredo) return;
+    X.cadCarregando = true;
+    try{
+      let desde = X.vista.ultimoId(), mais = true, voltas = 0;
+      while(mais && voltas < 10){
+        const d = await window.EstudioLegendas.buscarCaderno(sb, { evento: X.evento, desde: desde, codigo: X.codigo, volta: { uid: X.uid, segredo: X.segredo } });
+        if(!d.ok){ console.warn('[visita] caderno', d.erro); break; }
+        X.vista.historico(d.falas);
+        desde = X.vista.ultimoId(); mais = !!d.mais; voltas++;
+      }
+    }catch(e){ console.warn('[visita] caderno', e && e.message); }
+    finally{ X.cadCarregando = false; }
+  }
+  // quem dirige ligou ou desligou as legendas: a MESMA entrada troca de ingresso (a fala desta pessoa passa a ser
+  // transcrita, ou deixa de ser) e entra de novo, sem a sala de espera
+  async function trocarIngresso(){
+    if(X.trocando || !X.segredo || !X.uid) return;
+    X.trocando = true;
+    const d = await funcao({ acao: 'visitante', evento: X.evento, codigo: X.codigo, volta: { uid: X.uid, segredo: X.segredo } });
+    X.trocando = false;
+    // não deu (a sala foi refeita, o link mudou): fica com a entrada de agora; a legenda da própria fala vale quando entrar de novo
+    if(!d.ok){ console.warn('[visita] troca de ingresso', d.erro); return; }
+    X.token = d.token; X.legendas = !!d.legendas;
+    if(X.fase !== 'dentro') return;
+    const c = X.conn; X.conn = null;
+    if(X.minha){ X.minha = null; toast('A sua tela parou de ir para a sala por um instante. Se quiser, apresente de novo.', true); }
+    if(c) await c.sair();
+    await conectar();
   }
   const dirigeUid = function(uid){ const p = X.pessoas.get(uid); return !!p && /-(dono|gerente)$/.test(p.preset || ''); };
   // o nome: quem entrou pelo link aparece com o nome que o servidor guardou (o da entrada); a equipe, com o que mandou
@@ -426,6 +515,19 @@
       if(o.tela){ X.pediuTela = false; mandarEu(); pintarBarra(); toast(nomeDe(de) + ': agora não para a tela. Você continua na sala.'); return; }
       X.pediu = false; mandarEu(); pintarBarra();
       toast(nomeDe(de) + ': agora não. Você continua na sala, fora do palco.');
+    }
+    else if(tipo === 'lg'){ if(dirigeUid(de) && X.vista && X.legendas) X.vista.final(o); }
+    else if(tipo === 'lgcfg'){
+      if(!dirigeUid(de)) return;
+      const antes = X.legendas, idiomaAntes = X.idioma;
+      X.legendas = !!o.on; X.idioma = typeof o.idioma === 'string' ? o.idioma : X.idioma;
+      if(X.legendas !== antes) toast(X.legendas ? 'Quem dirige ligou as legendas: botões Legenda e Transcrição, embaixo.' : 'Quem dirige desligou as legendas.');
+      if(X.legendas !== antes || (X.legendas && idiomaAntes && idiomaAntes !== X.idioma)){
+        // todos os que estão na sala vão sair e voltar: uns segundos sem os avisos de saiu/entrou
+        if(!o.so_voce){ const ate = performance.now() + 25000; X.voltam = X.voltam || {}; X.pessoas.forEach(function(p, uid){ X.voltam[uid] = ate; }); }
+        setTimeout(trocarIngresso, 400 + Math.random() * 1600);
+      }
+      legendasNaSala(); pintarBarra();
     }
     else if(tipo === 'oi') mandarEu(true);
   }
@@ -579,6 +681,8 @@
     c.innerHTML = '<div class="gr">' + botoesMidia() + '</div>'
       + '<div class="gr">' + (no ? '<span class="chip verde">No palco · você aparece e é ouvido na gravação</span>'
         : '<span class="chip">Fora do palco · a gravação não pega você</span><button class="btn btn-sm" type="button" data-va="pedir">' + IC.erguer + (X.pediu ? 'Cancelar o pedido' : 'Pedir para subir') + '</button>') + botaoTela() + '</div>'
+      + (X.legendas && X.vista ? '<div class="gr"><button class="btn btn-sm" type="button" data-va="leg" aria-pressed="' + X.vista.legOn() + '" title="Ligar ou desligar a legenda na sua tela">' + window.EstudioLegendas.IC_CC + 'Legenda</button>'
+        + '<button class="btn btn-sm" type="button" data-va="cad" aria-pressed="' + !!X.cadAberto + '" title="O caderno da aula: tudo o que foi dito no palco">Transcrição</button></div>' : '')
       + '<div class="esp"></div>'
       + (X.somBloqueado ? '<button class="btn btn-sm btn-primary" type="button" data-va="ouvir">' + IC.som + 'Ouvir a sala</button>' : '')
       + '<button class="rbtn" type="button" data-va="ajustes" title="Câmera e microfone" aria-label="Câmera e microfone">' + IC.ajustes + '</button>';
@@ -636,6 +740,9 @@
     if(a === 'pararTela'){ pararTela('Você parou de apresentar a tela.'); return; }
     if(a === 'ouvir'){ liberarSom(); return; }
     if(a === 'ajustes'){ abrirAjustes(); return; }
+    if(a === 'leg' && X.vista){ X.vista.ligarLeg(!X.vista.legOn()); pintarBarra(); return; }
+    if(a === 'cad'){ X.cadAberto = !X.cadAberto; legendasNaSala(); pintarBarra(); return; }
+    if(a === 'cadFechar'){ X.cadAberto = false; legendasNaSala(); pintarBarra(); return; }
     if(a === 'espelho'){ X.espelho = !X.espelho; b.classList.toggle('on', X.espelho); try{ localStorage.setItem(GUARDA + '-espelho', X.espelho ? '1' : '0'); }catch(_){} mandarEu(); pintarPrevia(); pintarGrade(); return; }
   }
   function mudou(e){
@@ -673,6 +780,7 @@
       conn: null, pessoas: new Map(), palco: [], destaque: '', v: -1, pediu: false, grava: null, somBloqueado: false,
       telaOk: [], pediuTela: false, minha: null,
       falando: '', analisadores: new Map(), ac: null, ultimoEu: '', chegada: 0, vigiaT: null, falaT: null,
+      segredo: '', legendas: false, idioma: '', vista: null, legEl: null, cadAberto: false, cadCarregando: false, trocando: false,
     };
     montar();
     $('#vsCorpo').innerHTML = '<div class="vs-aviso"><span class="lab">Estúdio · Falcon</span><p>Abrindo o convite…</p></div>';

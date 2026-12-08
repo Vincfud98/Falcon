@@ -11,7 +11,8 @@
    computador de quem dirige manda por uma segunda entrada na sala, o "Quadro da sala" (id "q-...", estudio-quadro.html).
    Por isso o que é do quadro (a unidade, os slides, os traços, a rolagem) vai só para a equipe ({ so: 'equipe' }), o
    palco vai à parte para quem entrou pelo link ({ so: 'visitas' }) e o Quadro da sala não aparece como pessoa: sai de
-   pessoas() e vem por quadro(). Quem recebe cada mensagem é decidido na hora de mandar, não na hora de entrar na fila. */
+   pessoas() e vem por quadro(). Quem recebe cada mensagem é decidido na hora de mandar, não na hora de entrar na fila.
+   Legendas (08/12): a transcrição da sala (meeting.ai, evento "transcript") sai como o evento 'fala'. */
 (function(){
   'use strict';
   const SDK = 'vendor/realtimekit-2.2.0.js';
@@ -81,6 +82,17 @@
     eu.on('screenShareUpdate', function(x){ emitir('minhaTela', !!(x && x.screenShareEnabled)); });
     // o som desligado por quem dirige (eu não pedi: o microfone ainda estava indo)
     eu.on('audioUpdate', function(x){ if(x && !x.audioEnabled && micAtual && !mexendoMic){ micAtual = null; emitir('calado'); } });
+
+    // ── a transcrição da sala (08/12, legendas ao vivo): só existe quando o evento liga as legendas (presets "v2l", com
+    // transcription_enabled); cada fala chega primeiro em pedaços (parcial) e depois inteira. O SDK junta os pedaços da
+    // mesma pessoa no mesmo objeto (mesmo id) até a fala terminar
+    if(meeting.ai && typeof meeting.ai.on === 'function'){
+      meeting.ai.on('transcript', function(t){
+        if(!t || typeof t.transcript !== 'string') return;
+        const d = t.date instanceof Date ? t.date.getTime() : Number(t.timestamp) || Date.now();
+        emitir('fala', { id: String(t.id || ''), uid: t.customParticipantId || t.userId || t.peerId || '', nome: t.name || '', texto: t.transcript, parcial: !!t.isPartialTranscript, inicio: d, chegou: Date.now() });
+      });
+    }
 
     // ── mensagens ──
     P.on('broadcastedMessage', function(m){

@@ -41,7 +41,13 @@ function arquivosDaPagina(html){
   }
   return Array.from(out);
 }
+// Páginas que não são o app e chegam por um endereço SEM ".html" (reescritas do firebase.json): cada uma guarda a sua
+// própria cópia. Sem isto, abrir /aovivo gravaria a página da plateia no lugar da página do app (e, sem rede, o
+// endereço /aovivo abriria o app). 08/12/2026.
+const PAGINAS_PROPRIAS = [/^aovivo(\/|$)/];
 function chaveDaPagina(u){
+  const rel = u.origin === self.location.origin && u.pathname.indexOf(RAIZ.pathname) === 0 ? u.pathname.slice(RAIZ.pathname.length) : null;
+  if(rel !== null && PAGINAS_PROPRIAS.some(function(re){ return re.test(rel); })) return u.origin + RAIZ.pathname + rel.split('/')[0];
   return (/\.html$/i.test(u.pathname) && !/\/index\.html$/i.test(u.pathname)) ? (u.origin + u.pathname) : RAIZ.href;
 }
 
