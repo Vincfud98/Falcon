@@ -38,25 +38,30 @@ grant select on vendas.greenn_produtos, vendas.greenn_eventos to authenticated;
 
 -- 3) Os 16 produtos da Black Ubique (IDs conferidos na Greenn em 13/11/2026)
 --    Por matéria = curso novo + temporadas anteriores. Prazo: 24 meses.
+--    Extensivando (PDFs) NÃO entra: é só de quem comprou na plataforma antiga (08/12/2026).
 insert into vendas.greenn_produtos (greenn_product_id, nome, materias, meses) values
   (204542, 'Preparatório Completo para o CACD 2.0 - Falcon',
-           array[1,19,22,21, 4,20,23,40, 8,26,41, 2,24,27,42, 9,32,38, 6,7,34,45, 3,25,43, 10,33,35, 11,31,36, 12,30,37, 28,29], 24),
-  (204533, 'Preparatório Completo de História do Brasil',          array[1,19,22,21], 24),
-  (204534, 'Preparatório Completo de História Mundial',            array[4,20,23,40], 24),
-  (204535, 'Preparatório Completo de Geografia',                   array[8,26,41], 24),
-  (204538, 'Preparatório Completo de Economia',                    array[2,24,27,42], 24),
-  (204529, 'Preparatório Completo de Língua Portuguesa',           array[9,32,38], 24),
-  (204536, 'Preparatório Completo de Direito Internacional Público e Direito Interno', array[6,7,34,45], 24),
-  (204539, 'Preparatório Completo de Política Internacional',      array[3,25,43], 24),
-  (204551, 'Preparatório Completo de Língua Inglesa',              array[10,33,35], 24),
-  (204530, 'Preparatório Completo de Língua Espanhola',            array[11,31,36], 24),
-  (204528, 'Preparatório Completo de Língua Francesa',             array[12,30,37], 24),
+           array[1,19,22,4,20,23,8,26,2,24,27,9,32,6,7,34,3,25,10,33,11,31,12,30,28,29], 24),
+  (204533, 'Preparatório Completo de História do Brasil',          array[1,19,22], 24),
+  (204534, 'Preparatório Completo de História Mundial',            array[4,20,23], 24),
+  (204535, 'Preparatório Completo de Geografia',                   array[8,26], 24),
+  (204538, 'Preparatório Completo de Economia',                    array[2,24,27], 24),
+  (204529, 'Preparatório Completo de Língua Portuguesa',           array[9,32], 24),
+  (204536, 'Preparatório Completo de Direito Internacional Público e Direito Interno', array[6,7,34], 24),
+  (204539, 'Preparatório Completo de Política Internacional',      array[3,25], 24),
+  (204551, 'Preparatório Completo de Língua Inglesa',              array[10,33], 24),
+  (204530, 'Preparatório Completo de Língua Espanhola',            array[11,31], 24),
+  (204528, 'Preparatório Completo de Língua Francesa',             array[12,30], 24),
   (83628,  'Oficial de Chancelaria (OFCHAN)',                      array[46,48,49,50,51,52,53,54,55,56,57,58], 24),
   (88025,  'Introdução à Literatura Brasileira',                   array[28], 24),
   (88034,  'Navegantes, Bandeirantes, Diplomatas - Uma Releitura', array[29], 24),
   (82617,  'Plano de Estudos Personalizado',                       '{}', 24),   -- sem matéria na Falcon: só registra
   (156087, 'Simulando CACD',                                       '{}', 24)    -- sem matéria na Falcon: só registra
 on conflict (greenn_product_id) do nothing;
+
+-- 08/12/2026: tira o Extensivando (matérias 21,35,36,37,38,40,41,42,43,45) da liberação
+update vendas.greenn_produtos g set materias = array(select m from unnest(g.materias) m where m not in (21,35,36,37,38,40,41,42,43,45))
+ where g.materias && array[21,35,36,37,38,40,41,42,43,45];
 
 -- 4) Aplica um evento da Greenn
 create or replace function vendas.aplicar_venda_greenn(p jsonb)
