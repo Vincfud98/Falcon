@@ -12,7 +12,10 @@
    Por isso o que é do quadro (a unidade, os slides, os traços, a rolagem) vai só para a equipe ({ so: 'equipe' }), o
    palco vai à parte para quem entrou pelo link ({ so: 'visitas' }) e o Quadro da sala não aparece como pessoa: sai de
    pessoas() e vem por quadro(). Quem recebe cada mensagem é decidido na hora de mandar, não na hora de entrar na fila.
-   Legendas (08/12): a transcrição da sala (meeting.ai, evento "transcript") sai como o evento 'fala'. */
+   Legendas (08/12): a transcrição da sala (meeting.ai, evento "transcript") sai como o evento 'fala'.
+   Saída de propósito (08/12): a entrada que o estúdio fechou (sair(), para entrar de novo quando as legendas ligam ou
+   desligam) não avisa mais nada. Antes, o "áudio desligado" que a própria saída dispara virava 'calado' ("quem dirige
+   desligou o seu microfone") e a pessoa voltava com o microfone desligado (teste real de 08/12). */
 (function(){
   'use strict';
   const SDK = 'vendor/realtimekit-2.2.0.js';
@@ -51,7 +54,8 @@
   async function conectar(token){
     await carregar();
     const ouvintes = {};
-    const emitir = function(ev){ const a = Array.prototype.slice.call(arguments, 1); (ouvintes[ev] || []).slice().forEach(function(f){ try{ f.apply(null, a); }catch(e){ console.error('[sala]', ev, e); } }); };
+    // depois de sair() (saída de propósito), esta entrada fica calada: nada do que a saída dispara chega ao estúdio
+    const emitir = function(ev){ if(saiu) return; const a = Array.prototype.slice.call(arguments, 1); (ouvintes[ev] || []).slice().forEach(function(f){ try{ f.apply(null, a); }catch(e){ console.error('[sala]', ev, e); } }); };
     const meeting = await window.RealtimeKitClient.init({
       authToken: token,
       defaults: { audio: false, video: false, mediaConfiguration: { screenshare: { frameRate: { ideal: 30, max: 30 }, selfBrowserSurface: 'exclude' } } },
