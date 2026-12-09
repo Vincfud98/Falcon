@@ -351,7 +351,8 @@
 
     // ── o estado ──
     function aplicarPlateia(pl){
-      if(!pl || typeof pl !== 'object' || !pl.codigo){ E.pl = null; return; }
+      // a plateia que já fechou (o servidor manda com aberta: false) não vale: o código dela não abre mais
+      if(!pl || typeof pl !== 'object' || !pl.codigo || pl.aberta === false){ E.pl = null; return; }
       const antes = E.pl;
       E.pl = Object.assign({}, antes && antes.codigo === pl.codigo ? antes : {}, pl);
       if(!E.pl.qr && antes && antes.codigo === pl.codigo) E.pl.qr = antes.qr;

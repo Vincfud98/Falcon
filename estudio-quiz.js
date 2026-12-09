@@ -187,7 +187,8 @@
     // a plateia é a mesma da enquete: quem a abre (ou lê) avisa o outro módulo
     function avisarPlateia(extra){ document.dispatchEvent(new CustomEvent('estudio:plateia', { detail: Object.assign({ de: 'quiz', plateia: Q.pl }, extra || {}) })); }
     function aplicarPlateia(pl){
-      if(!pl || typeof pl !== 'object' || !pl.codigo){ Q.pl = null; return; }
+      // a plateia que já fechou (o servidor manda com aberta: false) não vale: o código dela não abre mais
+      if(!pl || typeof pl !== 'object' || !pl.codigo || pl.aberta === false){ Q.pl = null; return; }
       const antes = Q.pl;
       Q.pl = Object.assign({}, antes && antes.codigo === pl.codigo ? antes : {}, pl);
       if(!Q.pl.qr && antes && antes.codigo === pl.codigo) Q.pl.qr = antes.qr;
