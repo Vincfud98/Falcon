@@ -2806,7 +2806,9 @@
       window.addEventListener('resize', aplicar);
       aplicar();
     }
-    return { ligar: ligar, aplicar: aplicar, rotular: rotular, alternar: alternar, alternarFora: alternarFora, foraRecolhido: function(){ return !!C.foraF; } };
+    // abre a coluna (se estiver recolhida, ou se o quadro estiver ampliado); na tela estreita as colunas não recolhem
+    function abrir(l){ if(estreita()) return; if(S.ampliado || fechada(l)) alternar(l); }
+    return { ligar: ligar, aplicar: aplicar, rotular: rotular, alternar: alternar, abrir: abrir, alternarFora: alternarFora, foraRecolhido: function(){ return !!C.foraF; } };
   })();
 
   // ═══════════════════════════ CLIQUES E TECLAS ═══════════════════════════
@@ -2838,6 +2840,7 @@
         else if(ac === 'minhaCam'){ S.camOn = !S.camOn; if(S.real.cam) S.real.cam.getVideoTracks().forEach(function(x){ x.enabled = S.camOn; }); aplicar(true); renderBarra(); renderCenas(); renderDispositivos(); }
         else if(ac === 'gravacoes') abrirGravacoes();
         else if(ac === 'como') abrirComo();
+        else if(ac === 'recursos'){ if(window.EstudioRecursos) window.EstudioRecursos.abrir(); }
         else if(ac === 'medirNet') testarInternet();
         else if(ac === 'slPdf'){ if(gravando()){ toast('Para trocar o PDF, pare a gravação.'); return; } $('#slArquivo').click(); }
         else if(ac === 'slEscrever') abrirEditorSlides();
@@ -4305,7 +4308,7 @@
   })();
 
   // ═══════════════════════════ EXTRAS (08/12): o quiz e as legendas, em arquivos à parte ═══════════════════════════
-  // estudio-quiz.js e estudio-legendas.js (carregados ANTES deste arquivo) se registram em window.__estudioExtras com
+  // estudio-quiz.js, estudio-legendas.js e estudio-recursos.js (carregados ANTES deste arquivo) se registram em window.__estudioExtras com
   // { nome, iniciar(api) }. iniciar roda quando o evento já abriu: recebe o que o módulo pode usar do estúdio (a api,
   // abaixo) e devolve os ganchos que quer (todos opcionais):
   //   aba: { id, rotulo, visivel(), render(el) }   uma aba na coluna da direita (depois de Sala); render pinta #painel
@@ -4331,6 +4334,8 @@
         // a visibilidade das abas dos módulos pode ter mudado (ex.: as legendas desligaram): reavalia antes de pintar
         renderPainel: function(){ abas(); renderPainel(); },
         irAba: function(id){ S.aba = id; renderPainel(); },
+        // abre a coluna 'esq' ou 'dir' se estiver recolhida (o botão Recursos leva a pessoa até o lugar)
+        abrirColuna: function(l){ Colunas.abrir(l); },
         secaoAtual: function(){ const s = (S.secoes || []).find(function(z){ return z.id === S.secAtual; }); return s ? s.titulo || '' : ''; },
         sala: {
           ligada: function(){ return !!S.sala; },
