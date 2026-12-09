@@ -1,4 +1,4 @@
-# Testa o app Android da Falcon no emulador (celular virtual do Android Studio).
+﻿# Testa o app Android da Falcon no emulador (celular virtual do Android Studio).
 # Uso: powershell -ExecutionPolicy Bypass -File android-app\testar.ps1 [-Gerar] [-Avd Medium_Phone]
 #   -Gerar  gera o APK de novo antes (node android-app\build.js)
 param([switch]$Gerar, [string]$Avd = 'Medium_Phone')
@@ -22,14 +22,22 @@ $aparelhos = (& $adb devices) | Select-String "`tdevice$"
 if (-not $aparelhos) {
   Write-Host "== Abrindo o emulador $Avd..."
   Start-Process -FilePath $emu -ArgumentList "-avd $Avd -netdelay none -netspeed full" -WindowStyle Normal
-  & $adb wait-for-device
 }
-Write-Host '== Esperando o Android terminar de ligar...'
-do { Start-Sleep -Seconds 2; $ok = (& $adb shell getprop sys.boot_completed 2>$null) } while ("$ok".Trim() -ne '1')
+Write-Host '== Esperando o Android terminar de ligar (a primeira vez leva 1 a 3 minutos)...'
+$ErrorActionPreference = 'Continue'   # enquanto liga, o adb reclama no stderr: não é erro
+$limite = (Get-Date).AddMinutes(6)
+do {
+  Start-Sleep -Seconds 3
+  $ok = (& $adb shell getprop sys.boot_completed 2>&1) | Out-String
+  if ((Get-Date) -gt $limite) { throw 'O emulador não terminou de ligar em 6 minutos. Abra o Android Studio > Device Manager e veja se o Medium_Phone liga por lá.' }
+} while ($ok.Trim() -ne '1')
+$ErrorActionPreference = 'Stop'
 
 # 2) instala (substitui a versão anterior, mantendo o login) e abre
 Write-Host "== Instalando $($apk.Name)..."
 & $adb install -r $apk.FullName
 Write-Host '== Abrindo a Falcon...'
 & $adb shell am start -n "$pacote/$pacote.LauncherActivity" | Out-Null
+Start-Sleep -Seconds 2
+& "$pasta\encaixar.ps1"
 Write-Host '== Pronto. Para ver erros da página: chrome://inspect no Chrome do computador.'
