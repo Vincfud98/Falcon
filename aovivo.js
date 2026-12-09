@@ -1,10 +1,14 @@
 /* Falcon · Ao vivo: a plateia pelo celular (08/12/2026).
    Quem assiste a uma aula do Estúdio abre falcon.grupoubique.com.br/aovivo, digita o código que aparece no quadro (ou lê
-   o QR code, que já traz ?c=<código>) e um apelido. Não precisa de conta. Hoje a plateia joga o quiz de Certo ou Errado;
-   depois, com o mesmo código, virão a enquete, a nuvem de palavras e as reações.
+   o QR code, que já traz ?c=<código>) e um apelido. Não precisa de conta. Com o mesmo código: o quiz de Certo ou Errado,
+   a enquete, a nuvem de palavras e os sinais (aplauso, entendi, dúvida, mais devagar, repete; 09/12/2026).
    Contrato com o servidor: Falcon-cacd-moldes/estudio/aovivo-contrato.md (função estudio-aovivo: entrar, estado,
-   responder; tempo real: canal público "aovivo:<canal>" do Supabase, com os eventos quiz, pergunta, fechada, resposta,
-   ranking, fim, expulso e fechada_plateia).
+   responder, votar, sinal; tempo real: canal PRIVADO "aovivo:<canal>" do Supabase, só para ouvir (desde 09/12 só o
+   servidor fala nele), com os eventos quiz, pergunta, fechada, resposta, ranking, fim, expulso, fechada_plateia,
+   enquete e sinais).
+   Uma coisa por vez na tela: a pergunta do quiz aberta, senão a enquete (para responder ou o resultado no quadro),
+   senão o quiz, senão a espera com os sinais. Quem responde a enquete só vê o resultado quando o professor o põe no
+   quadro.
    O relógio que vale é o do servidor: cada resposta da função traz "agora", e a contagem da pergunta usa a diferença
    entre o relógio do servidor e o deste aparelho. O gabarito só chega na revelação.
    Guardado no aparelho: a chave do aparelho (sempre a mesma: o professor tira um apelido ofensivo e este aparelho não
@@ -19,13 +23,16 @@
   const FUNCAO = 'estudio-aovivo';
   const ENDERECO = 'falcon.grupoubique.com.br/aovivo';
   const K_APARELHO = 'falcon-aovivo-aparelho', K_SESSAO = 'falcon-aovivo-sessao', K_APELIDO = 'falcon-aovivo-apelido';
-  const EVENTOS = ['quiz', 'pergunta', 'fechada', 'resposta', 'ranking', 'fim', 'expulso', 'fechada_plateia'];
+  const EVENTOS = ['quiz', 'pergunta', 'fechada', 'resposta', 'ranking', 'fim', 'expulso', 'fechada_plateia', 'enquete', 'sinais'];
+  const LETRAS = 'ABCDEF';
+  const SINAL_MS = 3000;   // um sinal a cada 3 segundos por botão
   const POLL_MS = 3000;
 
   const $ = function(s){ return document.querySelector(s); };
   const esc = function(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   const corpo = $('#corpo');
 
+  const sv = function(d, w){ return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (w || 1.6) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>'; };
   const IC = {
     ok: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
     no: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>',
@@ -33,7 +40,15 @@
     rel: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/></svg>',
     porta: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5M15 12H4"/></svg>',
     rede: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2 8.5a15 15 0 0 1 20 0M5 12a10.5 10.5 0 0 1 14 0M8.5 15.5a5.5 5.5 0 0 1 7 0"/><circle cx="12" cy="19" r="1.2" fill="currentColor"/></svg>',
+    mais: sv('<path d="M12 5v14M5 12h14"/>', 1.8),
+    x: sv('<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>', 1.8),
+    aplauso: sv('<path d="M8.5 13.5V6.8a1.4 1.4 0 0 1 2.8 0v5"/><path d="M11.3 11V5.4a1.4 1.4 0 0 1 2.8 0V11"/><path d="M14.1 11V6.6a1.4 1.4 0 0 1 2.8 0v6.9a6.5 6.5 0 0 1-6.5 6.5h-.6a5.6 5.6 0 0 1-4.2-1.9l-2.6-3a1.4 1.4 0 0 1 2.1-1.9l1.9 1.9"/><path d="M19.5 4.5l1-1M20.5 8h1.4M17.5 2.5V1.2"/>'),
+    entendi: sv('<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16.2 9.6"/>'),
+    duvida: sv('<circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.6"/><circle cx="12" cy="16.8" r=".6"/>'),
+    devagar: sv('<path d="M3 17a9 9 0 0 1 18 0"/><path d="M12 17l-4.6-4.2"/><path d="M5.7 10.4l1 .9M12 8v1.4M18.3 10.4l-1 .9"/><circle cx="12" cy="17" r="1.1"/><path d="M3 20.5h18"/>'),
+    repete: sv('<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.2v4.1h4.1"/>'),
   };
+  const SINAIS = [['aplauso', 'Aplauso'], ['entendi', 'Entendi'], ['duvida', 'Dúvida'], ['devagar', 'Mais devagar'], ['repete', 'Repete']];
 
   // ── guardar no aparelho (sem localStorage, como na janela anônima do Safari, fica só na memória) ──
   const memoria = {};
@@ -72,6 +87,11 @@
     canal: null, canalOk: false, canalDesde: 0, sincronizando: false, semRede: false,
     expirada: 0,            // a pergunta cujo tempo acabou e já foi desenhada assim
     sairArmado: 0,
+    enq: null,              // a enquete em jogo (aberta, ou no quadro): { id, tipo, pergunta, opcoes, muda_voto, estado, no_quadro, resultado }
+    minhaEnq: null,         // o que eu mandei nela: { enquete, opcao } | { enquete, palavras }
+    enqSel: null, enqPal: [], enqTxt: '', enqEnviando: false, enqMudando: false,
+    sinais: true,           // o professor pode desligar os sinais
+    sinalAte: {},           // tipo → até quando o botão espera (3 s)
   };
   const agora = function(){ return Date.now() + S.offset; };
   const meuId = function(){ return S.ses ? String(S.ses.pessoa.id) : ''; };
@@ -108,11 +128,11 @@
     else el.hidden = true;
   }
 
-  // ── o tempo real: o canal público da aula ──
+  // ── o tempo real: o canal da aula (privado: este aparelho só ouve; quem fala é o servidor) ──
   function ligarCanal(){
     desligarCanal();
     if(!S.ses || !S.ses.canal || !sb) return;
-    const ch = sb.channel('aovivo:' + S.ses.canal, { config: { broadcast: { self: false } } });
+    const ch = sb.channel('aovivo:' + S.ses.canal, { config: { private: true, broadcast: { self: false } } });
     EVENTOS.forEach(function(ev){ ch.on('broadcast', { event: ev }, function(m){ receber(ev, (m && m.payload) || {}); }); });
     S.canal = ch; S.canalOk = false; S.canalDesde = Date.now();
     ch.subscribe(function(st){
@@ -160,6 +180,8 @@
     S.aviso = S.ses.pessoa.apelido.toLowerCase() !== apelido.toLowerCase() ? 'Já havia alguém com esse apelido: você aparece como ' + S.ses.pessoa.apelido + '.' : '';
     S.fase = 'dentro';
     novoQuiz(d.quiz || null);
+    limparExtras();
+    aplicarExtras(d);
     ligarCanal();
     render(true);
   }
@@ -168,6 +190,7 @@
     const c = S.ses ? S.ses.codigo : '';
     S.ses = null; gravarSessao();
     S.quiz = null; S.minha = null; S.res = null; S.rk = null; S.top = null; S.podio = null; S.aviso = '';
+    limparExtras();
     S.codigo = c; S.erro = ''; S.fase = 'codigo';
     render(true); focar('#fCodigo');
   }
@@ -176,6 +199,7 @@
     const c = S.ses ? S.ses.codigo : S.codigo;
     S.ses = null; gravarSessao();
     S.quiz = null; S.minha = null; S.res = null; S.rk = null;
+    limparExtras();
     S.codigo = c; S.fase = 'apelido'; S.erro = msg || '';
     render(true); focar('#fApelido');
   }
@@ -184,6 +208,7 @@
     S.codigo = S.ses ? S.ses.codigo : S.codigo;
     S.ses = null; gravarSessao();
     S.minha = null; S.aviso = '';
+    limparExtras();
     S.fase = fase; render(true);
   }
 
@@ -224,11 +249,97 @@
       S.top = Array.isArray(q.ranking) ? q.ranking : S.top;
       S.podio = Array.isArray(q.podio) ? q.podio : S.podio;
     }
+    aplicarExtras(d);
     if(S.fase === 'abrindo' || S.fase === 'sem_rede'){ S.fase = 'dentro'; render(true); return; }
     render();
   }
   function novoQuiz(q){
     S.quiz = q; S.minha = null; S.res = null; S.rk = null; S.top = null; S.podio = null; S.expirada = 0;
+  }
+
+  // ── a enquete e os sinais ──
+  function limparExtras(){
+    S.enq = null; S.minhaEnq = null; S.sinais = true; S.sinalAte = {};
+    limparForm();
+  }
+  function limparForm(){ S.enqSel = null; S.enqPal = []; S.enqTxt = ''; S.enqEnviando = false; S.enqMudando = false; }
+  // o que vem com "entrar" e "estado": a enquete em jogo, o que eu mandei nela e os sinais
+  function aplicarExtras(d){
+    if(!d || typeof d !== 'object') return;
+    if('sinais' in d) S.sinais = d.sinais !== false;
+    if(!('enquete' in d)) return;
+    const e = enqueteVisivel(d.enquete);
+    if(!e || !S.enq || String(S.enq.id) !== String(e.id)) limparForm();
+    S.enq = e;
+    const m = d.minha_enquete;
+    if(e && m && (m.opcao != null || Array.isArray(m.palavras))) S.minhaEnq = { enquete: e.id, opcao: m.opcao != null ? Number(m.opcao) : null, palavras: Array.isArray(m.palavras) ? m.palavras : null };
+    else if(!S.enqEnviando) S.minhaEnq = null;
+  }
+  // só fica na tela a enquete aberta, ou a que está no quadro
+  function enqueteVisivel(e){ return e && typeof e === 'object' && e.id != null && (e.estado === 'aberta' || e.no_quadro) ? e : null; }
+  function minhaDaEnquete(e){ return e && S.minhaEnq && String(S.minhaEnq.enquete) === String(e.id) ? S.minhaEnq : null; }
+  function chavePalavra(w){ return String(w || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
+  function limparPalavra(v){ return Array.from(limparApelido(v)).slice(0, 24).join('').trim(); }
+  function porPalavra(){
+    const w = limparPalavra(S.enqTxt);
+    if(!w) return true;
+    if(S.enqPal.length >= 3){ S.aviso = 'Já são 3 palavras. Tire uma para pôr outra.'; return false; }
+    if(!chavePalavra(w)){ S.aviso = 'Escreva a palavra com letras ou números.'; return false; }
+    if(S.enqPal.some(function(x){ return chavePalavra(x) === chavePalavra(w); })){ S.aviso = 'Essa palavra já está na sua lista.'; return false; }
+    S.enqPal.push(w); S.enqTxt = ''; S.aviso = '';
+    return true;
+  }
+  async function votar(){
+    const e = S.enq;
+    if(!e || e.estado !== 'aberta' || S.enqEnviando || !S.ses) return;
+    const pedido = { acao: 'votar', segredo: S.ses.segredo, enquete: e.id };
+    if(e.tipo === 'nuvem'){
+      // a palavra escrita e ainda não posta também vai
+      if(limparPalavra(S.enqTxt) && !porPalavra()){ render(); return; }
+      if(!S.enqPal.length){ S.aviso = 'Escreva pelo menos uma palavra.'; render(); focar('#fPalavra'); return; }
+      pedido.palavras = S.enqPal.slice(0, 3);
+    } else {
+      if(S.enqSel == null) return;
+      pedido.opcao = S.enqSel;
+    }
+    S.enqEnviando = true; S.aviso = ''; render();
+    const d = await chamar(pedido);
+    if(!S.enq || String(S.enq.id) !== String(e.id)) return;   // outra enquete chegou enquanto enviava
+    S.enqEnviando = false;
+    if(d.ok){
+      S.minhaEnq = { enquete: e.id, opcao: pedido.opcao != null ? pedido.opcao : null, palavras: pedido.palavras || null };
+      S.enqMudando = false; render(); falar('Resposta enviada.'); return;
+    }
+    const er = d.erro;
+    if(er === 'expulso'){ fimDaParticipacao('expulso'); return; }
+    if(er === 'codigo_invalido' || er === 'plateia_fechada'){ fimDaParticipacao('fechada'); return; }
+    if(er === 'segredo_invalido'){ perdeuSessao('Sua entrada nesta aula expirou. Escreva o apelido de novo para voltar.'); return; }
+    if(er === 'ja_votou'){ sincronizar(); return; }
+    if(er === 'enquete_fechada' || er === 'enquete_invalida'){
+      S.aviso = 'Não deu tempo: a enquete já tinha encerrado.';
+      e.estado = 'encerrada'; S.enq = enqueteVisivel(e); if(!S.enq) limparForm();
+      render(); falar(S.aviso); return;
+    }
+    S.aviso = er === 'palavra_invalida' ? 'Escreva palavras com letras ou números, de até 24 letras.'
+      : er === 'rede' ? 'A sua resposta não saiu: sem conexão. Toque em Enviar de novo.' : 'A sua resposta não saiu. Toque em Enviar de novo.';
+    render(); falar(S.aviso);
+  }
+  async function mandarSinal(tipo){
+    if(!S.sinais || !S.ses || S.fase !== 'dentro') return;
+    const nome = (SINAIS.find(function(x){ return x[0] === tipo; }) || [])[1];
+    if(!nome || (S.sinalAte[tipo] || 0) > Date.now()) return;
+    S.sinalAte[tipo] = Date.now() + SINAL_MS;
+    render(); falar('Sinal enviado: ' + nome + '.');
+    setTimeout(function(){ if(S.fase === 'dentro') render(); }, SINAL_MS + 60);
+    const d = await chamar({ acao: 'sinal', segredo: S.ses.segredo, tipo: tipo });
+    if(d.ok || d.erro === 'sinal_cedo') return;
+    const er = d.erro;
+    if(er === 'expulso'){ fimDaParticipacao('expulso'); return; }
+    if(er === 'codigo_invalido' || er === 'plateia_fechada'){ fimDaParticipacao('fechada'); return; }
+    if(er === 'segredo_invalido'){ perdeuSessao('Sua entrada nesta aula expirou. Escreva o apelido de novo para voltar.'); return; }
+    if(er === 'sinais_desligados'){ S.sinais = false; render(); falar('O professor desligou os sinais.'); return; }
+    S.sinalAte[tipo] = 0; S.aviso = er === 'rede' ? 'O sinal não saiu: sem conexão.' : 'O sinal não saiu. Tente de novo.';
+    render(); falar(S.aviso);
   }
 
   // ── o que chega pelo tempo real ──
@@ -237,6 +348,21 @@
     if(ev === 'expulso'){ if(String(p.pessoa) === meuId()) fimDaParticipacao('expulso'); return; }
     if(ev === 'fechada_plateia'){ fimDaParticipacao('fechada'); return; }
     if(ev === 'quiz'){ novoQuiz(p); S.aviso = ''; render(); falar('O quiz vai começar.'); return; }
+    if(ev === 'sinais'){ S.sinais = p.ligados !== false; render(); return; }
+    if(ev === 'enquete'){
+      const antes = S.enq, e = enqueteVisivel(p);
+      const outra = !antes || !e || String(antes.id) !== String(e.id);
+      if(outra){ limparForm(); S.minhaEnq = null; }
+      S.enq = e;
+      if(outra) S.aviso = '';
+      render();
+      // fala só o que mudou (o resultado no quadro chega de novo a cada voto)
+      if(e && outra) falar((e.tipo === 'nuvem' ? 'Nuvem de palavras: ' : 'Enquete: ') + e.pergunta);
+      else if(e && antes && !antes.no_quadro && e.no_quadro) falar('O resultado está no quadro.');
+      else if(e && antes && antes.estado === 'aberta' && e.estado !== 'aberta') falar('Enquete encerrada.');
+      else if(!e && antes) falar(antes.estado === 'aberta' ? 'Enquete encerrada.' : 'O resultado saiu do quadro.');
+      return;
+    }
     // chegou um passo do quiz que esta tela não conhece (perdeu o começo): pergunta o estado inteiro
     if(!S.quiz){ sincronizar(); return; }
     const q = S.quiz;
@@ -353,11 +479,79 @@
   function telaNaAula(){
     const a = (S.ses && S.ses.aula) || {};
     const quem = [a.professor ? 'com ' + a.professor : '', a.materia || ''].filter(Boolean).join(' · ');
-    return centro('<div class="selo n">' + IC.ok + '</div><span class="eyebrow">Você está na aula</span>'
+    const topo = '<span class="eyebrow">Você está na aula</span>'
       + (a.titulo ? '<p class="aula">' + esc(a.titulo) + '</p>' : '') + (quem ? '<p class="txt">' + esc(quem) + '</p>' : '')
-      + (S.aviso ? '<p class="txt"><b>' + esc(S.aviso) + '</b></p>' : '')
-      + '<div class="espera" aria-hidden="true"><i></i><i></i><i></i></div>'
-      + '<p class="txt">Quando o professor lançar o quiz, a pergunta aparece aqui. Deixe esta página aberta.</p>') + botaoSair();
+      + (S.aviso ? '<p class="txt"><b>' + esc(S.aviso) + '</b></p>' : '');
+    const dica = '<p class="txt peq">Quando o professor lançar um quiz ou uma enquete, aparece aqui. Deixe esta página aberta.</p>';
+    if(!S.sinais) return centro('<div class="selo n">' + IC.ok + '</div>' + topo + '<div class="espera" aria-hidden="true"><i></i><i></i><i></i></div>' + dica) + botaoSair();
+    return '<div class="na-aula">' + topo + '</div>' + blocoSinais() + '<div class="na-aula">' + dica + '</div>' + botaoSair();
+  }
+  // os sinais: anônimos, um a cada 3 s por botão; só o professor vê a contagem
+  function blocoSinais(){
+    if(!S.sinais) return '';
+    const t = Date.now();
+    return '<section class="sinais" aria-labelledby="tSinais"><h2 class="sin-tit" id="tSinais">Mande um sinal</h2>'
+      + '<p class="txt peq">Sem interromper a aula. Ninguém vê quem mandou.</p><div class="f-reac">'
+      + SINAIS.map(function(x){
+        const resta = (S.sinalAte[x[0]] || 0) - t;
+        return '<button type="button" class="reac" data-sinal="' + x[0] + '"' + (resta > 0 ? ' disabled' : '') + '>' + IC[x[0]] + '<span>' + x[1] + '</span>'
+          + (resta > 0 ? '<i class="cd" aria-hidden="true" style="animation-duration:' + SINAL_MS + 'ms;animation-delay:-' + Math.max(0, SINAL_MS - resta) + 'ms"></i>' : '') + '</button>';
+      }).join('') + '</div></section>';
+  }
+
+  // ── a enquete e a nuvem ──
+  function telaEnquete(e){
+    const nuvem = e.tipo === 'nuvem', aberta = e.estado === 'aberta', minha = minhaDaEnquete(e);
+    const cab = '<span class="eyebrow">' + (nuvem ? 'Nuvem de palavras' : 'Enquete') + (aberta ? '' : ' · encerrada') + '</span><h1 class="enun">' + esc(e.pergunta) + '</h1>';
+    const erro = S.aviso ? '<p class="erro" role="alert">' + esc(S.aviso) + '</p>' : '';
+    if(aberta && (!minha || S.enqMudando)) return '<div class="enq">' + cab + (nuvem ? formNuvem() : formEnquete(e)) + erro + pe(nuvem) + '</div>';
+    let h = '<div class="enq">' + cab;
+    if(minha){
+      const o = minha.opcao, ops = Array.isArray(e.opcoes) ? e.opcoes : [];
+      const disse = nuvem ? 'Você mandou: ' + (minha.palavras || []).join(', ') + '.' : o != null && ops[o] != null ? 'Você escolheu ' + LETRAS[o] + ': ' + ops[o] + '.' : '';
+      h += '<div class="enviada">' + IC.ok + '<div><b>Resposta enviada</b>' + (disse ? '<span>' + esc(disse) + '</span>' : '') + '</div></div>';
+    } else if(!aberta) h += '<p class="txt">A enquete encerrou sem a sua resposta.</p>';
+    h += erro;
+    h += e.no_quadro && e.resultado ? resultado(e, minha) : '<p class="txt">' + (aberta ? 'O resultado aparece aqui quando o professor puser no quadro.' : 'O professor ainda não mostrou o resultado.') + '</p>';
+    if(minha && aberta && e.muda_voto && !nuvem) h += '<button type="button" class="btn btn-secondary largo" data-acao="mudarVoto">Mudar o voto</button>';
+    return h + '</div>' + botaoSair();
+  }
+  function formEnquete(e){
+    return '<div class="ops-enq" role="group" aria-label="Opções">' + (e.opcoes || []).map(function(o, i){
+      return '<button type="button" class="op-enq" data-op="' + i + '" aria-pressed="' + (S.enqSel === i) + '"><span class="l" aria-hidden="true">' + LETRAS[i] + '</span><span class="t">' + esc(o) + '</span></button>';
+    }).join('') + '</div>';
+  }
+  function formNuvem(){
+    const cheio = S.enqPal.length >= 3, sobra = 3 - S.enqPal.length;
+    return '<form class="pal" data-form="palavra" novalidate><label class="so-leitor" for="fPalavra">Palavra</label>'
+      + '<input id="fPalavra" class="input" maxlength="24" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="done" placeholder="' + (cheio ? 'Já são 3 palavras' : 'Uma palavra ou duas') + '"' + (cheio ? ' disabled' : '') + '>'
+      + '<button type="submit" class="pal-mais" aria-label="Pôr a palavra na lista"' + (cheio ? ' disabled' : '') + '>' + IC.mais + '</button></form>'
+      + '<div class="chips-w">' + S.enqPal.map(function(w, i){ return '<span class="chip-w">' + esc(w) + '<button type="button" data-tirapal="' + i + '" aria-label="Tirar ' + esc(w) + '">' + IC.x + '</button></span>'; }).join('') + '</div>'
+      + '<p class="ajuda">Até 3 palavras, de até 24 letras. ' + (sobra === 1 ? 'Falta 1.' : sobra ? 'Faltam ' + sobra + '.' : 'Pronto: toque em Enviar.') + '</p>';
+  }
+  function pe(nuvem){
+    // na nuvem o Enviar não depende do que está sendo digitado: assim a tela não é refeita a cada letra
+    const pode = !S.enqEnviando && (nuvem || S.enqSel != null);
+    return '<div class="enq-pe"><button type="button" class="btn btn-primary largo" data-acao="votar"' + (pode ? '' : ' disabled') + '>' + (S.enqEnviando ? 'Enviando…' : 'Enviar') + '</button>'
+      + (S.enqMudando ? '<button type="button" class="btn-link" data-acao="manterVoto">Manter o voto</button>' : '') + '</div>';
+  }
+  function resultado(e, minha){
+    const r = e.resultado || {};
+    if(e.tipo === 'nuvem'){
+      const ps = (Array.isArray(r.palavras) ? r.palavras : []).slice(0, 40), n = Number(r.n) || 0;
+      const mx = ps.reduce(function(a, p){ return Math.max(a, Number(p.n) || 0); }, 1);
+      return '<section class="res" aria-label="Resultado"><p class="res-tit">No quadro · ' + n + (n === 1 ? ' pessoa' : ' pessoas') + '</p>'
+        + (ps.length ? '<div class="nuvem">' + ps.map(function(p){ return '<span style="font-size:' + (0.9 + 0.9 * (Number(p.n) || 0) / mx).toFixed(2) + 'rem">' + esc(p.t) + '<b>' + (Number(p.n) || 0) + '</b></span>'; }).join('') + '</div>'
+          : '<p class="txt peq">Nenhuma palavra ainda.</p>') + '</section>';
+    }
+    const v = Array.isArray(r.v) ? r.v.map(function(x){ return Number(x) || 0; }) : [];
+    const tot = v.reduce(function(a, b){ return a + b; }, 0), mx = v.reduce(function(a, b){ return Math.max(a, b); }, 0);
+    return '<section class="res" aria-label="Resultado"><p class="res-tit">No quadro · ' + tot + (tot === 1 ? ' resposta' : ' respostas') + '</p>'
+      + (e.opcoes || []).map(function(o, i){
+        const c = v[i] || 0, pc = tot ? Math.round(c / tot * 100) : 0;
+        return '<div class="res-l' + (c && c === mx ? ' lider' : '') + '"><span class="rot"><span class="l">' + LETRAS[i] + '</span>' + esc(o) + (minha && minha.opcao === i ? ' <em>(você)</em>' : '') + '</span>'
+          + '<span class="pc">' + pc + '%<span class="so-leitor">, ' + c + (c === 1 ? ' resposta' : ' respostas') + '</span></span><i aria-hidden="true"><em style="width:' + pc + '%"></em></i></div>';
+      }).join('') + '</section>';
   }
   function telaEspera(q){
     return centro('<div class="selo n">' + IC.ok + '</div><h1 class="tit">Você está no quiz</h1>'
@@ -421,7 +615,7 @@
     }).join('') + '</ol>' : '';
     const meu = rk ? '<p class="txt">Fim do quiz. Você ficou em</p><p class="pos">' + rk.posicao + 'º</p><p class="txt">' + (rk.de ? 'de ' + rk.de + ' · ' : '') + pts(rk.pontos, q.modo) + '</p>'
       : '<h1 class="tit">Fim do quiz</h1>';
-    return centro(meu + lista + '<p class="txt peq">Se o professor lançar outro quiz, ele aparece aqui.</p>') + botaoSair();
+    return centro(meu + lista + '<p class="txt peq">Se o professor lançar outro quiz ou uma enquete, aparece aqui.</p>') + blocoSinais() + botaoSair();
   }
   function telaExpulso(){
     return centro('<div class="selo e">' + IC.no + '</div><h1 class="tit">Você foi retirado do quiz pelo professor</h1>'
@@ -439,9 +633,11 @@
       + '<button type="button" class="btn btn-primary" data-acao="tentar">Tentar de novo</button>');
   }
 
-  let ultimaTela = '';
+  let ultimaTela = '', ultimoHtml = '';
+  // a pergunta do quiz ainda aceita resposta (tem a frente da tela)
+  function perguntaViva(q){ return !!(q && q.estado === 'pergunta' && q.pergunta && !q.pergunta.fechada && !(q.pergunta.fecha_em && restante(q.pergunta) <= 0)); }
   function render(mudouTela){
-    const q = S.quiz;
+    const q = S.quiz, e = S.enq;
     let h = '', chave = S.fase;
     if(S.fase === 'abrindo') h = centro('<div class="spinner" aria-hidden="true"></div><p class="txt">Abrindo…</p>');
     else if(S.fase === 'codigo') h = telaCodigo();
@@ -449,6 +645,11 @@
     else if(S.fase === 'expulso') h = telaExpulso();
     else if(S.fase === 'fechada') h = telaFechada();
     else if(S.fase === 'sem_rede') h = telaSemRede();
+    else if(e && !perguntaViva(q)){
+      const minha = minhaDaEnquete(e);
+      chave += ':enq:' + e.id + ':' + e.estado + ':' + (minha && !S.enqMudando ? 'r' : 'f');
+      h = telaEnquete(e);
+    }
     else if(!q) h = telaNaAula();
     else {
       chave += ':' + q.estado + ':' + (q.pergunta ? q.pergunta.id : '');
@@ -459,7 +660,18 @@
       else if(q.estado === 'fim') h = telaFim(q);
       else h = telaNaAula();
     }
-    corpo.innerHTML = h;
+    // o mesmo desenho não é refeito (o resultado no quadro chega a cada voto): o teclado do celular não pisca
+    if(h !== ultimoHtml || mudouTela){
+      const at = document.activeElement, idAt = at && at.id && corpo.contains(at) ? at.id : '';
+      let sel = null;
+      try{ if(idAt && typeof at.selectionStart === 'number') sel = [at.selectionStart, at.selectionEnd]; }catch(_){}
+      corpo.innerHTML = h; ultimoHtml = h;
+      const fp = $('#fPalavra'); if(fp) fp.value = S.enqTxt;   // o que estava sendo digitado na nuvem
+      if(idAt){
+        const el = document.getElementById(idAt);
+        if(el && !el.disabled){ try{ el.focus({ preventScroll: true }); if(sel && el.setSelectionRange) el.setSelectionRange(sel[0], sel[1]); }catch(_){} }
+      }
+    }
     const quem = $('#quem'); if(quem) quem.textContent = S.fase === 'dentro' && S.ses ? S.ses.pessoa.apelido : '';
     mostrarAvisoRede();
     // tela nova: a leitura começa do alto (quem usa leitor de tela é levado ao começo)
@@ -470,6 +682,12 @@
   corpo.addEventListener('click', function(e){
     const b = e.target.closest('[data-resp]');
     if(b){ e.preventDefault(); if(!b.disabled) responder(b.dataset.resp); return; }
+    const sn = e.target.closest('[data-sinal]');
+    if(sn){ e.preventDefault(); if(!sn.disabled) mandarSinal(sn.dataset.sinal); return; }
+    const op = e.target.closest('[data-op]');
+    if(op){ e.preventDefault(); if(!S.enqEnviando){ S.enqSel = Number(op.dataset.op); S.aviso = ''; render(); } return; }
+    const tp = e.target.closest('[data-tirapal]');
+    if(tp){ e.preventDefault(); S.enqPal.splice(Number(tp.dataset.tirapal), 1); S.aviso = ''; render(); focar('#fPalavra'); return; }
     const a = e.target.closest('[data-acao]'); if(!a) return;
     const ac = a.dataset.acao;
     if(ac === 'trocarCodigo'){ S.fase = 'codigo'; S.erro = ''; render(true); focar('#fCodigo'); }
@@ -478,6 +696,9 @@
       S.sairArmado = Date.now() + 4000; render();
       setTimeout(function(){ if(S.sairArmado && S.sairArmado <= Date.now()){ S.sairArmado = 0; if(S.fase === 'dentro') render(); } }, 4100);
     }
+    else if(ac === 'votar'){ votar(); }
+    else if(ac === 'mudarVoto'){ const m = minhaDaEnquete(S.enq); S.enqMudando = true; S.enqSel = m ? m.opcao : null; S.aviso = ''; render(true); }
+    else if(ac === 'manterVoto'){ S.enqMudando = false; S.aviso = ''; render(true); }
     else if(ac === 'outroCodigo'){ S.fase = 'codigo'; S.codigo = ''; S.erro = ''; render(true); focar('#fCodigo'); }
     else if(ac === 'tentar'){
       if(!S.ses){ S.fase = 'codigo'; render(true); return; }
@@ -493,6 +714,7 @@
       if(S.erro){ S.erro = ''; t.removeAttribute('aria-invalid'); const er = $('#fErro'); if(er) er.remove(); }
     }
     else if(t.id === 'fApelido'){ S.apelido = t.value; }
+    else if(t.id === 'fPalavra'){ S.enqTxt = t.value; }
   });
   corpo.addEventListener('submit', function(e){
     const f = e.target.closest('form[data-form]'); if(!f) return;
@@ -504,6 +726,9 @@
     } else if(f.dataset.form === 'apelido'){
       S.apelido = ($('#fApelido') || {}).value || '';
       entrar();
+    } else if(f.dataset.form === 'palavra'){
+      S.enqTxt = ($('#fPalavra') || {}).value || '';
+      porPalavra(); render(); focar('#fPalavra');
     }
   });
 

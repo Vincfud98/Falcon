@@ -15,7 +15,12 @@
    08/12 (legendas ao vivo, SQL 219): com as legendas do evento ligadas, a legenda aparece sobre o quadro (botão Legenda,
    só para esta pessoa) e o caderno da aula numa gaveta (botão Transcrição). A vista é a mesma do estúdio
    (estudio-legendas.js). Quando quem dirige liga ou desliga as legendas, a pessoa troca de ingresso SEM sair da sala:
-   a função estudio-ingresso renova a MESMA entrada com o "segredo" que entregou na chegada (não volta à sala de espera). */
+   a função estudio-ingresso renova a MESMA entrada com o "segredo" que entregou na chegada (não volta à sala de espera).
+   09/12 (enquete e sinais, SQL 221 + função estudio-aovivo v1.1): quando quem dirige lança uma enquete ou uma nuvem de
+   palavras, ela aparece no alto da coluna das pessoas e a pessoa responde ali, sem código; com a plateia aberta, os
+   sinais (aplauso, entendi, dúvida, mais devagar, repete) ficam embaixo da coluna. O resultado ela vê no vídeo do
+   quadro, quando quem dirige põe no quadro. A peça que responde é a mesma do convidado no estúdio
+   (window.EstudioEnquete.Respondente, em estudio-enquete.js); ela entra na plateia com o "segredo" desta entrada. */
 (function(){
   'use strict';
   const LIVRE = 25000;                              // sem notícia de quem grava há 25 s: a gravação acabou
@@ -71,6 +76,7 @@
     v.addEventListener('click', clique);
     $('#janelas').addEventListener('click', clique);
     document.addEventListener('change', mudou);
+    document.addEventListener('focusout', saiuDoCampo);
     window.addEventListener('resize', function(){ medirGrade(); lugarDaLegenda(); });
     document.addEventListener('fullscreenchange', mudouTelaCheia);
     window.addEventListener('pagehide', function(){ if(X && X.conn){ const c = X.conn; X.conn = null; c.sair(); } });
@@ -333,13 +339,23 @@
     $('#vsCorpo').innerHTML = '<div class="vs-sala" id="vsSala">'
       + '<div class="vs-quadro" id="vsQuadro"><video autoplay muted playsinline id="vsQuadroV"></video>'
       + '<button class="rbtn vs-cheia" type="button" data-va="cheia" id="vsCheia" title="Tela cheia" aria-label="Ver o quadro em tela cheia">' + IC.cheia + '</button></div>'
-      + '<div class="vs-gente"><p class="vs-sem-quadro">O quadro (a aula, os slides, a tela) aparece aqui quando quem dirige começar a mostrar.</p><div class="vs-grade" id="vsGrade"></div></div>'
+      + '<div class="vs-gente"><div class="vs-enq" id="vsEnq" hidden></div><p class="vs-sem-quadro">O quadro (a aula, os slides, a tela) aparece aqui quando quem dirige começar a mostrar.</p><div class="vs-grade" id="vsGrade"></div>'
+      + '<div class="vs-sin" id="vsSin" hidden></div></div>'
       + '</div>';
     $('#vsCtrl').hidden = false;
     cabecalho();
     atualizarPessoas();
     mandarMidia();
     X.conn.enviar('oi', { v: 1 });
+    // a enquete e os sinais (a mesma peça do convidado no estúdio); fica a mesma ao trocar de ingresso
+    if(!X.enq && window.EstudioEnquete){
+      X.enq = window.EstudioEnquete.Respondente({
+        sb: sb, evento: X.evento, toast: toast, onde: 'nesta tela',
+        entrada: function(){ return X.uid && X.segredo ? { visita: { uid: X.uid, segredo: X.segredo } } : null; },
+        mudou: pintarEnq,
+      });
+    }
+    pintarEnq(true);
     legendasNaSala();
     clearInterval(X.vigiaT); X.vigiaT = setInterval(vigiar, 2000);
     clearInterval(X.falaT); X.falaT = setInterval(medirFala, 250);
@@ -377,6 +393,23 @@
     sala.classList.toggle('com-quadro', com);
     if(!com && document.fullscreenElement) document.exitFullscreen().catch(function(){});
     lugarDaLegenda();
+    medirGrade();
+  }
+  // a enquete no alto da coluna das pessoas e os sinais embaixo dela. O que chega de quem dirige não redesenha por cima
+  // de quem está escrevendo a palavra: espera a pessoa sair do campo
+  function pintarEnq(forcar){
+    const box = $('#vsEnq'), sin = $('#vsSin'); if(!box || !sin || !X.enq) return;
+    const vis = X.enq.visivel(), a = document.activeElement;
+    if(vis && !forcar && a && box.contains(a) && a.matches('input')){ X.enqPend = true; }
+    else {
+      X.enqPend = false;
+      const h = vis ? X.enq.htmlForm() : '';
+      if(h !== box._h){ box._h = h; box.innerHTML = h ? '<div class="vt-pn">' + h + '</div>' : ''; }
+      box.hidden = !vis;
+    }
+    const sn = X.enq.htmlSinais();
+    if(sn !== sin._h){ sin._h = sn; sin.innerHTML = sn ? '<span class="sn-t">Mande um sinal<em>Ninguém vê quem mandou.</em></span><div class="sn-bts">' + sn + '</div>' : ''; }
+    sin.hidden = !sn;
     medirGrade();
   }
   function telaCheia(){
@@ -530,6 +563,7 @@
       legendasNaSala(); pintarBarra();
     }
     else if(tipo === 'oi') mandarEu(true);
+    else if((tipo === 'pla' || tipo === 'plaqr') && X.enq && dirigeUid(de)) X.enq.receber(tipo, o);
   }
   function mandarEu(forcar){
     if(!X.conn || X.fase !== 'dentro') return;
@@ -745,6 +779,7 @@
     if(a === 'cadFechar'){ X.cadAberto = false; legendasNaSala(); pintarBarra(); return; }
     if(a === 'espelho'){ X.espelho = !X.espelho; b.classList.toggle('on', X.espelho); try{ localStorage.setItem(GUARDA + '-espelho', X.espelho ? '1' : '0'); }catch(_){} mandarEu(); pintarPrevia(); pintarGrade(); return; }
   }
+  function saiuDoCampo(e){ if(X && X.enqPend && e.target && e.target.closest && e.target.closest('#vsEnq')) setTimeout(function(){ if(X.enqPend) pintarEnq(); }, 300); }
   function mudou(e){
     const t = e.target;
     if(t.id === 'vsCamSel'){ X.camId = t.value; ligarAparelhos(); }
@@ -752,6 +787,7 @@
   }
   function pararSala(){
     clearInterval(X.vigiaT); clearInterval(X.falaT);
+    if(X.enq){ X.enq.parar(); X.enq = null; }
     const c = X.conn; X.conn = null; if(c) c.sair();
     X.pessoas = new Map(); X.grava = null; X.minha = null; X.telaOk = []; X.pediuTela = false;
     if(document.fullscreenElement) document.exitFullscreen().catch(function(){});
@@ -781,6 +817,7 @@
       telaOk: [], pediuTela: false, minha: null,
       falando: '', analisadores: new Map(), ac: null, ultimoEu: '', chegada: 0, vigiaT: null, falaT: null,
       segredo: '', legendas: false, idioma: '', vista: null, legEl: null, cadAberto: false, cadCarregando: false, trocando: false,
+      enq: null, enqPend: false,
     };
     montar();
     $('#vsCorpo').innerHTML = '<div class="vs-aviso"><span class="lab">Estúdio · Falcon</span><p>Abrindo o convite…</p></div>';

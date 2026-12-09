@@ -10,7 +10,11 @@
    aovivo-dir:<canal_dir> (quem entrou, quantos responderam, quem saiu) e o canal público aovivo:<canal> (para acompanhar
    o que outra pessoa que dirige fez, como a gerência).
    Na sala, o principal (quem dirige e responde a quem chega) manda o quadro do quiz aos convidados com conta pelas
-   mensagens 'qz' (o estado, só o mais novo fica na fila) e 'qzqr' (o QR), só para a equipe. */
+   mensagens 'qz' (o estado, só o mais novo fica na fila) e 'qzqr' (o QR), só para a equipe.
+   09/12/2026: os canais são PRIVADOS (só o servidor fala neles; SQL 221). Este módulo é o dono dos canais: o que chega
+   é repassado ao módulo da enquete (estudio-enquete.js) pelo evento 'estudio:aovivo'. A plateia é a mesma dos dois:
+   cada um avisa o outro pelo 'estudio:plateia'. Com enquete aberta, a próxima pergunta do quiz espera ('estudio:enquete');
+   com pergunta aberta, a enquete espera ('estudio:quiz'). */
 (function(){
   'use strict';
   const EF = 'estudio-aovivo';
@@ -49,6 +53,7 @@
     pergunta_invalida: 'esta pergunta não existe no quiz.',
     canal_invalido: 'o código da plateia não saiu. Tente de novo.',
     sem_codigo: 'o código da plateia não saiu. Tente de novo.',
+    enquete_aberta: 'há uma enquete aberta. Encerre a enquete (aba Enquete) para abrir a pergunta do quiz.',
     acao_desconhecida: 'a função do quiz no servidor ainda é uma versão antiga.',
     nao_publicada: 'o quiz ainda não está ligado no servidor (falta publicar a função estudio-aovivo).',
     falha: 'o servidor do quiz teve um problema. Tente de novo em instantes.',
@@ -80,6 +85,8 @@
       conv: null, convQr: null, convOff: 0,   // o que um convidado com conta vê (mandado pelo principal)
       avisoRede: 0, qrMandado: '', carregando: false,
       porQuiz: null,       // o que quem dirige mudou NESTE quiz, neste computador: { id, ng, vis } (volta depois de recarregar)
+      enqAberta: false,    // há enquete aberta (aba Enquete): a próxima pergunta espera
+      pergAvisada: null,
     };
     lerLocal();
 
@@ -168,7 +175,17 @@
       }
       else Q.ng = Q.ngPadrao;
       if(fase() !== fAntes) Q.animar = true;
+      avisarPergunta();
     }
+    // a enquete espera enquanto houver pergunta do quiz aceitando resposta
+    function avisarPergunta(){
+      const p = fase() === 'pergunta' && !Q.fimTempo && !(pergPub() && pergPub().fechada);
+      if(p === Q.pergAvisada) return;
+      Q.pergAvisada = p;
+      document.dispatchEvent(new CustomEvent('estudio:quiz', { detail: { pergunta: p } }));
+    }
+    // a plateia é a mesma da enquete: quem a abre (ou lê) avisa o outro módulo
+    function avisarPlateia(extra){ document.dispatchEvent(new CustomEvent('estudio:plateia', { detail: Object.assign({ de: 'quiz', plateia: Q.pl }, extra || {}) })); }
     function aplicarPlateia(pl){
       if(!pl || typeof pl !== 'object' || !pl.codigo){ Q.pl = null; return; }
       const antes = Q.pl;
@@ -186,6 +203,7 @@
         // o servidor devolve o último quiz até 30 min depois do fim (o pódio); "Fazer outro quiz" ou "Tirar do quadro"
         // ficam valendo neste computador
         if(d.quiz && Q.descartado && String(d.quiz.id) === Q.descartado) aplicarQuiz(null); else aplicarQuiz(d.quiz);
+        avisarPlateia({ enquete: d.enquete || null, sinais: d.sinais || null });
         Q.erroCarga = '';
       }catch(e){ Q.erroCarga = e.codigo === 'nao_publicada' || e.codigo === 'acao_desconhecida' ? e.message : (Q.carregou ? '' : e.message); }
       Q.carregou = true; Q.carregando = false;
@@ -203,8 +221,20 @@
       if(Q.canalNome === Q.pl.canal_dir) return;
       soltarCanais();
       Q.canalNome = Q.pl.canal_dir;
-      Q.cDir = api.sb.channel('aovivo-dir:' + Q.pl.canal_dir).on('broadcast', { event: '*' }, function(m){ try{ doDir(m && m.event, (m && m.payload) || {}); }catch(e){ console.error('[quiz] dir', e); } }).subscribe();
-      if(Q.pl.canal) Q.cPub = api.sb.channel('aovivo:' + Q.pl.canal).on('broadcast', { event: '*' }, function(m){ try{ doPub(m && m.event); }catch(e){ console.error('[quiz] pub', e); } }).subscribe();
+      // privados: este estúdio só ouve (a regra do SQL 221 deixa ouvir o canal de quem dirige este evento)
+      Q.cDir = api.sb.channel('aovivo-dir:' + Q.pl.canal_dir, { config: { private: true } }).on('broadcast', { event: '*' }, function(m){
+        try{ doDir(m && m.event, (m && m.payload) || {}); }catch(e){ console.error('[quiz] dir', e); }
+        repassar('dir', m);
+      }).subscribe();
+      if(Q.pl.canal) Q.cPub = api.sb.channel('aovivo:' + Q.pl.canal, { config: { private: true } }).on('broadcast', { event: '*' }, function(m){
+        try{ doPub(m && m.event); }catch(e){ console.error('[quiz] pub', e); }
+        repassar('pub', m);
+      }).subscribe();
+    }
+    // a enquete e os sinais chegam pelos mesmos canais (um canal por nome no Supabase): vão para estudio-enquete.js
+    function repassar(canal, m){
+      if(!m || !m.event) return;
+      try{ document.dispatchEvent(new CustomEvent('estudio:aovivo', { detail: { canal: canal, ev: m.event, o: m.payload || {} } })); }catch(e){ console.error('[quiz] repasse', e); }
     }
     function soltarCanais(){
       [Q.cDir, Q.cPub].forEach(function(c){ if(c){ try{ api.sb.removeChannel(c); }catch(_){ try{ c.unsubscribe(); }catch(__){} } } });
@@ -236,6 +266,7 @@
       }
     }
     function doPub(ev){
+      if(ev === 'fechada' && Q.quiz && Q.quiz.pergunta){ Q.quiz.pergunta.fechada = true; avisarPergunta(); }
       if(!ev || Date.now() < Q.minhaAte) return;   // fui eu: a resposta da função já trouxe o estado
       if(['quiz', 'pergunta', 'fechada', 'resposta', 'ranking', 'fim', 'fechada_plateia'].indexOf(ev) >= 0) agendarVer(250);
     }
@@ -264,6 +295,7 @@
           perguntas: m.perguntas.map(function(p){ return p.origem === 'banco' ? { origem: 'banco', tf_item_id: p.tf_item_id } : { origem: 'escrita', texto: p.texto, gabarito: p.gabarito }; }),
         });
         if(d.plateia && d.plateia.codigo) aplicarPlateia(d.plateia); else aplicarPlateia(await chamar('plateia', { evento: evento }));
+        avisarPlateia();
         Q.seq = {}; Q.antes = null; Q.descartado = '';
         aplicarQuiz(d.quiz);
         ouvir();
@@ -329,11 +361,19 @@
     function outroQuiz(){ if(Q.quiz) Q.descartado = String(Q.quiz.id); aplicarQuiz(null); Q.antes = null; Q.seq = {}; gravarLocal(); pintar(); painel(); mandarConv(true); }
     function proximoPasso(){
       const f = fase();
-      if(f === 'espera' || (f === 'resposta' && !Q.quiz.ranking_cada && !ultima()) || (f === 'ranking' && !ultima())) return abrirPergunta();
+      if(abreProxima()){
+        if(Q.enqAberta){ toast('Há uma enquete aberta: encerre a enquete (aba Enquete) para abrir a próxima pergunta.', true); return; }
+        return abrirPergunta();
+      }
       if(f === 'pergunta') return revelar();
       if(f === 'resposta' && Q.quiz.ranking_cada) return verRanking();
       if(f === 'resposta' || f === 'ranking') return encerrar(true);
       if(f === 'fim') return outroQuiz();
+    }
+    // o próximo passo abre uma pergunta? (com enquete aberta, ele espera)
+    function abreProxima(){
+      const f = fase();
+      return f === 'espera' || (f === 'resposta' && !Q.quiz.ranking_cada && !ultima()) || (f === 'ranking' && !ultima());
     }
     function rotuloProximo(){
       const f = fase();
@@ -598,7 +638,7 @@
       if(seg) seg.textContent = Math.ceil(resta / 1000);
       if(resta <= 0){
         const rel = r.querySelector('#qzRel'); if(rel) rel.classList.add('fim');
-        if(api.dirige() && !Q.fimTempo){ Q.fimTempo = true; const st = r.querySelector('#qzSitu'); const v2 = construir(); if(st && v2) st.innerHTML = situacao(v2); painel(); mandarConv(); autoRevelar(); }
+        if(api.dirige() && !Q.fimTempo){ Q.fimTempo = true; avisarPergunta(); const st = r.querySelector('#qzSitu'); const v2 = construir(); if(st && v2) st.innerHTML = situacao(v2); painel(); mandarConv(); autoRevelar(); }
         if(!api.dirige() && vm.fim !== true){ const st = r.querySelector('#qzSitu'); if(st) st.innerHTML = situacao(Object.assign({}, vm, { fim: true })); }
       }
     }
@@ -714,12 +754,14 @@
     function abaNoAr(){
       const f = fase(), k = FASES.map(function(x){ return x[0]; }).indexOf(f), ps = porPontos(), comecou = f !== 'espera';
       const prox = rotuloProximo(), pr = presentes(), chama = (f === 'pergunta' && (Q.todos || Q.fimTempo)) || (f === 'espera' && ps.length > 0);
+      const espera = Q.enqAberta && abreProxima();
       const pd = pergDir();
       const tog = function(kk, on, txt, sm){ return '<div class="tog' + (on ? ' on' : '') + '" data-qz-tog="' + kk + '" role="switch" aria-checked="' + !!on + '" tabindex="0"><span>' + txt + (sm ? '<small>' + sm + '</small>' : '') + '</span><span class="tg"></span></div>'; };
       return '<div class="blk-t"><span class="lab">' + (f === 'fim' ? 'Quiz encerrado' : 'Quiz no ar') + '</span><span class="sub">' + total() + (total() === 1 ? ' pergunta · ' : ' perguntas · ') + rotTempo(Q.quiz.tempo_s == null ? null : Q.quiz.tempo_s) + '</span></div>'
         + '<ol class="qz-passos">' + FASES.map(function(x, i){ const extra = (x[0] === 'pergunta' || x[0] === 'resposta' || x[0] === 'ranking') && i <= k && f !== 'fim' && ordemAtual() ? ' ' + ordemAtual() + '/' + total() : ''; return '<li class="' + (i < k ? 'feito' : i === k ? 'agora' : '') + '"' + (i === k ? ' aria-current="step"' : '') + '>' + x[1] + extra + '</li>'; }).join('') + '</ol>'
         + (Q.pl ? '<div class="caixa ouro qz-codbox"><span class="lab">Código da plateia</span><b class="qz-cod">' + esc(fmtCod(Q.pl.codigo)) + '</b><span class="sub">' + ENDERECO + '</span></div>' : '')
-        + (prox ? '<button type="button" class="btn btn-primary qz-larga' + (chama ? ' chama' : '') + '" data-qz="prox"' + (Q.ocupado || (f === 'espera' && !ps.length) ? ' disabled' : '') + '>' + (Q.ocupado && Q.ocupado !== 'tirar' ? 'Um momento…' : esc(prox)) + '</button>' : '')
+        + (prox ? '<button type="button" class="btn btn-primary qz-larga' + (chama ? ' chama' : '') + '" data-qz="prox"' + (Q.ocupado || (f === 'espera' && !ps.length) || espera ? ' disabled' : '') + '>' + (Q.ocupado && Q.ocupado !== 'tirar' ? 'Um momento…' : esc(prox)) + '</button>' : '')
+        + (espera ? '<p class="dica qz-espera-enq">Há uma enquete aberta: encerre a enquete (aba Enquete) para abrir a próxima pergunta. Uma coisa por vez no celular.</p>' : '')
         + (f === 'espera' && !ps.length ? '<p class="dica">O botão Começar acende quando a primeira pessoa entrar pelo celular.</p>' : '')
         + (f === 'pergunta' ? '<p class="dica qz-conta">' + Q.n + ' de ' + pr + ' responderam' + (Q.fimTempo ? ' · o tempo acabou' : '') + '.</p>' : '')
         + (pd && (f === 'pergunta' || f === 'resposta') ? '<div class="caixa qz-agora"><h4>Pergunta ' + ordemAtual() + ' · gabarito <span class="qz-gab ' + String(pd.gabarito || '').toLowerCase() + '">' + esc(pd.gabarito || '?') + '</span></h4><p>' + esc(curto(pd.texto, 400)) + '</p><p class="dica">Só você vê o gabarito aqui.</p></div>' : '')
@@ -826,7 +868,7 @@
       else if(ac === 'tirarSim') tirar(b.dataset.id);
       else if(ac === 'vis'){ Q.vis = !Q.vis; lembrarQuiz(); pintar(); painel(); mandarConv(true); }
       else if(ac === 'fecharPlateia') fecharPlateia();
-      else if(ac === 'fecharPlateiaSim'){ api.fechar(); fazer('plateia', async function(){ await chamar('plateia_fechar', { evento: evento }); soltarCanais(); Q.pl = null; aplicarQuiz(null); toast('A plateia fechou: o código não vale mais.'); }); }
+      else if(ac === 'fecharPlateiaSim'){ api.fechar(); fazer('plateia', async function(){ await chamar('plateia_fechar', { evento: evento }); soltarCanais(); Q.pl = null; aplicarQuiz(null); avisarPlateia(); toast('A plateia fechou: o código não vale mais.'); }); }
       else if(ac === 'csv') csv();
       else if(ac === 'recarregar'){ Q.erroCarga = ''; Q.carregou = false; ver(); }
       else if(ac === 'banco') abrirBanco();
@@ -871,6 +913,22 @@
       else if(k === 'rankingCada' || k === 'sozinho'){ Q.monta[k] = !Q.monta[k]; gravarLocal(); if(k === 'sozinho' && Q.monta.sozinho && fase() === 'pergunta' && (Q.todos || Q.fimTempo)) autoRevelar(); }
       api.renderPainel();
     }
+
+    // ── o módulo da enquete: a plateia que ele abriu ou fechou, e se há enquete aberta ──
+    document.addEventListener('estudio:plateia', function(ev){
+      const d = ev.detail || {};
+      if(d.de === 'quiz' || !api.dirige()) return;
+      if(!d.plateia){ if(Q.pl){ soltarCanais(); Q.pl = null; agendarVer(0); } return; }
+      if(!Q.pl || Q.pl.codigo !== d.plateia.codigo){ aplicarPlateia(d.plateia); ouvir(); painelLogo(); }
+    });
+    document.addEventListener('estudio:enquete', function(ev){
+      const a = !!(ev.detail && ev.detail.aberta);
+      if(a === Q.enqAberta) return;
+      Q.enqAberta = a;
+      // o botão muda na hora, sem redesenhar a aba (quem dirige pode estar escrevendo)
+      const b = document.querySelector('[data-qz="prox"]'); if(a && b && Q.quiz && abreProxima()) b.disabled = true;
+      painelLogo();
+    });
 
     // ── começar ──
     if(api.dirige()) ver();

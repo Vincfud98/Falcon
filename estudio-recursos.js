@@ -3,7 +3,8 @@
    ao abrir, um EXEMPLO VISUAL (um desenho pequeno, feito aqui mesmo, no visual das maquetes), o que é, como fazer passo a
    passo, quem vê, se entra na gravação e o botão "Abrir agora", que leva direto ao lugar.
    Quem dirige (dono ou gerência) vê os recursos de quem dirige; o convidado vê só o que ele pode usar.
-   Só entra aqui o que já existe no estúdio: enquete, reações e chat entram no dia em que forem ao ar (decisão de 09/12).
+   Só entra aqui o que já existe no estúdio (decisão de 09/12): a enquete, a nuvem de palavras e os sinais entraram
+   no dia em que foram ao ar (estudio-enquete.js); o chat entra quando existir.
    Módulo à parte, como o quiz e as legendas: registra-se em window.__estudioExtras (Extras, em estudio.js) para receber
    a api do estúdio, e o botão do alto (data-acao="recursos") chama window.EstudioRecursos.abrir(). */
 (function(){
@@ -23,6 +24,8 @@
     vimeo: svg('<path d="M4 7l8 5 8-5"/><rect x="3" y="5" width="18" height="14" rx="2"/>'),
     palco: svg('<path d="M12 19V7M7 12l5-5 5 5"/><path d="M4 21h16"/>'),
     tela: svg('<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4M9 10l3-3 3 3M12 7v6"/>'),
+    enquete: svg('<path d="M4 20h16"/><rect x="5" y="11" width="3" height="6" rx=".5"/><rect x="10.5" y="6" width="3" height="11" rx=".5"/><rect x="16" y="13" width="3" height="4" rx=".5"/>'),
+    sinais: svg('<path d="M4 5h16v10H9.5L5 19z"/><path d="M12 8v3.2M12 13.4v.1"/>'),
     enq: svg('<path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/><circle cx="12" cy="11" r="2.5"/><path d="M8 17c.7-1.6 2.2-2.5 4-2.5s3.3.9 4 2.5"/>'),
     mais: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
     seta: svg('<path d="M5 12h14M13 6l6 6-6 6"/>'),
@@ -66,6 +69,19 @@
       + '<span class="rx-vm-seta">' + IC.seta + '</span>'
       + '<div class="rx-gl vm"><b>No Vimeo</b><span>pasta CACD · só toca na Falcon</span><span class="rx-vm-cc">' + IC.cc + 'Legenda automática</span></div></div>',
     tela: '<div class="rx rx-tela" aria-hidden="true"><div class="rx-pede-tela"><span class="rx-av">PB</span><span>Pedir para apresentar a tela</span></div><span class="rx-vm-seta">' + IC.seta + '</span><div class="rx-pede-tela on"><span class="rx-av ouro">PB</span><span>Apresentar agora</span></div></div>',
+    enquete: '<div class="rx rx-enquete" aria-hidden="true"><div class="rx-e-quadro"><div class="rx-e-res"><span class="rx-e-pill">Enquete · ao vivo</span><p class="rx-e-t">Qual tratado veio primeiro?</p>'
+      + '<div class="rx-e-bar"><span><b>A</b>Tordesilhas</span><em>62%</em><i><s style="width:62%"></s></i></div><div class="rx-e-bar"><span><b>B</b>Madri</span><em>38%</em><i><s style="width:38%"></s></i></div></div>'
+      + '<div class="rx-e-cam"><span class="rx-rosto"></span></div></div>'
+      + '<div class="rx-e-nuvem"><span class="g">Diplomacia</span><span class="m">Acre</span><span>fronteiras</span><span class="m">paz</span><span>Itamaraty</span></div></div>',
+    // os sinais usam os ícones da enquete (estudio-enquete.js); feito na hora de abrir
+    sinais: function(){
+      const ic = (window.EstudioEnquete && window.EstudioEnquete.IC) || {};
+      const c = function(k, n, t, forte){ return '<span class="rx-s-c' + (n ? ' tem' : '') + (forte ? ' forte' : '') + '">' + (ic[k] || '') + t + '<b>' + n + '</b></span>'; };
+      return '<div class="rx rx-sinais" aria-hidden="true"><div class="rx-s-bar"><span class="rx-s-t">Sinais · último minuto</span><div class="rx-s-l">'
+        + c('aplauso', 3, 'Aplauso') + c('entendi', 5, 'Entendi') + c('duvida', 1, 'Dúvida') + c('devagar', 4, 'Mais devagar', true) + c('repete', 0, 'Repete') + '</div>'
+        + '<span class="rx-s-al">4 pessoas pediram mais devagar no último minuto (de 18 na plateia).</span></div>'
+        + '<span class="rx-tp-nota">Só quem dirige vê. Nunca entra na gravação.</span></div>';
+    },
     enq: '<div class="rx rx-enq" aria-hidden="true"><div class="rx-cam"><span class="rx-rosto"></span></div><span class="rx-vm-seta">' + IC.seta + '</span><div class="rx-cam perto"><span class="rx-rosto"></span></div></div>',
   };
 
@@ -80,6 +96,21 @@
         'Quando a turma entrar, clique em Começar. Você vê quantos já responderam; depois mostra a resposta, o ranking e, no fim, o pódio.',
         'Apelido ofensivo: clique no X ao lado do nome, na aba Quiz, ou passe o mouse no nome, no quadro.'],
       ve: 'Todos na sala, quem entrou pelo link e quem joga pelo celular.', grava: ['sim', 'Entra (dá para desligar na aba Quiz).'], ir: { aba: 'quiz' } },
+    { id: 'enquete', ic: 'enquete', t: 'Enquete e nuvem de palavras', r: 'Uma pergunta rápida para a turma; o resultado vai ao quadro quando você quiser.',
+      que: 'Enquete: de 2 a 6 opções, cada pessoa escolhe uma. Nuvem de palavras: cada pessoa manda até 3 palavras, e as mais repetidas ficam maiores. Responde quem tem o código, pelo celular, e quem está na sala, aqui mesmo, sem código. Ninguém vê o resultado antes de você pôr no quadro.',
+      como: ['Na coluna da direita, aba Enquete: escolha Enquete ou Nuvem de palavras e escreva a pergunta.',
+        'Na enquete, escreva as opções. Se quiser, ligue "Pode mudar o voto até encerrar".',
+        'Clique em "Lançar para a sala". O código da aula aparece na aba; ligue "Mostrar o código no quadro" para a turma ver, com o QR.',
+        'Acompanhe quantos já responderam. Quando quiser, "Pôr no quadro": o resultado aparece ao lado da sua câmera e cresce ao vivo.',
+        'Palavra ofensiva na nuvem: clique no X dela, na aba. Ela sai e não volta nesta pergunta.',
+        'Depois, "Encerrar" e "Nova pergunta". Em "Ver e baixar a planilha" ficam todas as perguntas da aula; em Gravações, cada gravação tem "Baixar as enquetes".'],
+      ve: 'O resultado: todos, quando você põe no quadro. Antes disso, só você.', grava: ['sim', 'Entra quando está no quadro.'], ir: { aba: 'enquete' } },
+    { id: 'sinais', ic: 'sinais', t: 'Sinais da plateia', r: 'Aplauso, Entendi, Dúvida, Mais devagar e Repete, sem ninguém interromper.',
+      que: 'Com a plateia aberta, quem está no celular ou na sala manda sinais com um toque. Ninguém sabe quem mandou. Você vê só a contagem do último minuto, numa faixa embaixo do quadro. O aviso acende quando 1 em cada 5 pessoas pede mais devagar, marca dúvida ou pede para repetir.',
+      como: ['A plateia abre quando você lança a primeira enquete, abre o quiz ou clica em "Abrir a plateia agora", na aba Enquete.',
+        'Os sinais já vêm ligados. A faixa aparece embaixo do quadro, só para você.',
+        'Para tirar os botões dos celulares e da sala, desligue "Sinais ligados", na aba Enquete.'],
+      ve: 'Só você (quem dirige).', grava: ['nao', 'Não entra no vídeo.'], ir: { aba: 'enquete' } },
     { id: 'leg', ic: 'leg', t: 'Legendas ao vivo e caderno da aula', r: 'A fala de quem está no palco vira texto na hora, corrigido com os verbetes.',
       que: 'A sala transcreve quem fala no palco e a IA corrige cada frase com os verbetes do CACD. A legenda aparece na base do quadro, na tela de cada pessoa, e todas as falas vão para o Caderno da aula, para reler o que foi dito. O vídeo que vai ao Vimeo ganha a legenda automática do próprio Vimeo.',
       como: ['Antes de gravar, na aba Transcrição: ligue "Legendas ao vivo" e confira o idioma da fala.',
@@ -160,9 +191,18 @@
       que: 'Quem dirige pode lançar um quiz de Certo ou Errado. Você joga com um apelido, sem conta. Não conta no desempenho de ninguém.',
       como: ['No celular, abra ' + ENDERECO + ' e digite o código que aparece no quadro (ou aponte a câmera para o QR).', 'Ou, na aba Quiz, "Jogar nesta tela, numa aba nova".'],
       ve: 'Todos na sala.', grava: ['sim', 'O quadro do quiz entra no vídeo.'], ir: { aba: 'quiz' } },
+    { id: 'enquete', ic: 'enquete', t: 'Responder a enquete', r: 'Quando quem dirige lança uma pergunta, você responde aqui, sem código.',
+      que: 'Quem dirige pode lançar uma enquete (escolher uma opção) ou uma nuvem de palavras (mandar até 3 palavras). Você responde de dentro do estúdio. O resultado aparece quando quem dirige põe no quadro.',
+      como: ['A aba Enquete aparece sozinha quando a pergunta abre.', 'Escolha a opção, ou escreva as palavras, e clique em Enviar.', 'Se quem dirige deixou mudar o voto, aparece "Mudar o voto" até a pergunta encerrar.'],
+      ve: 'O resultado: todos, quando quem dirige põe no quadro. A sua resposta não aparece com o seu nome.', grava: ['sim', 'O resultado entra no vídeo quando está no quadro.'], ir: { aba: 'enquete' } },
+    { id: 'sinais', ic: 'sinais', t: 'Mandar um sinal', r: 'Avise quem dirige sem interromper: dúvida, mais devagar, repete.',
+      que: 'Com a plateia aberta, os botões Aplauso, Entendi, Dúvida, Mais devagar e Repete aparecem embaixo do quadro. Ninguém vê quem mandou: quem dirige vê só quantos sinais chegaram no último minuto.',
+      como: ['Clique no sinal, embaixo do quadro.', 'Cada botão volta depois de 3 segundos.'],
+      ve: 'Só quem dirige, e só a contagem.', grava: ['nao', 'Não entra no vídeo.'] },
   ];
 
   let api = null, aberto = null;
+  const exemplo = function(x){ const e = EX[x.ex || x.ic]; return typeof e === 'function' ? e() : (e || ''); };
   const esc = function(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   const $ = function(s, r){ return (r || document).querySelector(s); };
 
@@ -186,7 +226,7 @@
       + '<button type="button" class="rc-cab" aria-expanded="' + (aberto === x.id) + '" aria-controls="rc-c-' + x.id + '" id="rc-b-' + x.id + '">'
       + '<span class="rc-ic">' + IC[x.ic] + '</span><span class="rc-tx"><b>' + esc(x.t) + '</b><span>' + esc(x.r) + '</span></span><span class="rc-mais">' + IC.mais + '</span></button>'
       + '<div class="rc-corpo" id="rc-c-' + x.id + '" role="region" aria-labelledby="rc-b-' + x.id + '"><div class="rc-dentro"><div class="rc-grade">'
-      + '<div class="rc-ex"><span class="rc-ex-t">Exemplo</span>' + (EX[x.ex || x.ic] || '') + '</div>'
+      + '<div class="rc-ex"><span class="rc-ex-t">Exemplo</span>' + exemplo(x) + '</div>'
       + '<div class="rc-info"><p class="rc-que">' + esc(x.que) + '</p>'
       + '<div class="rc-como-t">Como fazer</div><ol class="rc-como">' + x.como.map(function(c){ return '<li>' + esc(c) + '</li>'; }).join('') + '</ol>'
       + '<div class="rc-fatos"><span><b>Quem vê</b>' + esc(x.ve) + '</span><span class="rc-g ' + g[0] + '"><b>Na gravação</b>' + esc(g[1]) + '</span></div>'

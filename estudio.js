@@ -634,6 +634,8 @@
     nomeCena(m);
     atualizarCartaoCam();
     redesenhar();
+    // os módulos à parte (a enquete) sabem onde as câmeras vão ficar, sem esperar a animação
+    Extras.aoCena(m.L.filter(function(x){ return x.tipo === 'cam'; }).map(function(k){ return { x: k.x, y: k.y, w: k.w, h: k.h }; }));
     if(animar) setTimeout(function(){ p.classList.remove('sem-anim'); }, 0);
   }
   const iniciais = function(n){ return String(n || '').split(/\s+/).filter(Boolean).slice(0, 2).map(function(x){ return x[0]; }).join('').toUpperCase(); };
@@ -2123,7 +2125,9 @@
       const d = new Date(g.criado_em), quando = d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
       return '<div class="gl"><div class="gl-tx"><b>' + esc(g.titulo || 'Gravação') + '</b><span>' + esc([quando, g.duracao_seg ? fmt(g.duracao_seg) : '', liberada ? '' : g.tamanho ? tamanho(g.tamanho) : '', caps ? caps + (caps === 1 ? ' capítulo' : ' capítulos') : '', noVimeo ? 'no Vimeo' : ''].filter(Boolean).join(' · ')) + '</span>'
         + (g.erro ? '<span class="gl-erro">' + esc(g.erro) + '</span>' : '') + '</div><span class="chip ' + st[0] + '">' + esc(st[1]) + '</span>'
-        + (pronta ? '<button class="btn btn-sm" type="button" data-assistir="' + g.id + '">' + IC.play + 'Assistir</button>' + (liberada ? '' : '<button class="btn btn-sm" type="button" data-baixar="' + g.id + '">Baixar</button>') : '') + '</div>';
+        + (pronta ? '<button class="btn btn-sm" type="button" data-assistir="' + g.id + '">' + IC.play + 'Assistir</button>' + (liberada ? '' : '<button class="btn btn-sm" type="button" data-baixar="' + g.id + '">Baixar</button>') : '')
+        // as enquetes lançadas enquanto esta gravação corria, numa planilha (estudio-enquete.js; função estudio-aovivo)
+        + (g.situacao !== 'gravando' && window.__estudioEnquetes ? '<button class="btn btn-sm" type="button" data-grav-enq="' + g.id + '" title="As enquetes e nuvens de palavras lançadas durante esta gravação, numa planilha">Baixar as enquetes</button>' : '') + '</div>';
     };
     const deste = _gravs.filter(function(g){ return String(g.evento_id) === String(S.ev.id); }), outras = _gravs.filter(function(g){ return String(g.evento_id) !== String(S.ev.id); });
     const locais = Envio.lista().filter(function(x){ return !x.pronto; });
@@ -2916,6 +2920,8 @@
       const sl = t.closest('[data-slide]'); if(sl){ mudarSlide(Number(sl.dataset.slide)); return; }
       const ga = t.closest('[data-assistir]'); if(ga){ assistirGravacao(ga.dataset.assistir); return; }
       const gb = t.closest('[data-baixar]'); if(gb){ baixarGravacao(gb.dataset.baixar); return; }
+      const ge = t.closest('[data-grav-enq]');
+      if(ge && window.__estudioEnquetes){ const g = _gravs.find(function(x){ return String(x.id) === ge.dataset.gravEnq; }); window.__estudioEnquetes.daGravacao(Number(ge.dataset.gravEnq), g && g.titulo); return; }
       const pl = t.closest('[data-pular]'); if(pl){
         const v = $('#gPlayer'), fr = $('#gVimeo'), sec = Number(pl.dataset.pular) || 0;
         if(v){ v.currentTime = sec; v.play().catch(function(){}); }
@@ -4319,6 +4325,8 @@
   //   aoPessoas()                                  alguém entrou ou saiu da sala
   //   aoGravar(ev, info)                           'comecou' | 'pausou' | 'retomou' | 'parou', com { gravId }
   //   aoRender()                                   o estúdio redesenhou (render)
+  //   aoCena(cams)                                 as câmeras do quadro mudaram de lugar (cena, arrasto, palco): [{ x, y, w, h }]
+  //                                                em frações do quadro (0 a 1), já no lugar final (antes da animação)
   // Um erro num módulo fica no console e não derruba o estúdio.
   const Extras = (function(){
     const mods = [];
@@ -4395,6 +4403,7 @@
       aoPessoas: function(){ cada('aoPessoas', function(h){ h.aoPessoas(); }); },
       aoGravar: function(ev){ const info = { gravId: Grav.gravId }; cada('aoGravar', function(h){ h.aoGravar(ev, info); }); },
       aoRender: function(){ abas(); cada('aoRender', function(h){ h.aoRender(); }); },
+      aoCena: function(cams){ cada('aoCena', function(h){ h.aoCena(cams); }); },
     };
   })();
 
