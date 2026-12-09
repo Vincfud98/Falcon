@@ -557,6 +557,15 @@
       if(cobre || dir - esq < 45) return null;
       return { esq: Math.max(0, esq), dir: Math.min(100, dir) };
     }
+    // quanto do cabeçalho do resultado fica sob a marca da aula, em cqw do quadro (o .vtq tem 4,4cqw de margem à direita)
+    function reservaLogo(prog, dir){
+      const lg = document.getElementById('logoAg');
+      if(!lg || lg.hidden || !prog.contains(lg)) return '0px';
+      const a = prog.getBoundingClientRect(), b = lg.getBoundingClientRect();
+      if(!a.width || !b.width) return '0px';
+      const ini = (b.left - a.left) / a.width * 100, falta = (dir - 4.4) - ini + 1.5;
+      return falta > 0 ? falta.toFixed(2) + 'cqw' : '0px';
+    }
     function pintar(){
       const prog = api.prog(); if(!prog) return;
       const v = vmQuadro();
@@ -570,6 +579,9 @@
         r.classList.toggle('cheio', !fx);
         r.style.setProperty('--vt-esq', fx ? fx.esq + '%' : '0%');
         r.style.setProperty('--vt-dir', fx ? (100 - fx.dir) + '%' : '0%');
+        // a marca da aula ("Falcon · matéria", no alto à direita, acima das câmeras) fica por cima do resultado ao lado:
+        // o cabeçalho do resultado guarda o espaço dela (no modo cheio o resultado cobre a marca, como o quiz)
+        r.style.setProperty('--vt-logo', fx ? reservaLogo(prog, fx.dir) : '0px');
         r.classList.toggle('com-cod', !!v.cod);
         const chave = [v.e.id, v.e.tipo, v.e.estado].join('|');
         if(chave !== E.chave || lay !== E.layout || !r.firstChild){ E.chave = chave; E.layout = lay; r.innerHTML = htmlRes(v.e); requestAnimationFrame(function(){ requestAnimationFrame(function(){ atualizar(v.e, r, true); }); }); }
