@@ -11,7 +11,7 @@
     P.dias.forEach(function(d){
       if(d.data > PE.HOJE) return;
       d.sessoes.forEach(function(s, i){
-        if(s.naoDeu || (d.data === PE.HOJE && !s.extra && !ST.ticks[d.data + '|' + i])) return;   // o que se estudou a mais ou se adiantou hoje já está feito
+        if(d.data === PE.HOJE && !PE.FEZ[PE.estadoDe(s, d.data, i)]) return;   // dos dias que passaram, s.itens já é só o que foi feito
         s.itens.forEach(function(it){ f[it.t.id] = (f[it.t.id] || 0) + it.min; });
       });
     });
@@ -196,7 +196,7 @@
     let h = '<div class="pe-page"><div class="s-label">Cronograma</div><h1 class="s-title" style="margin:.3rem 0 .4rem">O plano no tempo</h1>' +
       '<p class="pe-lead">Pela estrutura do curso: matéria, módulo e unidade. A parte cheia de cada barra é o que você já fez. O que não deu só empurra os blocos seguintes, e o que você estuda a mais puxa tudo para antes. <b>Clique numa barra</b> para abrir a gaveta com o que tem dentro; a <b>setinha</b> à esquerda abre e fecha as linhas. Use o zoom para ver as passagens de perto.</p>' +
       '<div class="pe-row" style="margin-bottom:1rem;flex-wrap:wrap"><div class="seg"><button class="seg-btn' + (ST.ritmoReal ? '' : ' is-active') + '" data-acao="ritmo" data-v="0">Como planejado</button><button class="seg-btn' + (ST.ritmoReal ? ' is-active' : '') + '" data-acao="ritmo" data-v="1">No seu ritmo real</button></div>' +
-      '<span class="pe-mini">' + (ST.ritmoReal ? 'Projeção com ' + Math.round(PE.P.adesao * 100) + '% das sessões cumpridas, a média até ontem: fim em ' + PE.mesAno(PE.P75.fim) + '.' : 'Fim do plano: ' + PE.mesAno(PE.P.fim) + '.') + '</span>' +
+      '<span class="pe-mini">' + (ST.ritmoReal && PE.P.ritmoMudo ? 'O seu ritmo aparece quando você marcar os dias que passaram. Fim do plano: ' + PE.mesAno(PE.P.fim) + '.' : ST.ritmoReal ? 'Projeção com ' + Math.round(PE.P.adesao * 100) + '% das sessões cumpridas, a média até ontem: fim em ' + PE.mesAno(PE.P75.fim) + '.' : 'Fim do plano: ' + PE.mesAno(PE.P.fim) + '.') + '</span>' +
       '<div class="unit-actions pe-g-zoom"><button class="icon-btn" data-acao="gZoom" data-v="-1"' + (Z === 1 ? ' disabled' : '') + ' aria-label="afastar">' + ZI('<path d="M8 11h6"/>') + 'Afastar</button>' +
       '<button class="icon-btn" data-acao="gZoom" data-v="1"' + (Z === ZOOMS[ZOOMS.length - 1] ? ' disabled' : '') + ' aria-label="aproximar">' + ZI('<path d="M8 11h6M11 8v6"/>') + 'Aproximar</button>' +
       '<button class="icon-btn' + (Z === 1 ? ' on' : '') + '" data-acao="gZoom" data-v="0">Ver tudo</button><span class="pe-mini">' + (Z === 1 ? (FL.tipo === 'tudo' ? 'o plano inteiro' : 'o filtro inteiro') : Z + 'x · arraste para os lados') + '</span></div></div>';
@@ -215,7 +215,7 @@
     const diaMat = {};
     PE.P.dias.forEach(function(dd){
       if(dd.data >= PE.HOJE) return;
-      dd.sessoes.forEach(function(se){ if(se.fixo || se.extra) return; const o = diaMat[se.sig] = diaMat[se.sig] || {}; if(se.naoDeu) o[dd.data] = 'nd'; else if(!o[dd.data]) o[dd.data] = 'ok'; });
+      dd.sessoes.forEach(function(se){ if(se.fixo || se.extra) return; const o = diaMat[se.sig] = diaMat[se.sig] || {}; if(se.naoDeu) o[dd.data] = 'nd'; else if(!se.sem && !o[dd.data]) o[dd.data] = 'ok'; });
     });
     const marcas = function(sig, ini, fim){
       const o = diaMat[sig] || {}; let q = '';
@@ -434,17 +434,17 @@
     const dias = [];
     P.dias.forEach(function(d){
       const ses = [];
-      d.sessoes.forEach(function(s){
-        const its = s.itens.filter(function(it){ return set[it.t.id]; });
-        if(its.length) ses.push({ s: Object.assign({}, s, { itens: its, min: its.reduce(function(q, it){ return q + it.min; }, 0) }), nd: !!s.naoDeu });
+      d.sessoes.forEach(function(s, i){
+        const its = PE.comoPlanejada(s).itens.filter(function(it){ return set[it.t.id]; });
+        if(its.length) ses.push({ s: Object.assign({}, s, { itens: its, min: its.reduce(function(q, it){ return q + it.min; }, 0) }), e: PE.estadoDe(s, d.data, i) });
       });
       if(ses.length) dias.push({ d: d, ses: ses });
     });
     h += '<div class="pe-rot" style="margin-top:1.2rem">Dia a dia</div>';
     h += dias.length ? '<div class="pe-gdias">' + dias.map(function(x){
-      const k = x.d.data, min = x.ses.reduce(function(q, o){ return q + o.s.min; }, 0), nd = k < PE.HOJE && x.ses.some(function(o){ return o.nd; });
-      const st = k === PE.HOJE ? 'hoje' : k < PE.HOJE ? (nd ? 'não deu' : 'feito') : '';
-      return '<div class="pe-gdia' + (nd ? ' nd' : k < PE.HOJE ? ' ok' : k === PE.HOJE ? ' hoje' : '') + '"><div class="pe-gdia-h"><b>' + PE.diaRot(k) + '</b><span class="m">' + hm(min) + (st ? ' · ' + st : '') + '</span></div>' +
+      const k = x.d.data, min = x.ses.reduce(function(q, o){ return q + o.s.min; }, 0), passou = k < PE.HOJE, tem = function(e){ return passou && x.ses.some(function(o){ return o.e === e; }); }, nd = tem('n'), fez = tem('f') || tem('p');
+      const st = k === PE.HOJE ? 'hoje' : !passou ? '' : nd ? 'não deu' : tem('p') ? 'feito em parte' : fez ? 'feito' : 'sem marcar';
+      return '<div class="pe-gdia' + (nd ? ' nd' : fez ? ' ok' : k === PE.HOJE ? ' hoje' : '') + '"><div class="pe-gdia-h"><b>' + PE.diaRot(k) + '</b><span class="m">' + hm(min) + (st ? ' · ' + st : '') + '</span></div>' +
         x.ses.map(function(o){ return PE.gruposHtml(PE.gruposDe(o.s, x.d), {}); }).join('') + '</div>';
     }).join('') + '</div>' : '<p class="pe-mini">Leitura complementar: sem dias marcados no seu plano.</p>';
     const cods = []; ts.forEach(function(t){ (String(t.cod && t.tipo !== 'brainstorm' && t.tipo !== 'discursiva' ? t.cod : t.macro || '').split(', ')).forEach(function(c){ if(c && PE.macroDe(c) && cods.indexOf(c) < 0) cods.push(c); }); });
@@ -465,9 +465,9 @@
       const c = PE.contaPassaporte(tp.resumo);
       h += (c.length ? '<div class="pe-rot" style="margin-top:1rem">O que ficou no passaporte</div><ul class="pe-lista">' + c.map(function(t){ return '<li><span class="pe-grow">' + esc(t) + '</span></li>'; }).join('') + '</ul>' : '');
     } else {
-      let ok = 0, nd = 0;
-      P.dias.forEach(function(d){ if(d.data >= PE.HOJE) return; d.sessoes.forEach(function(s){ if(s.fixo) return; if(s.naoDeu) nd++; else ok++; }); });
-      h += '<dl class="pe-resumo" style="margin-top:1rem"><dt>Sessões feitas</dt><dd>' + ok + '</dd><dt>Não deu</dt><dd' + (nd ? ' style="color:var(--red)"' : '') + '>' + nd + (nd ? ' (as tarefas voltaram para a fila e o plano andou)' : '') + '</dd><dt>Fases</dt><dd>' + P.fases.map(function(f){ return esc(f.nome); }).join(' · ') + '</dd></dl>';
+      let ok = 0, nd = 0, sm = 0;
+      P.dias.forEach(function(d){ if(d.data >= PE.HOJE) return; d.sessoes.forEach(function(s){ if(s.fixo || s.extra) return; if(s.naoDeu) nd++; else if(s.sem) sm++; else ok++; }); });
+      h += '<dl class="pe-resumo" style="margin-top:1rem"><dt>Sessões feitas</dt><dd>' + ok + '</dd><dt>Não deu</dt><dd' + (nd ? ' style="color:var(--red)"' : '') + '>' + nd + (nd ? ' (as tarefas voltaram para a fila e o plano andou)' : '') + '</dd>' + (sm ? '<dt>Sem marcar</dt><dd>' + sm + '</dd>' : '') + '<dt>Fases</dt><dd>' + P.fases.map(function(f){ return esc(f.nome); }).join(' · ') + '</dd></dl>';
     }
     if(pvs.length) h += '<div class="pe-rot" style="margin-top:1rem">' + (pvs.length > 1 ? 'Provas nesta temporada' : 'O CACD nesta temporada') + '</div><ul class="pe-lista">' + pvs.map(function(pv){ return '<li><span class="sg">CACD ' + pv.ano + '</span><span class="pe-grow">1ª fase ' + PE.dataCurta(pv.fase1) + ' · 2ª fase ' + PE.dataCurta(pv.fase2[0]) + ' a ' + PE.dataCurta(pv.fase2[1]) + '</span><span class="m">' + (pv.oficial ? 'data oficial' : 'data estimada') + '</span></li>'; }).join('') + '</ul>';
     PE.drawer(h);

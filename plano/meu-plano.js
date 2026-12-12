@@ -7,14 +7,14 @@
 
   // ── contas que várias telas usam ──
   PE.faseDe = function(P, k){ return P.fases.find(function(f){ return k >= f.ini && k <= f.fim; }) || P.fases.find(function(f){ return f.ini > k; }) || P.fases[P.fases.length - 1]; };
+  const FEZ = PE.FEZ = { f: 1, p: 1 };
   PE.feitoAte = function(P, k){
     // minutos cumpridos por matéria até o dia k (exclusive), mais o que foi marcado hoje
     const f = {};
     P.dias.forEach(function(d){
       if(d.data > k) return;
       d.sessoes.forEach(function(s, i){
-        if(s.naoDeu) return;
-        if(d.data === k && !s.extra && !ST.ticks[k + '|' + i]) return;   // o que se estudou a mais ou se adiantou hoje já está feito
+        if(d.data === PE.HOJE && !FEZ[PE.estadoDe(s, d.data, i)]) return;   // dos dias que passaram, s.itens já é só o que foi feito
         s.itens.forEach(function(it){ f[it.t.sig] = (f[it.t.sig] || 0) + it.min; });
       });
     });
@@ -95,26 +95,22 @@
     const l = [m[1], m[2], m[3]].map(function(x){ const c = parseInt(x, 16) / 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); });
     return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2] > 0.18 ? '#0d0e12' : '#f4efe6';
   };
-  const ehHojeDe = function(k){ return k === PE.HOJE; };
   PE.bolinha = function(sig){
     const c = PE.COR[sig] || '#8a8a8a', s = sig === 'LPL' || sig === 'RED' ? 'LP' : sig === 'SIM' ? 'SIM' : sig;
     return '<span class="pe-bol" style="--c:' + c + ';color:' + PE.tinta(c) + '" title="' + esc(PE.NOME[sig] || sig) + '">' + esc(s) + '</span>';
   };
-  // Etapa 3: marcar sozinho (o tempo na unidade e as questões no Banco) e "feito em parte" entram com a Rotina
-  PE.autoDe = function(){ return null; };
-  PE.autoStatus = function(){ return ''; };
 
   // uma tarefa (linha) e um dia inteiro (bloco), no plano e no Início
   PE.linhaTarefa = function(k, s, i, dia, opt){
     opt = opt || {};
-    const au = ehHojeDe(k) && opt.marcar ? PE.autoDe(s, k, i) : null, ehHoje = k === PE.HOJE, feito = ehHoje ? !!s.extra || !!ST.ticks[k + '|' + i] || !!(au && au.completo) : k < PE.HOJE && !s.naoDeu;
-    const sg = PE.bolinha(s.sig), ep = s.emParte != null ? s.emParte : null, marca = ehHoje && opt.marcar && ep == null;
-    const ck = ehHoje && opt.marcar && s.extra ? '<span class="ck on fixo">' + PE.CHECK + '</span>' : ehHoje && opt.marcar ? (au && au.completo ? '<span class="ck on fixo" title="marcado sozinho">' + PE.CHECK + '</span>' : '<span class="ck' + (feito ? ' on' : '') + '" data-acao="tick" data-v="' + k + '|' + i + '" title="marcar como feito">' + PE.CHECK + '</span>') : '<span></span>';
+    const pode = !!opt.marcar && PE.podeMarcar(PE.A()), ehHoje = k === PE.HOJE, e = PE.estadoDe(s, k, i), au = ehHoje && pode ? PE.autoDe(s, k, i) : null, feito = e === 'f', v = k + '|' + i;
+    const sg = PE.bolinha(s.sig), ep = s.emParte != null ? s.emParte : null, marca = ehHoje && pode && ep == null && !s.naoDeu;
+    const ck = !ehHoje || !pode || ep != null ? '<span></span>' : s.extra || (feito && (s.auto || (au && au.completo))) ? '<span class="ck on fixo"' + (s.extra ? '' : ' title="marcado sozinho"') + '>' + PE.CHECK + '</span>' : PE.caixinha(v, feito);
     // v5 (ponto 3): "não deu" em vermelho só olhando para trás; o dia de hoje nunca fica vermelho
-    const cls = 'pe-tar' + (feito && ep == null ? ' feito' : '') + (ep != null ? ' parte' : '') + (s.naoDeu ? ' adiado' + (k < PE.HOJE ? ' nd' : '') : '') + (s.extra ? ' extra' : '');
-    if(s.naoDeu) return '<div class="' + cls + '"><span></span>' + sg + '<div><div class="tt">' + esc((PE.NOME[s.sig] || s.sig).split(' · ')[0]) + ' · Não deu</div><div class="dt">A tarefa continua na fila, e o resto do plano andou sozinho.</div></div><div class="mn">' + hm(s.min) + '</div></div>';
+    const cls = 'pe-tar' + (feito ? ' feito' : '') + (ep != null ? ' parte' : '') + (s.naoDeu ? ' adiado' + (k < PE.HOJE ? ' nd' : '') : '') + (s.extra ? ' extra' : ''), volta = pode && ehHoje ? ' ' + PE.desfazer(v) : '';
+    if(s.naoDeu) return '<div class="' + cls + '"><span></span>' + sg + '<div><div class="tt">' + esc((PE.NOME[s.sig] || s.sig).split(' · ')[0]) + ' · Não deu</div><div class="dt">A tarefa continua na fila, e o resto do plano andou sozinho.' + volta + '</div></div><div class="mn">' + hm(s.min) + '</div></div>';
     // v7 (R7-14): a sessão fixa com passos (a revisão da semana, a folha em branco) mostra os passos, como as outras tarefas
-    const fx = PE.textoSessao(s, dia), gs = PE.gruposDe(s, dia), passos = marca ? PE.passosDe(k, i, gs) : null;
+    const fx = PE.textoSessao(s, dia), gs = PE.gruposDe(s, dia), passos = marca ? PE.passosDe(k, i, gs, s) : null;
     let corpo;
     if(fx && !gs.some(function(g){ return (g.linhas || []).length; })) corpo = '<div class="tt">' + esc(fx.titulo) + '</div><div class="dt">' + esc(fx.det) + '</div>';
     else if(fx) corpo = PE.gruposHtml(gs, { semBol: true, passos: passos });
@@ -126,14 +122,19 @@
         (marcos.length ? '<ul class="sub">' + marcos.map(function(it){ return '<li>' + esc(it.t.txt) + '</li>'; }).join('') + '</ul>' : '');
       if(s.de) corpo += '<div class="dt" style="color:var(--text-mute)">no tempo de ' + esc(PE.NOME[s.de] || s.de) + ', que já fechou o ciclo</div>';
     }
-    if(ep != null) corpo += '<div class="pe-st parte">Feito em parte: ' + hm(ep) + ' de ' + hm(s.min) + '. O resto voltou para a fila.</div>';
-    else if(s.extra && s.desc) corpo += '<div class="dt pe-extra-desc">' + esc(s.desc) + '</div>';
+    if(ep != null) corpo += '<div class="pe-st parte">Feito em parte: ' + hm(ep) + ' de ' + hm(s.min) + '. O resto voltou para a fila.' + volta + '</div>';
+    else if(s.extra && !s.adiantou) corpo += PE.extraHtml(s, k);
     if(marca) corpo += PE.autoStatus(s, k, i);
-    if(marca && !s.extra) corpo += PE.tudoHojeHtml(s);
-    if(opt.marcar && k > PE.HOJE) corpo += PE.jaFizHtml(s, k);
-    const acts = ehHoje && opt.marcar && !s.fixo && !s.extra && !feito && ep == null ? '<a data-acao="emParte" data-v="' + i + '">feito em parte</a><a data-acao="naoDeu" data-v="' + s.sig + '">não deu</a>' : '';
+    if(marca && !s.extra) corpo += PE.tudoHojeHtml(s, i);
+    if(pode && k > PE.HOJE) corpo += PE.jaFizHtml(s, k);
+    const acts = marca && !s.extra && !feito ? PE.actsTarefa(s, v) : '';
     return '<div class="' + cls + '">' + ck + sg + '<div>' + corpo + '</div><div class="mn">' + hm(s.min) + acts + '</div></div>';
   };
+  // as peças que o Início, a Rotina e o Meu plano usam iguais
+  PE.caixinha = function(v, on){ return '<span class="ck' + (on ? ' on' : '') + '" data-acao="tick" data-v="' + v + '" role="button" tabindex="0" aria-pressed="' + !!on + '" aria-label="' + (on ? 'feito; clique para desmarcar' : 'marcar como feito') + '" title="' + (on ? 'feito' : 'marcar como feito') + '">' + PE.CHECK + '</span>'; };
+  PE.desfazer = function(v){ return '<a class="pe-link" data-acao="desmarca" data-v="' + v + '">desfazer</a>'; };
+  PE.actsTarefa = function(s, v){ return s.fixo ? '' : '<a data-acao="emParte" data-v="' + v + '">feito em parte</a><a data-acao="naoDeu" data-v="' + v + '">não deu</a>'; };
+  PE.extraHtml = function(s, k){ return (s.desc ? '<div class="dt pe-extra-desc">' + esc(s.desc) + '</div>' : '') + (s.ch && PE.podeMarcar(PE.A()) ? '<div class="pe-adt"><a class="pe-link" data-acao="tiraExtra" data-v="' + k + '|' + esc(s.ch) + '">tirar este registro</a></div>' : ''); };
   PE.blocoDia = function(d, opt){
     const ehHoje = d.data === PE.HOJE, dt = M.D(d.data);
     const tot = d.sessoes.reduce(function(t, s){ return t + (s.naoDeu ? 0 : s.min); }, 0);
@@ -210,7 +211,7 @@
       kpi('Hoje', minHoje ? hm(minHoje) : a.inicio > PE.HOJE ? 'ainda não' : 'folga', a.inicio > PE.HOJE ? 'começa em ' + PE.dataCurta(a.inicio) : hoje && hoje.folga ? hoje.folga.nome + (minHoje ? ': só os flashcards' : '') : (hoje ? hoje.sessoes.filter(function(s){ return !s.fixo; }).map(function(s){ return PE.SIG[s.sig] || s.sig; }).filter(function(x, i, l){ return l.indexOf(x) === i; }).join(', ') : '')) +
       kpi('Por semana', hm(hs * 60), 'pintado por você na grade') +
       kpi(a.modo === 'ciclos' ? 'Fim do ' + c1.nome.split(' · ')[0].toLowerCase() : 'Fim da 1ª volta', PE.dataCurta(c1.fim), PE.semanas(PE.difDias(c1.ini, c1.fim) / 7)) +
-      kpi('Fim do plano', PE.mesAno(P.fim), P.adesao < 0.995 ? 'no seu ritmo real (' + Math.round(P.adesao * 100) + '% cumprido): ' + PE.mesAno(PE.P75.fim) : 'com tudo cumprido até aqui') +
+      kpi('Fim do plano', PE.mesAno(P.fim), P.ritmoMudo ? 'marque o que fizer, e ele se ajusta' : P.adesao < 0.995 ? 'no seu ritmo real (' + Math.round(P.adesao * 100) + '% cumprido): ' + PE.mesAno(PE.P75.fim) : 'com tudo cumprido até aqui') +
       kpi('Já feito', hm(Object.keys(feito).reduce(function(t, s){ return t + feito[s]; }, 0)), 'de ' + Math.round(totMin / 60) + ' h de estudo no plano') + '</div>';
     // Hora de revisar e Rendimento por hora: só aparecem com os resultados da pessoa
     const rv = PE.revisarHtml(a, P), rd = PE.rendimentoHtml(a);
@@ -398,19 +399,19 @@
       const linhas = [];
       d.sessoes.forEach(function(se, i){
         if(se.sig !== s) return;
-        if(d.data === PE.HOJE && !se.extra && !ST.ticks[d.data + '|' + i]) return;
+        const e = PE.estadoDe(se, d.data, i); if(!e || e === 's') return;   // por fazer, ou passou sem marcar
         if(se.naoDeu){ linhas.push({ tipo: 'nd', titulo: 'Não deu', det: 'a tarefa foi para a sessão seguinte', min: 0 }); return; }
         const its = se.itens.filter(function(it){ return it.t.tipo !== 'marco'; });
         if(!its.length) linhas.push({ tipo: 'livre', titulo: 'Tempo livre da matéria', det: '', min: se.min });
         // v5: a unidade como pai, como no Início e na Rotina
-        else linhas.push({ grupos: PE.gruposDe(se, d), min: se.min });
+        else linhas.push({ grupos: PE.gruposDe(se, d), min: se.min, desc: se.extra && se.desc });
       });
-      if(linhas.length) reg.push({ data: d.data, linhas: linhas, obs: ((a.historico || {})[d.data] || {}).obs });
+      if(linhas.length) reg.push({ data: d.data, linhas: linhas, obs: (PE.regDe(d.data) || {}).obs });
     });
     h += '<span class="pe-rot">Registro</span>' + (reg.length ? '<ol class="pe-tl">' + reg.slice(-6).reverse().map(function(r){
       const dd = M.D(r.data);
       return '<li><div class="pe-tl-d"><b>' + PE.dataCurta(r.data).slice(0, 5) + '</b><span>' + PE.DIAS[dd.getDay()].slice(0, 3).toLowerCase() + '</span></div><div class="pe-tl-c">' +
-        r.linhas.map(function(l){ if(l.grupos) return '<div class="pe-tl-g">' + PE.gruposHtml(l.grupos, { semBol: true }) + '</div>'; return '<div class="pe-tl-l' + (l.tipo === 'nd' ? ' nd' : '') + '"><span class="pe-tl-i" title="' + esc(PE.ROT_TIPO[l.tipo] || '') + '">' + (PE.ICO_TIPO[l.tipo] || PE.ICO_TIPO.leitura) + '</span><span class="pe-grow"><b>' + esc(l.titulo) + '</b>' + (l.det ? '<small>' + esc(l.det) + '</small>' : '') + '</span><span class="m">' + (l.min ? hm(l.min) : '') + '</span></div>'; }).join('') +
+        r.linhas.map(function(l){ if(l.grupos) return '<div class="pe-tl-g">' + PE.gruposHtml(l.grupos, { semBol: true }) + (l.desc ? '<div class="dt pe-extra-desc">' + esc(l.desc) + '</div>' : '') + '</div>'; return '<div class="pe-tl-l' + (l.tipo === 'nd' ? ' nd' : '') + '"><span class="pe-tl-i" title="' + esc(PE.ROT_TIPO[l.tipo] || '') + '">' + (PE.ICO_TIPO[l.tipo] || PE.ICO_TIPO.leitura) + '</span><span class="pe-grow"><b>' + esc(l.titulo) + '</b>' + (l.det ? '<small>' + esc(l.det) + '</small>' : '') + '</span><span class="m">' + (l.min ? hm(l.min) : '') + '</span></div>'; }).join('') +
         (r.obs ? '<p class="pe-tl-obs">' + esc(r.obs) + '</p>' : '') + '</div></li>';
     }).join('') + '</ol>'
       : '<p class="pe-mini" style="margin:.3rem 0 0">Ainda nada: o registro começa ' + (PE.ehAvancado(a) ? 'no diagnóstico desta matéria' : 'no primeiro dia desta matéria') + ' (' + (mods[0] ? PE.dataCurta(mods[0].ini) : '') + '). Ele se preenche sozinho com o que o plano já cumpriu.</p>');
@@ -551,11 +552,6 @@
   PE.ACOES.qAntes = function(){ const a = PE.A(); a.qAntes = !a.qAntes; PE.recalcular(a.qAntes ? 'Lembrete de questões antes de ler: ligado.' : 'Lembrete de questões antes de ler: desligado.'); };
 
   PE.ACOES.mentor = function(){ location.hash = '#/suporte'; };
-  PE.ACOES.tick = function(b){ ST.ticks[b.dataset.v] = !ST.ticks[b.dataset.v]; if(ST.passos) delete ST.passos[b.dataset.v]; const y = window.scrollY; PE.render(); window.scrollTo(0, y); };
-  PE.ACOES.naoDeu = function(b){
-    const a = PE.A(), k = PE.HOJE; a.naoDeu[k] = (a.naoDeu[k] || []).concat([b.dataset.v]);
-    const y = window.scrollY; PE.recalcular('Não deu ' + (PE.NOME[b.dataset.v] || b.dataset.v) + ' hoje: a tarefa foi para a próxima sessão.'); window.scrollTo(0, y);
-  };
 })();
 
 /* Maquete v5 (retorno 4) · o que as telas do aluno usam juntas: a tarefa com a unidade como pai, o selo de
@@ -572,7 +568,9 @@
     return '<span class="pe-abrir-un off" aria-disabled="true" title="' + (g.prevista ? 'unidade prevista: entra no plano quando sair' : 'a unidade ainda não foi publicada na Falcon') + '">ainda não publicada</span>';
   };
   // grupos da sessão. v7 (R7-14): as sessões fixas (revisão da semana, folha em branco) vêm da F1 com os passos
+  // a sessão que não foi feita (não deu, ou passou sem marcar) mostra o que estava planejado
   PE.gruposDe = function(s, dia){
+    s = PE.comoPlanejada(s);
     const fx = PE.textoSessao(s, dia);
     if(!fx) return PE.itensSessaoV5(s);
     const i = dia && dia.sessoes ? dia.sessoes.indexOf(s) : -1, o = i >= 0 ? PE.tarefasDoDia(PE.P, dia.data)[i] : null;
@@ -587,7 +585,7 @@
     const ico = function(t){ return '<span class="pe-it-i" title="' + esc(PE.ROT_TIPO[t] || '') + '">' + (PE.ICO_TIPO[t] || PE.ICO_TIPO.leitura) + '</span>'; };
     const linha = function(l, passo){
       const n = passo ? np++ : 0, ok = passo && PE.passoFeito(opt.passos, n);
-      return '<li' + (passo ? ' class="passo' + (ok ? ' ok' : '') + '"' : '') + '>' + (passo ? '<span class="ck' + (ok ? ' on' : '') + '" data-acao="passoTarefa" data-v="' + opt.passos.k + '|' + opt.passos.i + '|' + n + '" data-n="' + opt.passos.n + '"' + (opt.passos.so ? ' data-so="1"' : '') + ' title="marcar este passo como feito">' + PE.CHECK + '</span>' : '') + ico(l.tipo) +
+      return '<li' + (passo ? ' class="passo' + (ok ? ' ok' : '') + '"' : '') + '>' + (passo ? '<span class="ck' + (ok ? ' on' : '') + '" data-acao="passoTarefa" data-v="' + opt.passos.k + '|' + opt.passos.i + '|' + n + '" role="button" tabindex="0" aria-pressed="' + ok + '" aria-label="marcar este passo como feito" title="marcar este passo como feito">' + PE.CHECK + '</span>' : '') + ico(l.tipo) +
         '<span class="pe-grow">' + esc(l.txt) + (l.det ? '<small>' + esc(l.det) + '</small>' : '') + '</span>' + (opt.min !== false && l.min ? '<span class="m">' + hm(Math.round(l.min)) + '</span>' : '') + '</li>';
     };
     return gs.map(function(g, j){
@@ -596,22 +594,6 @@
       if(un) return '<div class="pe-un' + (j ? ' segue' : '') + '"><div class="pe-un-h">' + (opt.semBol ? '' : PE.bolinha(g.sig)) + '<b>' + esc(g.titulo) + '</b>' + PE.botaoUnidade(g) + '</div>' + lista + '</div>';
       return '<div class="pe-it' + (j ? ' segue' : '') + (ls.length ? ' com-passos' : '') + '">' + ico(g.tipo) + '<div><div class="tt">' + esc(g.titulo) + '</div>' + (g.det ? '<div class="dt">' + esc(g.det) + '</div>' : '') + PE.edLinha(g) + lista + '</div></div>';
     }).join('');
-  };
-  // os passos de uma sessão de hoje: n = quantos são; so = a sessão é só de passos (todos feitos = sessão feita)
-  PE.passosDe = function(k, i, gs){
-    const com = gs.filter(function(g){ return g.tipo !== 'unidade' && (g.linhas || []).length; });
-    if(k !== PE.HOJE || !com.length) return null;
-    return { k: k, i: i, n: com.reduce(function(t, g){ return t + g.linhas.length; }, 0), so: com.length === gs.length };
-  };
-  PE.passoFeito = function(ps, n){ const ch = ps.k + '|' + ps.i; return !!ST.ticks[ch] || !!((ST.passos || {})[ch] || {})[n]; };
-  PE.ACOES.passoTarefa = function(b){
-    const p = b.dataset.v.split('|'), ch = p[0] + '|' + p[1], n = +p[2], tot = +b.dataset.n;
-    const m = {}; for(let j = 0; j < tot; j++) m[j] = PE.passoFeito({ k: p[0], i: p[1] }, j);
-    m[n] = !m[n];
-    const todos = Object.keys(m).every(function(j){ return m[j]; });
-    ST.passos = ST.passos || {}; ST.passos[ch] = m;
-    ST.ticks[ch] = todos && !!b.dataset.so;
-    const y = window.scrollY; PE.render(); window.scrollTo(0, y);
   };
   // ════════ v6 (retorno 5): o plano com prazo, as temporadas com estratégia e o Período de estudo ════════
   // as matérias do plano (R5-9): a F1 dá PE.matsDoPlano; sem ela, todas
@@ -767,14 +749,14 @@
   const idsDe = function(s, falta){ const l = []; (s.itens || []).forEach(function(it){ if(TIPO_AD[it.t.tipo] || (falta && !(it.ate < it.t.min - 0.5)) || l.indexOf(it.t.id) >= 0) return; l.push(it.t.id); }); return l; };
   const nomeT = function(s){ return (PE.NOME[s.sig] || s.sig).split(' · ')[0]; };
   // a tarefa de hoje que segue em outros dias ("dia 1 de 3"): o atalho para quem terminou tudo hoje
-  PE.tudoHojeHtml = function(s){
+  PE.tudoHojeHtml = function(s, i){
     const ids = idsDe(s, true); if(s.fixo || s.extra || s.naoDeu || !ids.length) return '';
-    return '<div class="pe-tudo"><span>' + (ids.length > 1 ? 'Estas tarefas seguem' : 'Esta tarefa segue') + ' nos próximos dias.</span><a data-acao="tudoHoje" data-v="' + esc(ids.join(',')) + '" data-s="' + esc(s.sig) + '">terminei tudo hoje</a></div>';
+    return '<div class="pe-tudo"><span>' + (ids.length > 1 ? 'Estas tarefas seguem' : 'Esta tarefa segue') + ' nos próximos dias.</span><a data-acao="tudoHoje" data-v="' + esc(ids.join(',')) + '" data-i="' + i + '">terminei tudo hoje</a></div>';
   };
   PE.ACOES.tudoHoje = function(b){
-    const d = PE.diaDe(PE.HOJE), i = d.sessoes.findIndex(function(s){ return s.sig === b.dataset.s && !s.extra; });
-    if(i >= 0) ST.ticks[PE.HOJE + '|' + i] = true;
-    PE.adiantaE(PE.A(), b.dataset.v.split(','), 'Você terminou hoje a tarefa inteira de ' + nomeT({ sig: b.dataset.s }) + '.');
+    const s = PE.diaDe(PE.HOJE).sessoes[+b.dataset.i], m = {}; if(!s) return;
+    if(!s.feito){ m[s.ch] = PE.marcaDe(s, 'f'); PE.marca(PE.HOJE, m); PE.recalcular(null, true); }
+    PE.adiantaE(PE.A(), b.dataset.v.split(','), 'Você terminou hoje a tarefa inteira de ' + nomeT(s) + '.');
   };
   // num dia que ainda não chegou: "já fiz"
   PE.jaFizHtml = function(s, k){
@@ -818,9 +800,9 @@
           (t.partes > 1 || t.parcial ? '<small class="p">' + (t.parcial ? 'o que falta dela' : 'a tarefa inteira, que ocuparia ' + t.partes + ' dias') + '</small>' : '') + '</span><span class="m">' + hm(Math.round(t.min)) + '</span></label>';
       }).join('') + '</div>' + (l.length > A.n ? '<p style="margin:.6rem 0 0"><a class="pe-link" data-acao="adMais">mostrar mais tarefas</a></p>' : '') : '<p class="pe-mini">Nenhuma tarefa para adiantar nesta matéria.</p>') +
       '<div class="pe-ad-p"><span id="adTot">' + adTotal() + '</span><button class="btn-primary" id="adOk" data-acao="adiantarOk"' + (A.ids.length ? '' : ' disabled') + '>Marcar como feito hoje</button><button class="btn-ghost" data-acao="fecharModal">Cancelar</button></div>';
-    const corpo = PE.$('#modal .modal-body'), y = corpo && corpo.querySelector('.pe-ad-l') ? corpo.querySelector('.pe-ad-l').scrollTop : 0;
+    const corpo = PE.$('#peModal .modal-body'), y = corpo && corpo.querySelector('.pe-ad-l') ? corpo.querySelector('.pe-ad-l').scrollTop : 0;
     PE.modal(['Plano', 'Adiantar tarefas'], h, true);
-    const nl = PE.$('#modal .pe-ad-l'); if(nl) nl.scrollTop = y;
+    const nl = PE.$('#peModal .pe-ad-l'); if(nl) nl.scrollTop = y;
   }
   const adTotal = function(){
     const A = ST.ad, min = A.ids.reduce(function(t, id){ const x = A.todas.find(function(y){ return y.id === id; }); return t + (x ? x.min : 0); }, 0);

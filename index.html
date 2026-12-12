@@ -15783,7 +15783,7 @@ window.TAG_REGISTRY = {
           .catch(() => { _visitanteDecidir(false); }));
       // The Peregrine Herald: o "News" da barra aparece quando há edição publicada (SQL 186).
       // Plano de estudos: a posição da chave (SQL 223); em "equipe", o app do aluno nem pergunta ao servidor.
-      sb.from('platform_config').select('news_ultima,plano_modo').eq('id', 'default').maybeSingle()
+      window.__planoModoP = sb.from('platform_config').select('news_ultima,plano_modo').eq('id', 'default').maybeSingle()
         .then(r => {
           const d = (r && !r.error && r.data) || {};
           window.__newsUltima = d.news_ultima || null; if(window._newsLinkSync) window._newsLinkSync();
@@ -16638,9 +16638,10 @@ window.TAG_REGISTRY = {
          (cópia local), banco de questões, simulados, dados do aluno, sessão
          (colegas, notificações) e as partes do Início que vêm do servidor. */
       const _limite = function(p, ms, rotulo){
+        let veio = false;   // o aviso é só para o que de fato não chegou a tempo
         return Promise.race([
-          Promise.resolve(p).catch(function(e){ console.warn('[portão] ' + rotulo + ':', e && e.message); }),
-          _dorme(ms).then(function(){ console.warn('[portão] ' + rotulo + ' passou de ' + ms + ' ms — seguindo sem esperar'); })
+          Promise.resolve(p).catch(function(e){ console.warn('[portão] ' + rotulo + ':', e && e.message); }).then(function(){ veio = true; }),
+          _dorme(ms).then(function(){ if(!veio) console.warn('[portão] ' + rotulo + ' passou de ' + ms + ' ms — seguindo sem esperar'); })
         ]);
       };
       const _blocosP2 = window._ensureBlocos()
@@ -16658,6 +16659,8 @@ window.TAG_REGISTRY = {
       const _alunoP = (window.Store && typeof Store.hidratacaoPronta === 'function') ? Store.hidratacaoPronta() : Promise.resolve();
       const _sessaoP = window._sessaoPronta || Promise.resolve();
       const _inicioP = (typeof window._iniPreparar === 'function') ? window._iniPreparar() : Promise.resolve();
+      // O plano de estudos de quem tem um: a rede dele roda junto com o resto (ninguém espera por ela aqui; ver adiante).
+      if(window.PlanoPorta && window._naPaginaInicio()) Promise.resolve(window.__authLoadP).then(function(){ PlanoPorta.adiantar(); }, function(){});
       // Fase 1 offline: servidor mudo → o Início abre já com a cópia local (tetos
       // curtos); as partes de rede seguem em 2º plano e entram quando a conexão voltar.
       const _online = window.Rede ? await Rede.sondar() : true;
@@ -16675,6 +16678,12 @@ window.TAG_REGISTRY = {
       // sem servidor E sem cópia local: a tela avisa; quando a conexão voltar, recarrega sozinha
       if(!_online && !((window.COURSES || []).length) && window.Rede) Rede.on(function(e){ if(e === 'ok') location.reload(); });
       if(window._bootMarca) _bootMarca('pacotes');
+      // O plano de estudos no Início: a rede já veio com as outras partes; aqui ele só se monta, com as matérias na
+      // memória e antes da primeira pintura. Noutra página, prepara-se depois, sem ninguém esperar.
+      if(window.PlanoPorta){
+        if(window._naPaginaInicio()) await _limite(PlanoPorta.aquecer(), 4000 * _f, 'plano de estudos');
+        else setTimeout(function(){ PlanoPorta.aquecer(); }, 1500);
+      }
       window.__hydrating = false;
       if(window._bootMarca) _bootMarca('portao');
 
@@ -18009,6 +18018,7 @@ const Auth = (function(){
         // Desmonta a sessão anterior (antena realtime + polling + sino).
         try{ if(typeof window.teardownUserSession === 'function') window.teardownUserSession(); }catch(_){}
         try{ if(window.InicioBlocos) InicioBlocos.limpar(); }catch(_){}
+        try{ if(window.PlanoPorta) PlanoPorta.limpar(); }catch(_){}
         // modo visitante ligado: a página recarrega, para o visitante nascer limpo (sem o banco com gabarito na memória)
         if(window.Visitante && Visitante.ligado()){ setTimeout(function(){ location.reload(); }, 80); return; }
         _renderSoon();
@@ -53249,7 +53259,7 @@ Renderers.inicio = function(){
       <span class="ini-pic" id="iniPic">${Util.esc(inicial)}</span>
       <div>
         <h1 class="ini-greet">${saud}, <em>${Util.esc(nome)}.</em></h1>
-        <div class="ini-sub">${Util.esc(dataTxt)}${sigla ? ' · ' + Util.esc(sigla) : ''}</div>
+        <div class="ini-sub">${Util.esc(dataTxt)}${sigla ? ' · ' + Util.esc(sigla) : ''}<span id="iniPlanoSelo"></span></div>
       </div>
       ${_chaveModo}
     </section>`;
@@ -53293,12 +53303,14 @@ Renderers.inicio = function(){
     ${(_isFree && !_mentMapa()) ? `<div class="ini-freenote"><strong>Plataforma em fase de testes.</strong> O acesso completo está liberado para participantes selecionados — mas você já pode conhecer gratuitamente a primeira unidade de cada matéria e, em breve, adquirir os cursos por aqui.</div>` : ''}
     <div class="ini-grid" data-a="2">
       <aside class="ini-side">
-        <div class="ini-card"><div class="ini-card-h">Estatísticas <span class="ini-hint">neste concurso</span></div>${statsHtml}</div>
+        <div class="ini-card"><div class="ini-card-h">Estatísticas <span class="ini-hint">neste concurso</span></div>${statsHtml}<div class="pe-raiz" id="iniPlanoNums" hidden></div></div>
+        <div class="pe-raiz" id="iniPlanoLado" hidden></div>
         <div class="ini-card"><div class="ini-card-h">Temas prioritários <span class="ini-hint">seus 5 piores</span></div>${temasHtml}</div>
         <div class="ini-card"><div class="ini-card-h">Colegas agora <span class="ini-hint">online</span></div><div class="ini-mates-row" id="iniColegasRow"><span class="ini-mate-none">Carregando…</span></div><div class="ini-mate-log" id="iniColegasLog"></div></div>
       </aside>
       <div class="ini-main">
         <div id="iniAvisos" hidden></div>
+        <div class="pe-raiz" id="iniPlano" hidden></div>
         <div class="ini-sec-h"><span>Continue de onde parou</span><i></i></div>
         ${resumeHtml}
         ${_fcHtml}
@@ -53315,6 +53327,7 @@ Renderers.inicio = function(){
    PREPARADAS durante o boot, em elementos soltos, e encaixadas na primeira
    pintura — assim o Início aparece inteiro de uma vez, sem cartão brotando
    depois e empurrando o resto para baixo. */
+window._naPaginaInicio = function(){ return /^(#\/?(inicio([\/?].*)?)?)?$/.test(location.hash || ''); };
 window._iniPreparar = function(){
   if(!window._sb) return Promise.resolve();
   const g = function(p){ return Promise.resolve(p).catch(function(e){ console.warn('[início] preparo:', e && e.message); }); };
@@ -53358,6 +53371,7 @@ Renderers.inicio.mount = function(stage){
   if(!stage.querySelector('#iniFeed')) return;
   const exId = (typeof activeExamId === 'function') ? (activeExamId() || '') : '';
   InicioBlocos.encaixar(stage, exId);
+  if(window.PlanoPorta) PlanoPorta.casas();             // o plano de estudos de quem tem um (já montado na carga)
 };
 
 Renderers.myExams = function(){
@@ -78535,9 +78549,12 @@ const StudyTimer = (function(){
     }
   }
   // sessão auto órfã de uma visita anterior (aba fechada no meio): salva agora.
+  // Ela sai do aparelho ANTES de ir para o banco: ficava guardada e entrava de novo a cada abertura da página (09/12/2026,
+  // "3 min em Geografia" 17 vezes no mesmo dia). Se o banco não receber, volta para o aparelho e vai na próxima visita.
   async function _flushBootAuto(){
     const a = _bootAuto; _bootAuto = null;
     if(!a) return;
+    if(!S) _save();
     const total = (a.accSec || 0) + (a.running ? Math.max(0, ((a.lastActivityAt || a.startedAt) - a.startedAt)/1000) : 0);
     if(total < MIN_AUTO_SEC) return;
     const row = {
@@ -78550,6 +78567,7 @@ const StudyTimer = (function(){
       source: 'auto',
     };
     const id = await _insertSession(row);
+    if(!id && !S && !_load()){ try{ localStorage.setItem(LS_KEY, JSON.stringify(a)); }catch(_){} }
     if(id) _toast(id, _fmtMin(row.duration_min) + ' em ' + (a.nome || 'Estudo') + ' (sessão anterior)', row);
   }
 
@@ -78817,6 +78835,8 @@ const RotinaTab = (function(){
   let _cal = { ano: 0, mes: 0 };
   let _calPopAno = 0;                  // popover de trocar mês do calendário
   let _sessTudo = false;               // Sessões recentes: mostrar além do mês atual
+  // plano de estudos (plano/rotina.js): com um plano pedido, as sessões dele aparecem neste calendário e o dia abre embaixo
+  function _plano(){ const PE = window.PlanoPE, u = (window.Auth && Auth.getUser) ? Auth.getUser() : null; return (PE && PE.rotinaDia && u && window.PlanoEstudos && PlanoEstudos.pronto(u.id) && PE.noDiaADia()) ? PE : null; }
 
   /* ── datas: sempre o dia LOCAL (toISOString viraria o dia na madrugada);
         relógio via Date.now p/ os testes conseguirem congelar ── */
@@ -79152,6 +79172,7 @@ const RotinaTab = (function(){
     return { categoria: 'materia', subjectId: String(key).replace(/^m:/, '') };
   }
   function _icsData(d){ return d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); }
+  let _icsAte = null, _icsUlt = null;
   function _icsTexto(){
     const agora = new Date(Date.now());
     const fut = _plans.filter(function(p){ return p.status !== 'feito' && new Date(p.quando) >= agora; });
@@ -79174,6 +79195,22 @@ const RotinaTab = (function(){
       L.push('SUMMARY:' + ('Estudo: ' + mi.nome + (p.assunto ? ' - ' + p.assunto : '')).replace(/[\r\n,;]+/g, ' '));
       L.push('END:VEVENT');
     });
+    // as sessões do plano de estudos, nas horas da grade. O Google Agenda recusa arquivo de mais de 1 MB: num plano
+    // longo, vão as primeiras que cabem, e a pessoa é avisada até que dia foi (_icsAte)
+    _icsAte = null;
+    const PE = _plano();
+    if(PE){
+      const txt = function(x){ return String(x || '').replace(/\\/g, '\\\\').replace(/([,;])/g, '\\$1').replace(/[\r\n]+/g, ' '); };
+      // a norma pede linhas de até 75 bytes: a continuação começa com um espaço
+      const dobra = function(x){ const out = []; let a = '', n = 0; for(const ch of x){ const c = ch.codePointAt(0), b = c < 128 ? 1 : c < 2048 ? 2 : c < 65536 ? 3 : 4; if(n + b > 73){ out.push(a); a = ' '; n = 1; } a += ch; n += b; } out.push(a); return out.join('\r\n'); };
+      const peso = new TextEncoder(); let bytes = peso.encode(L.join('\r\n')).length;
+      PE.agenda().some(function(e){
+        const b = ['BEGIN:VEVENT', 'UID:' + e.uid + '@ubique', 'DTSTAMP:' + _icsData(agora), 'DTSTART:' + _icsData(e.ini), 'DTEND:' + _icsData(e.fim), dobra('SUMMARY:' + txt(e.titulo))].concat(e.det ? [dobra('DESCRIPTION:' + txt(e.det))] : [], ['END:VEVENT']).join('\r\n');
+        bytes += peso.encode(b).length + 2;
+        if(bytes > 980000) return true;
+        L.push(b); _icsUlt = e.ini; return false;
+      }) && (_icsAte = _icsUlt);
+    }
     L.push('END:VCALENDAR');
     return L.join('\r\n');
   }
@@ -79194,6 +79231,7 @@ const RotinaTab = (function(){
       a.download = 'agenda-ubique.ics';
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(function(){ try{ URL.revokeObjectURL(a.href); }catch(_){} }, 5000);
+      if(_icsAte && window.PlanoPE) PlanoPE.toast('A agenda foi até ' + _icsAte.toLocaleDateString('pt-BR') + ', o que cabe num arquivo do Google Agenda. Perto dessa data, exporte de novo.');
     }catch(e){ console.warn('[rotina] ics:', e); }
   }
   // AAAAMMDD local: é assim que Google e .ics marcam evento de dia inteiro.
@@ -79262,12 +79300,18 @@ const RotinaTab = (function(){
   // grade (sessão registrada OU plano feito — o feito vira sessão, então o
   // plano some da grade pra não duplicar); plano de HOJE pendente = fio na
   // COR DA MATÉRIA; plano FUTURO = tracejado; perdida = apagada.
-  function _calChipsDoDia(ds, hoje){
-    const tudo = [];
+  function _calChipsDoDia(ds, hoje, pl){
+    const tudo = pl ? pl.chips.slice() : [], porMat = {};
     _sess.forEach(function(r){
       if(String(r.dia).slice(0, 10) !== ds) return;
       const mi = _matInfo(r);
+      // com o plano: o que ele já mostra como feito não aparece de novo; só o tempo a mais da matéria
+      if(pl){ if(r.source !== 'plano'){ const k = r.assunto === 'Flashcards' ? 'flash' : r.categoria === 'materia' ? String(r.subject_id) : r.categoria, x = porMat[k] = porMat[k] || { mi: mi, rot: k === 'flash' ? 'Flashcards' : mi.sigla || mi.nome, min: 0 }; x.min += r.duration_min || 0; } return; }
       tudo.push('<span class="rt-chip rt-chip-ok">&#10003; ' + _esc(mi.sigla || mi.nome) + ' · ' + _fmtMin(r.duration_min) + '</span>');
+    });
+    if(pl) Object.keys(porMat).forEach(function(k){
+      const x = porMat[k], mais = x.min - (pl.conta[k] || 0);
+      if(mais >= 5 || (mais > 0 && !pl.conta[k])) tudo.push('<span class="rt-chip rt-chip-ok">&#10003; ' + _esc(x.rot) + ' · ' + _fmtMin(mais) + '</span>');
     });
     _plans.forEach(function(p){
       if(_planDia(p) !== ds) return;
@@ -79295,7 +79339,7 @@ const RotinaTab = (function(){
     const prim = new Date(_cal.ano, _cal.mes, 1);
     const nDias = new Date(_cal.ano, _cal.mes + 1, 0).getDate();
     const off = prim.getDay();                       // dom-first, como o mockup
-    const DIAS = ['dom','seg','ter','qua','qui','sex','sáb'];
+    const DIAS = ['dom','seg','ter','qua','qui','sex','sáb'], PE = _plano();
     let grid = DIAS.map(function(x){ return '<span class="rt-cal-wd">' + x + '</span>'; }).join('');
     // dias do mês ANTERIOR (esmaecidos, não clicáveis) preenchendo a 1ª linha
     const prevUlt = new Date(_cal.ano, _cal.mes, 0).getDate();
@@ -79304,8 +79348,9 @@ const RotinaTab = (function(){
     }
     for(let dia = 1; dia <= nDias; dia++){
       const ds = _diaStr(new Date(_cal.ano, _cal.mes, dia));
-      grid += '<span class="rt-cal-c' + (ds === hoje ? ' hoje' : '') + '" data-rt-cal-dia="' + ds + '">' +
-        '<i>' + dia + '</i>' + _calChipsDoDia(ds, hoje) + '</span>';
+      const pl = PE ? PE.rotinaDia(ds) : null;
+      grid += '<span class="rt-cal-c' + (ds === hoje ? ' hoje' : '') + (pl ? pl.cls : '') + '" data-rt-cal-dia="' + ds + '">' +
+        '<i>' + dia + '</i>' + _calChipsDoDia(ds, hoje, pl) + '</span>';
     }
     // dias do mês SEGUINTE completando a última linha
     const resto = (off + nDias) % 7;
@@ -79322,8 +79367,9 @@ const RotinaTab = (function(){
         '</div>' +
       '</div>' +
       '<div class="rt-cal-mespop" id="rtCalMesPop" hidden></div>' +
+      (PE ? '<p class="pe-lead">' + PE.rotinaTexto + '</p>' : '') +
       '<div class="rt-cal-grid">' + grid + '</div>' +
-      '<div class="rt-strip-hint">Concluídas em verde (&#10003;) · planos de hoje com fio na cor da matéria · dias futuros em tracejado · perdidas apagadas. Clique num dia para ver a linha do tempo.</div>';
+      '<div class="rt-strip-hint">Concluídas em verde (&#10003;) · planos de hoje com fio na cor da matéria · dias futuros em tracejado · ' + (PE ? 'sem marcar, apagadas. Clique num dia para ver as tarefas dele aqui embaixo.' : 'perdidas apagadas. Clique num dia para ver a linha do tempo.') + '</div>';
   }
   function _htmlCalCard(){ return '<div class="perf-chart-card" id="rtCalCard">' + _calInner() + '</div>'; }
   function _renderCal(){ const c = _host && _host.querySelector('#rtCalCard'); if(c){ c.innerHTML = _calInner(); _bindCal(c); } }
@@ -79343,7 +79389,10 @@ const RotinaTab = (function(){
   }
   function _bindCal(scope){
     scope.querySelectorAll('[data-rt-cal-dia]').forEach(function(cel){
-      cel.addEventListener('click', function(){ _calAbrirDia(cel.getAttribute('data-rt-cal-dia')); });
+      cel.addEventListener('click', function(){
+        const ds = cel.getAttribute('data-rt-cal-dia'), PE = _plano();
+        if(PE) PE.verDia(ds); else _calAbrirDia(ds);     // com o plano, o dia abre embaixo do calendário (e de lá, a linha do tempo)
+      });
     });
     scope.querySelectorAll('[data-rt-cal-nav]').forEach(function(b){
       b.addEventListener('click', function(){
@@ -79418,7 +79467,7 @@ const RotinaTab = (function(){
     _sess.forEach(function(r){
       if(String(r.dia).slice(0, 10) !== ds) return;
       let ini = null;
-      if(r.source !== 'manual' && r.created_at){
+      if(r.source !== 'manual' && r.source !== 'plano' && r.created_at){
         const fim = new Date(r.created_at);
         if(!isNaN(fim)){
           ini = new Date(fim.getTime() - (r.duration_min || 0) * 60000);
@@ -79489,7 +79538,7 @@ const RotinaTab = (function(){
   function _calDiaHtml(ds){
     const hoje = _diaStr(_hojeD());
     const titulo = (ds === hoje ? 'Hoje · ' : '') + _diaBR(ds, { weekday:'long', day:'2-digit', month:'long', year:'numeric' });
-    const ORIG = { cronometro: 'cronômetro', timer: 'timer', manual: 'manual', auto: 'automática' };
+    const ORIG = { cronometro: 'cronômetro', timer: 'timer', manual: 'manual', auto: 'automática', plano: 'pelo plano' };
     let lista = '';
     _calItensDoDia(ds).forEach(function(it){
       if(it.tipo === 'sessao'){
@@ -80246,7 +80295,7 @@ const RotinaTab = (function(){
     const doMes = _sess.filter(function(r){ return String(r.dia).slice(0, 10) >= iniMes; });
     const antigas = _sess.length - doMes.length;
     const mostrar = _sessTudo ? _sess : doMes;
-    const ORIG = { cronometro: 'cronômetro', timer: 'timer', manual: 'manual', auto: 'automática' };
+    const ORIG = { cronometro: 'cronômetro', timer: 'timer', manual: 'manual', auto: 'automática', plano: 'pelo plano' };
     const linhas = mostrar.map(function(r){
       const mi = _matInfo(r);
       const sub = [_diaBR(r.dia, { weekday:'short', day:'2-digit', month:'short' }), _unitNome(r.unit_id), r.assunto ? String(r.assunto) : '']
@@ -80258,7 +80307,8 @@ const RotinaTab = (function(){
           '<div class="rt-sess-sub">' + sub + '</div>' +
         '</div>' +
         '<div class="rt-sess-dur">' + _fmtMin(r.duration_min) + '</div>' +
-        '<div class="rt-sess-acts"><a data-rt-edit>Editar</a><a data-rt-del>Apagar</a></div>' +
+        // a do plano segue o que está marcado nele: lá se marca e se desmarca
+        '<div class="rt-sess-acts">' + (r.source === 'plano' ? '<a href="#/plano">Ver o plano</a>' : '<a data-rt-edit>Editar</a><a data-rt-del>Apagar</a>') + '</div>' +
       '</div>';
     }).join('');
     const vazio = (!mostrar.length) ? '<div class="perf-chart-empty">Nenhuma sessão neste mês ainda.</div>' : '';
@@ -80485,11 +80535,20 @@ const RotinaTab = (function(){
       _htmlLinhaCard() +
       '<div class="rt-2col">' + _htmlMatCard() + _htmlStackCard() + '</div>' +
       _htmlCalCard() +
+      '<div class="pe-raiz" id="rtPlanoDia" hidden></div>' +
       '<div class="rt-2col">' + _htmlSessoesCard() + _htmlMetas() + '</div>' +
     '</div>';
     _bind();
     _carregaDiario();
+    if(window.PlanoPorta) PlanoPorta.casas();    // o dia do plano embaixo do calendário, para quem tem um
+    _rolarPlano();
   }
+  // quem veio de "Ver na Rotina" ou de "ver o dia" cai no calendário ou no dia, e não no topo da página
+  function _rolarPlano(){
+    const PE = _plano(), alvo = PE && PE.rolarRotina ? document.getElementById(PE.rolarRotina) : null; if(!alvo) return;
+    PE.rolarRotina = null; requestAnimationFrame(function(){ alvo.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+  }
+  document.addEventListener('ubq:plano', function(){ if(_pronto && _host && _host.isConnected) _renderCal(); });
   function _bind(){
     // Tooltip RÁPIDO da plataforma (data-tip) em vez do title nativo do OS,
     // que demorava ~1s. Delegado no _host (idempotente) → pega células novas.
@@ -80869,7 +80928,8 @@ const RotinaTab = (function(){
     _loading = true;
     _host.innerHTML = '<div class="rt-loading">Carregando sua rotina…</div>';
     try{
-      await _carrega();
+      // com um plano de estudos, o calendário espera por ele: a aba aparece inteira, de uma vez
+      await Promise.all([_carrega(), window.PlanoPorta ? Promise.race([PlanoPorta.aquecer(), new Promise(function(r){ setTimeout(r, 8000); })]) : null]);
       _pronto = true;
       _render();
     } finally { _loading = false; }
@@ -80903,7 +80963,7 @@ const RotinaTab = (function(){
 
   // Raio-X (v3): "Pôr na rotina" um tema prioritário — amanhã às 19h, 60 min, na matéria do tema.
   function _planTema(assunto, subjectId){ const d = _hojeD(); d.setDate(d.getDate() + 1); return _planCriar(_diaStr(d), '19:00', subjectId ? 'm:' + subjectId : 'revisao', assunto, 60); }
-  return { build: build, refresh: refresh, agendarBloco: _planAgendarBloco, planejarTema: _planTema };
+  return { build: build, refresh: refresh, abrirDia: _calAbrirDia, agendarBloco: _planAgendarBloco, planejarTema: _planTema };
 })();
 window.RotinaTab = RotinaTab;
 
@@ -94763,9 +94823,10 @@ window._newsLinkSync = function(){
 /* ───────── Plano de estudos (SQL 223) · a porta ─────────
    Quem vê: a equipe, sempre; os outros, só conforme a chave do painel (Plano de estudos › Quem vê). Aqui é só o que
    aparece: quem tranca de verdade é o banco (aluno.plano_pode_ver nas regras de todas as tabelas do plano).
-   A página (plano-telas.js e plano.css) só é baixada por quem abre #/plano. */
+   A página (plano-telas.js e plano.css) só é baixada por quem abre #/plano ou já tem um plano pedido: para essas pessoas,
+   o plano aparece também no Início (o dia de hoje) e na Rotina (o calendário). */
 const PlanoPorta = (function(){
-  const V = '2';
+  const V = '3';
   let deQuem = null, resposta = null, arquivos = null;      // a resposta do servidor vale para uma conta
   function conta(){ return (window.Auth && Auth.getUser) ? Auth.getUser() : null; }
   function pode(){
@@ -94816,6 +94877,7 @@ const PlanoPorta = (function(){
     });
     return {
       sb: window._sb,
+      mudou: function(){ PlanoPorta.pediu(); },              // o plano foi pedido: passa a aparecer no Início e na Rotina
       conta: function(){ const u = conta(); return u ? { id: u.id, nome: String(u.displayName || u.nickname || u.name || '').replace(/^(profa?|dra?|sra?)\.?\s+/i, ''), foto: u.photoUrl || '' } : {}; },
       materias: materias,
       unidade: function(id){ const h = _unidadeAppPorDb(id); return h ? { href: '#/m/' + h.m.id + (h.chapter ? '/c/' + h.chapter.id : '') + '/u/' + h.unit.id, capa: h.unit.cover || '' } : null; },
@@ -94832,7 +94894,49 @@ const PlanoPorta = (function(){
       flash: function(){ try{ const k = window.FlashcardsPage ? FlashcardsPage.kpis(FlashcardsPage.linhas()) : null; return k ? (k.hoje || 0) + (k.novos || 0) : null; }catch(e){ return null; } }
     };
   }
-  return { pode: pode, link: link, carregar: carregar, contexto: contexto };
+  // ── o plano no Início e na Rotina ──
+  // tem um plano pedido, liberado ou reaberto? Um pedido pequeno ao servidor; sem plano (ou só com o rascunho), nada se baixa
+  let temDe = null, tem = null, indo = null;
+  function temPlano(){
+    const u = conta(); if(!u || !window._sb) return Promise.resolve(false);
+    if(temDe === u.id && tem) return tem;
+    temDe = u.id;
+    const meu = tem = Promise.resolve(window.__planoModoP).then(pode).then(function(sim){
+      if(!sim) return false;
+      return window._sb.schema('aluno').from('planos').select('situacao,reaberto:ajustes->>reaberto_em').eq('user_id', u.id).neq('situacao', 'encerrado').limit(1).then(function(r){
+        if(r.error) throw r.error;
+        const p = (r.data || [])[0];
+        return !!(p && (p.situacao !== 'rascunho' || p.reaberto));
+      });
+    }).catch(function(e){ if(tem === meu) tem = null; console.warn('[plano]', e && e.message); return false; });
+    return meu;
+  }
+  // a parte da rede, que roda junto com a carga do app: os arquivos, o catálogo e o plano da pessoa
+  function adiantar(){
+    return temPlano().then(function(sim){
+      const u = conta(); if(!sim || !u) return false;
+      return carregar().then(function(){ return window.PlanoEstudos.baixar(window._sb, u.id); }).then(function(){ return true; });
+    }).catch(function(e){ console.warn('[plano]', e && e.message); return false; });
+  }
+  // deixa o plano pronto na memória. Só depois que as matérias e as unidades chegaram (o plano liga cada tarefa à unidade)
+  function aquecer(){
+    const u = conta(); if(!u) return Promise.resolve(false);
+    if(indo && indo.quem === u.id) return indo.p;
+    const x = indo = { quem: u.id, p: adiantar().then(function(sim){ return sim ? window.PlanoEstudos.garante(contexto()).then(function(){ return true; }) : false; })
+      .catch(function(e){ console.warn('[plano]', e && e.message); return false; }) };
+    const fim = function(){ if(indo === x) indo = null; }; x.p.then(fim, fim);
+    return x.p;
+  }
+  // a página foi desenhada: enche o que é do plano no mesmo quadro. Se o plano ainda não chegou, entra quando chegar
+  function casas(){
+    if(window.__hydrating || !conta()) return false;
+    const E = window.PlanoEstudos;
+    if(E && E.pronto(conta().id)) return E.casas(contexto());
+    aquecer().then(function(sim){ if(sim && document.querySelector('#iniPlano,#rtPlanoDia')) window.PlanoEstudos.casas(contexto()); });
+    return false;
+  }
+  function limpar(){ temDe = null; tem = null; indo = null; if(window.PlanoEstudos) window.PlanoEstudos.sair(); }
+  return { pode: pode, link: link, carregar: carregar, contexto: contexto, adiantar: adiantar, aquecer: aquecer, casas: casas, limpar: limpar, pediu: function(){ const u = conta(); if(u){ temDe = u.id; tem = Promise.resolve(true); } } };
 })();
 window.PlanoPorta = PlanoPorta;
 

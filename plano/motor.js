@@ -700,16 +700,38 @@
   // opt.fator < 1: projeção no ritmo real (a pessoa cumpre, em média, essa fração do tempo).
   // opt.extras = { 'aaaa-mm-dd': [{ sig, min }] }: estudou a mais (até num feriado). O tempo extra
   // consome a fila daquela matéria, então o plano ENCURTA, do mesmo jeito que o "não deu" alonga.
+  // a marca da pessoa na sessão: s.mk = a marca; s.feito, s.naoDeu e s.emParte (minutos) são o que as telas leem
+  function poeMarca(s, mk){
+    const m = (mk || {})[s.ch];
+    s.mk = m && m.e ? m : null; s.feito = !!(m && m.e === 'f'); s.naoDeu = !!(m && m.e === 'n'); s.emParte = m && m.e === 'p' ? m.min : null; s.auto = !!(m && m.e && m.auto);
+    s.passos = (m && m.ps) || [];
+    return s;
+  }
+  // as tarefas de uma sessão até os minutos que foram feitos, na ordem
+  function cortaItens(its, min){
+    const out = []; let resta = min;
+    its.forEach(function(i){
+      if(!i.min){ if(resta > 0) out.push(Object.assign({}, i)); return; }
+      if(resta <= 0) return;
+      const u = Math.min(i.min, resta); resta -= u;
+      out.push(u === i.min ? Object.assign({}, i) : Object.assign({}, i, { min: u, ate: i.de + u, fim: false }));
+    });
+    return out;
+  }
   const COTA = { leitura: 1, questoes: 1, itens: 1, topico: 1, diag: 1 };
   // v7: opt.adiantadas = { 'aaaa-mm-dd': ['idTarefa', ...] }: a pessoa fez antes do dia. A tarefa (ou o resto dela)
   // sai da fila naquele dia, inteira, e tudo o que vem depois anda para a frente; não volta a aparecer.
   // opt.sessoesFeitas = { idTarefa: n }: quantas sessões de uma revisão de bloco já passaram (plano que mudou no meio)
   // opt.parcialFr = { idTarefa: 0..1 }: o quanto da tarefa já foi feito, em fração (vale mesmo que o tempo dela mude);
   // opt.corte = 'aaaa-mm-dd': para depois desse dia, mesmo com fila (o trecho do plano antes de uma mudança)
+  // opt.marcas = { 'aaaa-mm-dd': { chave: { e, min, sig, de, it } } }: o que a pessoa marcou nos dias que ainda não fecharam.
+  //   A chave é a da sessão (a sigla do horário; repetida no dia, "HB#2"), "x|id" = estudou a mais, "a|tarefa" = adiantou.
+  //   e: 'f' feito, 'p' em parte (min), 'n' não deu, 'x' a mais, 'a' adiantado. A sessão marcada fica com as tarefas que
+  //   tinha quando foi marcada (it), e cada uma desconta da fila o quanto foi feito, em fração da tarefa
   function projetar(cfg, filas, semana, desde, opt){
     opt = opt || {};
     const feitas = Object.assign({}, opt.feitas || {}), parcial = opt.parcial || {}, sesF = opt.sessoesFeitas || {}, parFr = opt.parcialFr || {};
-    const jaFeito = function(t){ return parFr[t.id] != null ? Math.min(Math.max(0, t.min - 1), Math.round(parFr[t.id] * t.min)) : parcial[t.id] || 0; };
+    const jaFeito = function(t){ return parFr[t.id] != null ? Math.min(t.sessoes ? Infinity : Math.max(0, t.min - 1), Math.round(parFr[t.id] * t.min)) : parcial[t.id] || 0; };
     const restam = {};
     Object.keys(filas).forEach(function(s){
       restam[s] = filas[s].filter(function(t){ return !feitas[t.id]; }).map(function(t){ const ja = jaFeito(t); return { t: t, falta: t.min > 0 ? Math.max(1, t.min - ja) : 0, feito: ja, feitoS: sesF[t.id] || 0 }; });
@@ -720,6 +742,16 @@
     const maxSes = function(sig){ let m = 0; semana.forEach(function(dd){ dd.forEach(function(sl){ if(sl.sig === sig){ const c = opt.fator ? Math.round(sl.min * opt.fator / 5) * 5 : sl.min; if(c > m) m = c; } }); }); return m; };
     const dias = [], quando = {};
     let d = D(desde), guarda = 0;
+    // desconta da fila o que já foi feito de uma tarefa (fr = fração dela); devolve a tarefa como está na fila, se está
+    const desconta = function(id, fr, sessao, tudo, k){
+      const s = Object.keys(restam).find(function(q){ return restam[q].some(function(x){ return x.t.id === id; }); });
+      if(!s) return null;
+      const i = restam[s].findIndex(function(x){ return x.t.id === id; }), x = restam[s][i], usa = Math.round(fr * x.t.min);
+      x.feito += usa; x.falta = Math.max(0, x.falta - usa); if(sessao) x.feitoS = (x.feitoS || 0) + 1;
+      marca(x.t, k);
+      if(tudo || x.t.min === 0 || (x.t.sessoes ? x.feitoS >= x.t.sessoes : x.falta < 2)){ feitas[id] = true; restam[s].splice(i, 1); }
+      return x.t;
+    };
     const limite = opt.ate ? D(opt.ate) : null, corte = opt.corte ? D(opt.corte) : null;
     while(guarda < 2000){
       guarda++;
@@ -730,23 +762,42 @@
       const dia = { data: k, dow: d.getDay(), folga: fg, sessoes: [] };
       const bloq = (opt.bloqueios || {})[k] || [], ev = (opt.eventos || {})[k];
       const extras = (opt.extras || {})[k] || [], parte = (opt.emParte || {})[k] || {};
+      const mk = (opt.marcas || {})[k] || {}, nCh = {};
+      const temCh = {}, chave = function(sig){ nCh[sig] = (nCh[sig] || 0) + 1; const c = sig + (nCh[sig] > 1 ? '#' + nCh[sig] : ''); temCh[c] = true; return c; };
       if(fg && fg.tipo !== 'pausa' && cfg.fcFolga && modelo.length){
         // v4 (ponto 9): em data sua e em feriado o estudo sai, mas a revisão dos flashcards fica (sem cards
         // novos): os cards de um dia pulado se somam aos do dia seguinte
-        dia.sessoes.push({ sig: 'FC', min: cfg.fcFolga, fixo: true, soRevisao: true, itens: [] });
+        dia.sessoes.push(poeMarca({ sig: 'FC', min: cfg.fcFolga, fixo: true, soRevisao: true, ch: chave('FC'), itens: [] }, mk));
       }
       // v5: o dia da prova (ev.sempre) aparece mesmo num dia sem estudo na grade (a prova do CACD cai no domingo)
       if(!fg && ev && (modelo.length || ev.sempre)){
-        dia.evento = ev; dia.sessoes.push({ sig: ev.sig, min: modelo.reduce(function(a, s){ return a + s.min; }, 0), fixo: true, evento: true, itens: [] });
+        dia.evento = ev; dia.sessoes.push(poeMarca({ sig: ev.sig, min: modelo.reduce(function(a, s){ return a + s.min; }, 0), fixo: true, evento: true, ch: chave(ev.sig), itens: [] }, mk));
       } else if(!fg) modelo.forEach(function(sl){
         const cap = opt.fator ? Math.max(0, Math.round(sl.min * opt.fator / 5) * 5) : sl.min;
-        const ses = { sig: sl.sig, min: sl.min, fixo: !!sl.fixo, idioma: !!sl.idioma, revisao: !!sl.revisao, itens: [] };
+        const ses = { sig: sl.sig, min: sl.min, fixo: !!sl.fixo, idioma: !!sl.idioma, revisao: !!sl.revisao, ch: chave(sl.sig), itens: [] };
+        if(sl.parte === 2) ses.parte = 2;          // os flashcards do fim do dia
+        const m = mk[ses.ch];
+        poeMarca(ses, mk);
+        if(m && (m.e === 'n' || ((m.e === 'f' || m.e === 'p') && (m.it || []).length))){
+          if(sl.curso) ses.curso = true;
+          if(sl.blocos) ses.blocos = sl.blocos;
+          if(m.sig) ses.sig = m.sig;
+          if(m.de) ses.de = m.de;
+          if(m.min0) ses.min = m.min0;
+          if(m.e === 'n') ses.plano = (m.it || []).slice();
+          else {
+            ses.plano = m.it.slice();
+            cortaItens(m.it, m.e === 'p' ? m.min : Infinity).forEach(function(i){ const t2 = desconta(i.t.id, i.min / (i.t.min || 1), i.t.sessoes && i.parte, false, k); ses.itens.push(Object.assign({}, i, { t: t2 || i.t })); });
+          }
+          dia.sessoes.push(ses); return;
+        }
         if(bloq.indexOf(sl.sig) >= 0 || bloq.indexOf('*') >= 0){ ses.naoDeu = true; dia.sessoes.push(ses); return; }
         // v5: o 1º bloco da semana do idioma com curso é a aula da semana do curso (não consome a fila)
         if(sl.curso){ ses.curso = true; ses.blocos = sl.blocos; dia.sessoes.push(ses); return; }
         if(sl.blocos) ses.blocos = sl.blocos;
         // feito em parte (decisão 3 do retorno 3): conta exatamente o que foi feito; o resto fica na fila
         let capP = cap;
+        if(m && m.e === 'p') capP = Math.min(cap, m.min);
         if(parte[sl.sig] != null){ ses.emParte = parte[sl.sig]; capP = Math.min(cap, parte[sl.sig]); }
         if(!sl.fixo && principais.indexOf(sl.sig) >= 0 && !sobra(sl.sig)){
           const outra = principais.filter(function(s){ return sobra(s) > 0; }).sort(function(a, b){ return sobra(b) - sobra(a); })[0];
@@ -779,6 +830,26 @@
         if(!ses){ ses = { sig: s, min: 0, extra: true, adiantou: true, desc: '', itens: [] }; dia.sessoes.push(ses); }
         ses.itens.push({ t: x.t, min: min, de: x.feito, ate: x.t.min, fim: true, adiantou: true });
         ses.min += min; marca(x.t, k); feitas[id] = true; restam[s].splice(i, 1);
+      });
+      // feita num horário que saiu do dia depois (a pessoa mudou a semana hoje mesmo): o que foi feito continua contando
+      Object.keys(mk).filter(function(c){ const m = mk[c]; return c[1] !== '|' && !temCh[c] && (m.e === 'f' || m.e === 'p') && (m.it || []).length; }).sort().forEach(function(c){
+        const m = mk[c], ses = poeMarca({ sig: m.sig || c.split('#')[0], min: m.min0 || m.min, ch: c, itens: [], plano: m.it.slice() }, mk);
+        cortaItens(m.it, m.e === 'p' ? m.min : Infinity).forEach(function(i){ const t2 = desconta(i.t.id, i.min / (i.t.min || 1), i.t.sessoes && i.parte, false, k); ses.itens.push(Object.assign({}, i, { t: t2 || i.t })); });
+        dia.sessoes.push(ses);
+      });
+      Object.keys(mk).filter(function(c){ return c.slice(0, 2) === 'x|'; }).sort().forEach(function(c){
+        const m = mk[c], ses = { sig: m.sig, min: m.min, extra: true, desc: m.desc || '', ch: c, itens: [] };
+        (m.it || []).forEach(function(i){ const t2 = desconta(i.t.id, i.min / (i.t.min || 1), i.t.sessoes && i.parte, false, k); ses.itens.push(Object.assign({}, i, { t: t2 || i.t })); });
+        dia.sessoes.push(ses);
+      });
+      Object.keys(mk).filter(function(c){ return c.slice(0, 2) === 'a|'; }).sort().forEach(function(c){
+        const m = mk[c], id = c.slice(2), s = Object.keys(restam).find(function(q){ return restam[q].some(function(x){ return x.t.id === id; }); });
+        const x = s ? restam[s].find(function(y){ return y.t.id === id; }) : null, g = (m.it || [])[0];
+        if(!x && (!g || feitas[id])) return;
+        const it = x ? { t: x.t, min: x.falta, de: x.feito, ate: x.t.min, fim: true, adiantou: true } : Object.assign({}, g, { adiantou: true });
+        let ses = dia.sessoes.find(function(y){ return y.adiantou && y.sig === it.t.sig; });
+        if(!ses){ ses = { sig: it.t.sig, min: 0, extra: true, adiantou: true, desc: '', ch: 'a|' + it.t.sig, itens: [] }; dia.sessoes.push(ses); }
+        ses.itens.push(it); ses.min += it.min; desconta(id, 0, false, true, k); feitas[id] = true;
       });
       dias.push(dia);
       d = soma(d, 1);
@@ -880,6 +951,6 @@
     minLeitura: minLeitura, minItens: minItens, filaFalcon: filaFalcon, filaIdioma: filaIdioma,
     PROVAS: PROVAS, ULT10: ULT10, ULT5: ULT5, COEF: COEF, lerMacro: lerMacro, densidades: densidades, volumes: volumes, pesosMacro: pesosMacro,
     filaMateria: filaMateria, filaEstrutura: filaEstrutura, filaRevisao: filaRevisao, filaRetaFinal: filaRetaFinal, filaDiag: filaDiag, discPendentes: discPendentes, itensDe: itensDe,
-    semanaModelo: semanaModelo, blocosDia: blocosDia, restoMaior: restoMaior, AULA_MEDIA_MIN: AULA_MEDIA_MIN, escalaIdiomas: escalaIdiomas, maiorJejum: maiorJejum, projetar: projetar, trechoLeitura: trechoLeitura, posicaoLeitura: posicaoLeitura };
+    semanaModelo: semanaModelo, blocosDia: blocosDia, restoMaior: restoMaior, AULA_MEDIA_MIN: AULA_MEDIA_MIN, escalaIdiomas: escalaIdiomas, maiorJejum: maiorJejum, projetar: projetar, poeMarca: poeMarca, cortaItens: cortaItens, trechoLeitura: trechoLeitura, posicaoLeitura: posicaoLeitura };
   if(typeof module !== 'undefined' && module.exports) module.exports = API; else raiz.PlanoMotor = API;
 })(typeof window !== 'undefined' ? window : this);

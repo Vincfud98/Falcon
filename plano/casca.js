@@ -16,10 +16,13 @@
   // a troca de aba e de passo entra no "voltar" do navegador sem redesenhar a página inteira
   function poeEndereco(){ const u = endereco(); if(location.hash !== u && location.hash.indexOf('#/plano') === 0) history.pushState(null, '', u); }
   PE.render = function(){
-    const el = PE.$('#peTela'); if(!el) return;
-    const ab = PE.$('#peAbas'); if(ab) ab.innerHTML = abas();
-    el.innerHTML = '';
-    (PE.TELAS[ST.aba] || PE.TELAS.plano)(el);
+    const el = PE.$('#peTela');
+    if(el){
+      const ab = PE.$('#peAbas'); if(ab) ab.innerHTML = abas();
+      el.innerHTML = '';
+      (PE.TELAS[ST.aba] || PE.TELAS.plano)(el);
+    }
+    PE.casas();                              // o bloco do Início e a Rotina (rotina.js), se a página aberta for uma delas
     PE.gravaDepois();                        // toda mudança redesenha a tela: é aqui que nenhuma fica sem salvar (só grava se algo mudou)
   };
   PE.ir = function(aba){ ST.aba = ABAS.some(function(x){ return x[0] === aba; }) ? aba : 'plano'; poeEndereco(); if(ST.aba === 'form') PE.marcaPasso(); PE.render(); window.scrollTo(0, 0); };
@@ -59,7 +62,7 @@
 
   // ── a pessoa: as respostas do banco + o que a plataforma sabe dela ──
   // o que NÃO vai nas respostas: é do perfil, do servidor ou de outra coluna
-  const FORA = { nome: 1, foto: 1, pedido: 1, mudancas: 1, _epocas: 1, naoDeu: 1, extras: 1, emParte: 1, adiantadas: 1, historico: 1, ajusteDir: 1, manutencao: 1 };
+  const FORA = { nome: 1, foto: 1, pedido: 1, mudancas: 1, _epocas: 1, naoDeu: 1, extras: 1, emParte: 1, adiantadas: 1, reg: 1, ajusteDir: 1, manutencao: 1 };
   const clona = function(x){ return x == null ? x : JSON.parse(JSON.stringify(x)); };
   function pedidoDe(p){
     if(!p) return { status: 'rascunho' };
@@ -84,23 +87,38 @@
   }
   function monta(r){
     const a = PE.pessoaNova(), p = r.plano, conta = ctx.conta();
-    numeros(r.numeros);
+    numeros(r.numeros); PE.FEITO = r.feito || {};
     if(p){ Object.assign(a, clona(p.respostas)); a._epocas = p.epocas && p.epocas.length ? clona(p.epocas) : null; a.mudancas = clona(p.mudancas || []); }
     a.nome = conta.nome || ''; a.foto = conta.foto || ''; a.pedido = pedidoDe(p);
-    a.naoDeu = {}; a.extras = {}; a.historico = {};
-    (r.dias || []).forEach(function(d){ if((d.nao_deu || []).length) a.naoDeu[d.dia] = d.nao_deu; if((d.extras || []).length) a.extras[d.dia] = d.extras; if(d.obs) a.historico[d.dia] = { obs: d.obs }; });
-    // enquanto é rascunho, o plano acompanha a pessoa: começa de hoje em diante, com o que ela tem e já fez na Falcon
+    a.naoDeu = {}; a.extras = {}; a.reg = {};
+    (r.dias || []).forEach(function(d){ a.reg[d.dia] = { marcas: d.marcas || {}, foto: d.foto || null, obs: d.obs || null, registrado: !!d.registrado, fechado: !!d.fechado }; });
+    PE.mexeuNoPassado();
+    // o plano começa quando a pessoa começa: até ela abrir o plano liberado (ou marcar a primeira tarefa), o primeiro dia
+    // acompanha a data de hoje, e nada atrasa
+    if(!a.comecou && a.inicio < PE.HOJE) PE.novoComeco(a);
+    if(!a.comecou && a.pedido.status === 'liberado' && a.inicio <= PE.HOJE && PE.temHoras(a)) a.comecou = PE.HOJE;
+    // enquanto é rascunho, o plano acompanha também o que a pessoa tem e já fez na Falcon
     if(a.pedido.status === 'rascunho'){
-      if(a.inicio < PE.HOJE){ a.inicio = PE.HOJE; a._epocas = null; a._vigente = null; a.fotos = {}; a.mudancas = []; }
       if(!a._falconEscolheu){ a.falcon = {}; PE.MATS.forEach(function(s){ if(ctx.temMateria(D.SIG_ID[s])) a.falcon[s] = true; }); }
       if(!a._bancoEscolheu) a.banco = ctx.banco();
       a.feitos = {}; Object.keys(PE.NUM.tema).forEach(function(c){ a.feitos[c] = PE.NUM.tema[c][0]; });
       if(a.flash === 'falcon' && PE.NUM.flash != null) a.cartoes = PE.NUM.flash;
       if(!a._notasLidas && !(a.provas || []).length && (r.notas || []).length){ a.provas = notasDe(r.notas); a._notasLidas = true; }
     }
+    else cartoesDe(a);
     PE.PERSONAS = { eu: a }; ST.persona = 'eu'; ST.rasc = {};
     return a;
   }
+  PE.novoComeco = function(a){ a.inicio = PE.HOJE; a._epocas = null; a._vigente = null; a.fotos = {}; a.mudancas = []; };
+  // o tempo dos flashcards segue a pilha da pessoa: uma média que anda um pouco por dia, e o plano só muda quando ela
+  // passa para outra faixa de 5 minutos (senão as datas dançariam todo dia com a pilha)
+  function cartoesDe(a){
+    if(a.flash !== 'falcon' || !PE.NUM || PE.NUM.flash == null || a.cartoesEm === PE.HOJE) return;
+    const fl = (PE.FEITO[PE.HOJE] || {}).fl, hoje = PE.NUM.flash + (fl ? fl[1] : 0), media = (a.cartoesMedia != null ? a.cartoesMedia : a.cartoes) * 0.8 + hoje * 0.2;
+    a.cartoesMedia = Math.round(media * 10) / 10; a.cartoesEm = PE.HOJE;
+    if(PE.flashTempo(Object.assign({}, a, { cartoes: Math.round(media) })).total !== PE.flashTempo(a).total) a.cartoes = Math.round(media);
+  }
+  PE.planoId = function(){ return G.id; };
 
   // ── salvar sozinho ──
   // G.base = o que está no banco, campo por campo: só vai o que mudou; e, se outro aparelho gravou antes, junta os dois
@@ -154,7 +172,7 @@
       const f = fotoDe({ respostas: r.plano.respostas, epocas: r.plano.epocas, mudancas: r.plano.mudancas, resumo: r.plano.resumo || {}, passo: r.plano.passo });
       mudei.forEach(function(k){ if(meu.respostas[k] === undefined) delete r.plano.respostas[k]; else r.plano.respostas[k] = meu.respostas[k]; });
       G.id = r.plano.id; G.versao = r.plano.versao; G.base = f;
-      monta(r); PE.recalcular(null, true);
+      poe(r);
       const y = window.scrollY; PE.render(); window.scrollTo(0, y);
       PE.toast('O seu plano também foi mudado em outro aparelho. Juntei as duas mudanças.');
       return true;
@@ -169,22 +187,27 @@
       if(!ok || !G.id) return falhou();
       return ctx.sb.schema('aluno').rpc('plano_pedir', { p_plano: G.id }).then(function(r){
         if(r.error) return falhou(r.error);
-        G.pedindo = false; G.versao = r.data.versao; PE.A().pedido = pedidoDe(r.data);
+        G.pedindo = false; G.versao = r.data.versao; PE.A().pedido = pedidoDe(r.data); if(ctx.mudou) ctx.mudou();
         PE.render(); PE.toast('Pedido enviado para a diretora pedagógica.');
       });
     }).catch(falhou);
   };
 
-  // ── abrir: r = aluno.plano_abrir(); onde = { aba, passo } do endereço ──
-  PE.abre = function(r, onde){
-    const p = r.plano; monta(r);
+  // a pessoa, o que ela marcou e ainda não foi para o banco, os dias que passaram e o que já se marca sozinho
+  function poe(r){ monta(r); PE.retomaMarcas(); PE.fechaDias(); PE.recalcular(null, true); PE.autoHoje(); }
+
+  // ── abrir: r = aluno.plano_abrir(); depois, PE.vai(onde) desenha ({ aba, passo } do endereço) ──
+  PE.abre = function(r){
+    const p = r.plano;
     G.id = p ? p.id : null; G.versao = p ? p.versao : 0; G.passo = p ? p.passo : null;
-    PE.recalcular(null, true);
+    poe(r);
     // sem plano no banco, o ponto de partida é a pessoa nova já com o que a plataforma sabe dela
     G.base = p ? fotoDe({ respostas: p.respostas, epocas: p.epocas, mudancas: p.mudancas, resumo: p.resumo || {}, passo: p.passo }) : fotoDe(tudo());
     ST.form = Math.max(0, PE.FORM_IDS.indexOf(G.passo));              // o formulário reabre no passo em que a pessoa parou
-    PE.vai(onde); if(p) PE.gravaDepois(1500);
+    if(p) PE.gravaDepois(1500);
   };
+  // a pessoa saiu da conta: nada mais se grava por esta tela
+  PE.encerra = function(){ clearTimeout(G.t); G.base = null; PE.paraMarcas(); PE.fechaTudo(); };
   PE.vai = function(onde){
     ST.aba = onde.aba || 'plano';
     if(ST.aba === 'form'){ const i = PE.FORM_IDS.indexOf(onde.passo); if(i >= 0) ST.form = i; G.passo = PE.FORM_IDS[ST.form]; if(location.hash !== endereco()) history.replaceState(null, '', endereco()); }
