@@ -23063,8 +23063,9 @@ const Router = (function(){
     if(parts[0] === 'verbetes') return asRoute('student', 'verbetes', {}, query);
     // Novidades na Falcon (SQL 200): o que mudou na plataforma; ?previa=<id> = a equipe confere antes de publicar
     if(parts[0] === 'novidades') return asRoute('student', 'novidades', {}, query);
-    // Plano de estudos (SQL 223): quem não tem acesso volta para o Início (PlanoPorta confere no servidor)
-    if(parts[0] === 'plano') return asRoute('student', 'plano', {}, query);
+    // Plano de estudos (SQL 223 e 224): #/plano, #/plano/cronograma e #/plano/formulario/<passo>. Quem não tem acesso
+    // volta para o Início (PlanoPorta confere no servidor)
+    if(parts[0] === 'plano') return asRoute('student', 'plano', { aba: { cronograma: 'crono', formulario: 'form' }[parts[1]] || 'plano', passo: parts[1] === 'formulario' ? (parts[2] || '') : '' }, query);
     // The Peregrine Herald (SQL 186): #/news = a edição mais nova; #/news/<número> = aquela edição
     if(parts[0] === 'news') return asRoute('student', 'news', { numero: (parts[1] && /^\d+$/.test(parts[1])) ? parseInt(parts[1], 10) : null, treine: parts.indexOf('treine') > 0, hemeroteca: parts[1] === 'hemeroteca' }, query);
     if(parts[0] === 'verbete' && parts[1]) return asRoute('student', 'verbete', { id: decodeURIComponent(parts[1]) }, query);
@@ -94767,7 +94768,7 @@ window._newsLinkSync = function(){
    aparece: quem tranca de verdade é o banco (aluno.plano_pode_ver nas regras de todas as tabelas do plano).
    A página (plano-telas.js e plano.css) só é baixada por quem abre #/plano. */
 const PlanoPorta = (function(){
-  const V = '1';
+  const V = '2';
   let deQuem = null, resposta = null, arquivos = null;      // a resposta do servidor vale para uma conta
   function conta(){ return (window.Auth && Auth.getUser) ? Auth.getUser() : null; }
   function pode(){
@@ -94805,19 +94806,48 @@ const PlanoPorta = (function(){
       .catch(function(e){ arquivos = null; throw e; });
     return arquivos;
   }
-  return { pode: pode, link: link, carregar: carregar };
+  // o que o plano precisa saber do app: as matérias (capa, professor, página), a unidade pelo id do banco, o acesso da
+  // pessoa e os cartões de hoje. Só funções e cópias: o plano não mexe no estado do app.
+  function contexto(){
+    const cursos = _cursosTodos(), porId = {};
+    cursos.forEach(function(c){ if(c._subjectId != null && !porId[String(c._subjectId)]) porId[String(c._subjectId)] = c; });
+    const tem = function(c, f){ return !!(c && window.Commerce && Commerce[f] && Commerce[f](c.id)); };
+    const materias = {};
+    Object.keys(porId).forEach(function(id){
+      const c = porId[id], prof = c.coordinator && c.coordinator !== '—' ? c.coordinator : '';
+      materias[id] = { titulo: c.title || '', capa: _dImg(c.cover || ''), prof: prof, foto: _dImg(c.coordinatorPhoto || ''), desc: c.description || '' };
+    });
+    return {
+      sb: window._sb,
+      conta: function(){ const u = conta(); return u ? { id: u.id, nome: String(u.displayName || u.nickname || u.name || '').replace(/^(profa?|dra?|sra?)\.?\s+/i, ''), foto: u.photoUrl || '' } : {}; },
+      materias: materias,
+      unidade: function(id){ const h = _unidadeAppPorDb(id); return h ? { href: '#/m/' + h.m.id + (h.chapter ? '/c/' + h.chapter.id : '') + '/u/' + h.unit.id, capa: h.unit.cover || '' } : null; },
+      temMateria: function(id){ return tem(porId[String(id)], 'temAcesso'); },
+      // a página da matéria: ela passa a ser a matéria aberta, como no cartão do Início
+      abreMateria: function(id){
+        const c = (window.COURSES || []).find(function(x){ return x && String(x._subjectId) === String(id); });
+        if(!c){ location.hash = '#/concursos'; return; }
+        window.COURSE = c;
+        try{ if(typeof window._UbqRebuildCourseHierarchy === 'function') window._UbqRebuildCourseHierarchy(window.COURSE, c._subjectId, null); }catch(e){ console.warn('[plano]', e && e.message); }
+        location.hash = '#/course?c=' + encodeURIComponent(c.id);
+      },
+      banco: function(){ return cursos.some(function(c){ return tem(c, 'temMateria'); }); },
+      flash: function(){ try{ const k = window.FlashcardsPage ? FlashcardsPage.kpis(FlashcardsPage.linhas()) : null; return k ? (k.hoje || 0) + (k.novos || 0) : null; }catch(e){ return null; } }
+    };
+  }
+  return { pode: pode, link: link, carregar: carregar, contexto: contexto };
 })();
 window.PlanoPorta = PlanoPorta;
 
 Renderers.plano = function(){
-  return '<div class="pe-page" id="planoPagina"><div class="empty"><div class="empty-title">Abrindo o plano…</div></div></div>';
+  return '<div class="pe-raiz" id="planoPagina"><div class="empty"><div class="empty-title">Abrindo o plano…</div></div></div>';
 };
-Renderers.plano.mount = function(stage){
-  const el = stage.querySelector('#planoPagina');
+Renderers.plano.mount = function(stage, route){
+  const el = stage.querySelector('#planoPagina'), onde = { aba: (route && route.params && route.params.aba) || 'plano', passo: (route && route.params && route.params.passo) || '' };
   PlanoPorta.pode().then(function(sim){
     if(!el.isConnected) return;
     if(!sim){ location.replace('#/inicio'); return; }
-    return PlanoPorta.carregar().then(function(){ if(el.isConnected) return window.PlanoEstudos.montar(el); });
+    return PlanoPorta.carregar().then(function(){ if(el.isConnected) return window.PlanoEstudos.montar(el, onde, PlanoPorta.contexto()); });
   }).catch(function(e){
     console.warn('[plano]', e && e.message);
     if(el.isConnected) el.innerHTML = '<div class="empty"><div class="empty-title">Não consegui abrir o plano</div><p>Confira a internet e recarregue a página.</p></div>';

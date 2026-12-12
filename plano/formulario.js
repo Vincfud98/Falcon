@@ -1,0 +1,1246 @@
+/* Falcon · Plano de estudos · o Formulário (da maquete aprovada, v7): 11 passos, que se salvam sozinhos (casca.js). Com o plano em
+   andamento, as mudanças grandes ficam num rascunho até a pessoa confirmar. O que é de IA (ler o texto, corrigir os exercícios)
+   está desligado: a pessoa marca à mão e compara com o padrão de resposta da banca. */
+(function(){
+  'use strict';
+  const PE = window.PlanoPE, M = PE.M, esc = PE.esc, ST = PE.ST, hm = PE.hm, dec = PE.dec;
+  // v6 (retorno 5): o passo 1 é "O seu plano": com prazo definido ou sob medida, e para quais matérias
+  const PASSOS = [
+    ['O seu plano', 'prazo e matérias'], ['Conte sobre você', 'do seu jeito'], ['Sua história no CACD', 'fase e notas'], ['Sua semana', 'quando começa e as horas'],
+    ['Como você estuda hoje', 'opcional'], ['Datas suas', 'o que você já sabe'], ['Seus materiais', 'Falcon, cursos e livros'],
+    ['Como você estuda', 'ciclos, técnicas e flashcards'], ['Teste de ritmo', 'quanto tempo você leva'], ['Idiomas e redação', 'o idioma, o nível e os exercícios'], ['Pedir o plano', 'confira tudo e peça']
+  ];
+  const IDS = PE.FORM_IDS = ['plano', 'texto', 'historia', 'semana', 'hoje', 'datas', 'materiais', 'jeito', 'ritmo', 'redacao', 'pedido'];
+  // os títulos dos passos, na ordem e com as mesmas palavras da tela (o PDF e a Sala citam por eles)
+  PE.FORM_TITULOS = IDS.map(function(id, i){ return { id: id, titulo: PASSOS[i][0] }; });
+  PE.irForm = function(id){ ST.form = Math.max(0, IDS.indexOf(id)); PE.ir('form'); };
+  const TODAS = ['HB', 'HM', 'PI', 'GEO', 'ECO', 'DIR', 'DIP', 'LP', 'ING', 'ESP', 'FRA'];
+  const curto = function(s){ return PE.NOME[s].split(' · ')[0]; };
+
+  // ── v7 (R7-13): com o plano em andamento, a mudança que deixa marca vira um RASCUNHO ──
+  // A() é a pessoa com o rascunho por cima: as respostas grandes (GRANDES) ficam numa cópia até a pessoa confirmar; as
+  // outras vão direto. Assim, experimentar um botão não mexe no plano nem enche o Cronograma de marcas.
+  const emAndamento = PE.FORM_ANDANDO = function(a){ const p = a.pedido || {}; return (p.status === 'liberado' || p.status === 'revisao' || p.status === 'reaberto') && a.inicio < PE.HOJE; };
+  const CAMPOS = { estrategia: ['planoModo', 'duracao', 'materias'], ritmo: ['teste', '_ritmoTeste', 'ritmo', '_testeGuardado'], ciclos: ['modo', 'ciclosModo', 'ciclosMeus', 'cicloDur'], semana: ['grade', 'porDia'], materiais: ['falcon'] };
+  const TIPOS = Object.keys(CAMPOS), GRANDES = [].concat.apply(['_materiasGuardadas'], TIPOS.map(function(t){ return CAMPOS[t]; }));
+  const clona = function(x){ return x == null ? x : JSON.parse(JSON.stringify(x)); };
+  function novoRascunho(a){
+    const r = {}; GRANDES.forEach(function(k){ r[k] = clona(a[k]); });
+    const tem = function(k){ return typeof k === 'string' && GRANDES.indexOf(k) >= 0; };
+    return { r: r, muda: [], sim: null, px: new Proxy(a, {
+      get: function(t, k){ return tem(k) ? r[k] : t[k]; },
+      set: function(t, k, v){ if(tem(k)) r[k] = v; else t[k] = v; return true; },
+      has: function(t, k){ return tem(k) || k in t; },
+      ownKeys: function(t){ return Array.from(new Set(Reflect.ownKeys(t).concat(GRANDES))); },
+      getOwnPropertyDescriptor: function(t, k){ return tem(k) ? { value: r[k], writable: true, enumerable: true, configurable: true } : Reflect.getOwnPropertyDescriptor(t, k); }
+    }) };
+  }
+  const rasc = function(){ return emAndamento(PE.A()) ? (ST.rasc || {})[ST.persona] || null : null; };
+  function A(){
+    const a = PE.A(); if(!emAndamento(a)) return a;
+    const R = ST.rasc = ST.rasc || {};
+    return (R[ST.persona] = R[ST.persona] || novoRascunho(a)).px;
+  }
+  // o que importa de cada tipo de resposta (voltar ao que era apaga a mudança)
+  function retrato(t, o){
+    if(t === 'estrategia'){ const pz = modoDe(o) === 'prazo', d = o.duracao || {}; return [modoDe(o), pz ? d.ateProva || d.anos || null : null, o.materias || null]; }
+    if(t === 'ritmo'){ const r = ritmoDela(o); return [!!o.teste, r.par, r.item]; }
+    if(t === 'ciclos'){ const c = o.modo === 'ciclos', meus = c && o.ciclosModo === 'meus'; return [o.modo, c ? o.ciclosModo || 'ubique' : null, meus ? o.ciclosMeus : null, c ? durLimpa(o) : null]; }
+    if(t === 'semana') return [o.grade.map(function(g){ return g.replace(/[^e]/g, '.'); }), o.porDia];
+    return PE.MATS.map(function(s){ return !!o.falcon[s]; });
+  }
+  const durLimpa = function(o){ return PE.ciclosDe(o).map(function(c){ const d = (o.cicloDur || {})[c.n]; return d && d.n ? [c.n, d.n, d.u] : null; }).filter(Boolean); };
+  const valores = function(R){ const v = {}; R.muda.forEach(function(t){ CAMPOS[t].forEach(function(k){ v[k] = clona(R.r[k]); }); }); return v; };
+  const aplicador = function(v){ return function(x){ Object.keys(v).forEach(function(k){ x[k] = clona(v[k]); }); }; };
+  function confereRascunho(){
+    const a = PE.A(), R = rasc(); if(!R) return;
+    R.muda = TIPOS.filter(function(t){ return JSON.stringify(retrato(t, a)) !== JSON.stringify(retrato(t, R.r)); });
+    if(R.muda.indexOf('semana') < 0) a.grade = clona(R.r.grade);   // só o trabalho (cinza) mudou: não mexe no plano, vale na hora
+    R.sim = null;
+    if(R.muda.length && PE.simulaMudanca) R.sim = PE.simulaMudanca(a, { tipo: R.muda[0], aplica: aplicador(valores(R)) });
+  }
+  // o plano que a tela mostra: com mudança por confirmar, o simulado
+  const pendente = function(){ const R = rasc(); return R && R.muda.length ? R : null; };
+  const PP = function(){ const R = pendente(); return R ? R.sim && R.sim.P : PE.P; };
+  const PA = function(){ const R = pendente(); return R && R.sim ? R.sim.a : PE.A(); };
+  const fimMostra = function(){ const R = pendente(); return (R && R.sim && R.sim.fimDepois) || PE.P.fim; };
+  const fimTxt = function(){ return PE.temHoras(PA()) ? PE.mesAno(fimMostra()) : '—'; };
+  const matsTxt = function(o){ return o.materias ? 'só ' + o.materias.join(', ') : 'todas as matérias'; };
+  const nomeCiclos = function(o){ return o.modo !== 'ciclos' ? 'estudo integrado' : (o.ciclosModo === 'meus' ? 'os seus ciclos' : 'o Ciclo Ubique') + (durLimpa(o).length ? ', com ' + durLimpa(o).map(function(d){ return 'o ciclo ' + d[0] + ' em ' + durTxt({ n: d[1], u: d[2] }); }).join(' e ') : ''); };
+  // a mudança em palavras: vai para a faixa do formulário, para o Cronograma e para o PDF
+  function oQueMuda(a, R){
+    const r = R.r;
+    return R.muda.map(function(t){
+      if(t === 'estrategia'){
+        const p0 = PE.FORM_PRAZO_TXT(a), p1 = PE.FORM_PRAZO_TXT(r), m0 = matsTxt(a), m1 = matsTxt(r);
+        return [p0 !== p1 ? 'De "' + p0 + '" para "' + p1 + '".' : '', m0 !== m1 ? 'Matérias: de ' + m0 + ' para ' + m1 + '.' : ''].filter(Boolean).join(' ');
+      }
+      if(t === 'ritmo') return r.teste ? 'Uma unidade de tamanho médio passa de cerca de ' + hm(tempoUnidade(ritmoDela(a)).tudo) + ' para cerca de ' + hm(tempoUnidade(ritmoDela(r)).tudo) + '.' : 'Sem o teste: o plano usa um ritmo médio.';
+      if(t === 'ciclos'){
+        const base = function(o){ return [o.modo, o.modo === 'ciclos' ? o.ciclosModo || 'ubique' : null]; }, d0 = a.cicloDur || {}, d1 = r.cicloDur || {}, cs = PE.ciclosDe(R.px);
+        if(JSON.stringify(base(a)) !== JSON.stringify(base(r))) return 'De ' + nomeCiclos(a) + ' para ' + nomeCiclos(r) + '.';
+        const dv = cs.filter(function(c){ return JSON.stringify(d0[c.n] || null) !== JSON.stringify(d1[c.n] || null); }).map(function(c){ return 'o ciclo ' + c.n + (d1[c.n] ? ' passa a durar ' + durTxt(d1[c.n]) : ' volta à duração do plano'); }).join(', e ');
+        const divs = a.ciclosModo === 'meus' && JSON.stringify(a.ciclosMeus) !== JSON.stringify(r.ciclosMeus) ? 'Os seus ciclos têm uma nova montagem.' : '';
+        return [divs, dv ? dv.charAt(0).toUpperCase() + dv.slice(1) + '.' : ''].filter(Boolean).join(' ');
+      }
+      if(t === 'semana'){
+        const h0 = hm(PE.horasSemana(a) * 60), h1 = hm(PE.horasSemana(r) * 60), md = [0, 1, 2, 3, 4, 5, 6].filter(function(d){ return (a.porDia[d] || 0) !== (r.porDia[d] || 0); });
+        const outros = [0, 1, 2, 3, 4, 5, 6].some(function(d){ return a.grade[d].replace(/[^e]/g, '.') !== r.grade[d].replace(/[^e]/g, '.'); });
+        return [h0 !== h1 ? 'De ' + h0 + ' para ' + h1 + ' de estudo por semana.' : outros ? 'Os horários de estudo da semana mudaram (' + h1 + ' por semana).' : '',
+          md.length ? 'Matérias por dia: ' + PE.ordemSemana(a).filter(function(d){ return md.indexOf(d) >= 0; }).map(function(d){ return PE.SEMANA[d] + ', de ' + (a.porDia[d] || 0) + ' para ' + (r.porDia[d] || 0); }).join('; ') + '.' : ''].filter(Boolean).join(' ');
+      }
+      const ent = PE.MATS.filter(function(s){ return r.falcon[s] && !a.falcon[s]; }), sai = PE.MATS.filter(function(s){ return !r.falcon[s] && a.falcon[s]; });
+      return [ent.length ? 'Com a Falcon agora: ' + ent.join(', ') + '.' : '', sai.length ? 'Pelo seu material agora: ' + sai.join(', ') + '.' : ''].filter(Boolean).join(' ');
+    }).filter(Boolean).join(' ');
+  }
+  function faixaMuda(){
+    const R = pendente(), a = PE.A(); if(!R) return '';
+    const s = R.sim, igual = s && PE.mesAno(s.fimAntes) === PE.mesAno(s.fimDepois);
+    return '<div class="pe-muda" role="status"><div class="pe-muda-t"><span class="s-label">Mudança por confirmar</span><b>' + esc(oQueMuda(a, R)) + '</b>' +
+      '<p>' + (s ? igual ? 'O plano continua terminando em <b>' + PE.mesAno(s.fimDepois) + '</b>. ' : 'Hoje o plano termina em <b>' + PE.mesAno(s.fimAntes) + '</b>; com a mudança, em <b>' + PE.mesAno(s.fimDepois) + '</b>. ' : '') +
+      (R.muda[0] === 'ritmo' ? 'O que você já fez fica; as próximas datas seguem ' + (R.r.teste ? 'o seu ritmo de agora.' : 'o ritmo médio.') : 'Nada reinicia: o que você já fez fica e conta, e a mudança vale a partir de hoje.') + '</p></div>' +
+      '<div class="pe-muda-a"><button class="btn-primary btn-sm" data-acao="mudaOk">Confirmar a mudança</button><button class="btn-ghost btn-sm" data-acao="mudaNao">Desfazer</button></div></div>';
+  }
+  PE.ACOES.mudaOk = function(){
+    const R = pendente(), a = PE.A(); if(!R) return;
+    const motivo = oQueMuda(a, R), tipo = R.muda[0], ap = aplicador(valores(R)), antes = PE.P.fim;
+    delete ST.rasc[ST.persona];
+    if(PE.mudarPlano) PE.mudarPlano(a, { tipo: tipo, titulo: (PE.TIT_MUDANCA || {})[tipo], txt: motivo, aplica: ap }, motivo);
+    else { ap(a); PE.recalcular(motivo, true); }
+    const y = window.scrollY; PE.render(); window.scrollTo(0, y);
+    PE.toast('Mudança confirmada. ' + (PE.mesAno(antes) === PE.mesAno(PE.P.fim) ? 'O plano continua terminando em ' + PE.mesAno(PE.P.fim) : 'O plano agora termina em ' + PE.mesAno(PE.P.fim)) + '. A marca está no Cronograma.');
+  };
+  PE.ACOES.mudaNao = function(){
+    delete ST.rasc[ST.persona]; if(ST.rt && ST.rt.fase === 'fim') ST.rt = null;
+    const y = window.scrollY; PE.render(); window.scrollTo(0, y); PE.toast('Desfeito: o plano está como antes.');
+  };
+
+  // os rótulos de cada escolha, iguais aos da tela: a Sala da diretora mostra a resposta com as mesmas palavras
+  const ROT = PE.FORM_ROT = {
+    periodo: { manha: 'De manhã', tarde: 'À tarde', noite: 'À noite', varia: 'Varia de dia para dia' },
+    questoesPrep: { objetivas: 'Faço questões objetivas (Certo ou Errado)', discursivas: 'Faço discursivas', ambas: 'Faço questões objetivas (Certo ou Errado) e discursivas', poucas: 'Fiz poucas questões durante a preparação', nao: 'Não faço questões durante a preparação' },
+    feriadosModo: { sim: 'Sim', alguns: 'Em alguns', nao: 'Não' },
+    correcao: { sim: 'Sim, tenho correção profissional', nao: 'Não tenho' },
+    aquisicao: { fisico: 'Livro físico, comprado', pdf: 'PDF', kindle: 'Kindle ou outro leitor digital', biblioteca: 'Biblioteca', sebo: 'Sebo (livro usado)' },
+    idiomaProva: { ESP: 'Espanhol', FRA: 'Francês', ambos: 'Os dois', nsei: 'Ainda não sei' },
+    nivelIdioma: { basico: 'Básico', intermediario: 'Intermediário', avancado: 'Avançado', fluente: 'Fluente' },
+    flashQuando: { auto: 'Deixar a plataforma escolher', cab: 'No começo do dia', fim: 'Depois de estudar', duas: 'Duas vezes' },
+    ciclosModo: { ubique: 'Ciclo Ubique · recomendação do diplomata Marcílio Falcão', meus: 'Montar meus ciclos' }
+  };
+
+  // o campo aberto de cada passo, com exemplos tirados das perguntas do formulário original (PERGUNTAS-FORMULARIO.md)
+  const ABERTOS = PE.ABERTOS = {
+    plano: { ex: ['Por que esse prazo (uma prova que quero fazer, um momento da vida)', 'As matérias que já domino, e por quê', 'O que espero do plano'] },
+    texto: { t: 'O que mais preocupa você hoje como candidato?', ex: ['Tenho dúvida se consigo passar algum dia', 'Meu nível de idiomas está abaixo dos outros candidatos', 'Tenho dificuldade de cumprir uma rotina', 'Acho que não sei estudar, ou que poderia estudar melhor', 'O volume do edital me assusta', 'Meus pontos fortes e o que me ajuda a estudar', 'Um trabalho meu que ajuda em alguma matéria'] },
+    historia: { ex: ['Como foi a prova: o que deu certo e o que não deu', 'Os temas em que sei que tenho lacunas (já me avaliei por questões ou simulados?)', 'Se rendo mais nas objetivas ou nas discursivas, e por quê'] },
+    semana: { ex: ['O que, na minha vida hoje, atrapalha os estudos', 'Os dias que costumam variar', 'Como fica a semana quando o trabalho aperta'] },
+    hoje: { ex: ['O que eu faço durante e depois de uma leitura', 'Se faço resumos, mapas mentais ou fichamentos', 'Como eu me organizo hoje: metas de leitura, ciclos, atualidades, revisões e questões', 'Se prefiro estudar lendo ou com aula'] },
+    datas: { ex: ['Épocas do ano em que tenho menos tempo', 'Uma mudança que vem por aí (casa, trabalho, família)'] },
+    materiais: { ex: ['Um curso que sinto falta de fazer logo, e para qual matéria', 'Cursos que comecei e não terminei', 'Livros que já li'] },
+    jeito: { ex: ['Técnicas que eu gostaria de conhecer melhor', 'Como faço as revisões hoje', 'Por que prefiro estudar em ciclos ou tudo junto'] },
+    ritmo: { ex: ['As matérias em que tenho mais facilidade, e por quê', 'As matérias em que tenho mais dificuldade, e por quê', 'Como me senti no teste'] },
+    redacao: { ex: ['Como está cada idioma estrangeiro meu', 'Como costumo estudar os idiomas'] },
+    pedido: { t: 'Quer contar mais alguma coisa à diretora?', ex: ['O que quero tratar no acompanhamento (planejamento, livros, organização, técnicas, questões, escrita)', 'Horários bons para as conversas de acompanhamento', 'Outro assunto que acho importante'] }
+  };
+  ABERTOS.rotulo = function(id){ return ABERTOS[id].t || 'Quer contar mais alguma coisa sobre isso?'; };
+  function aberto(a, id){
+    const x = ABERTOS[id], v = (a.abertos || {})[id] || '';
+    return '<section class="pe-fbloco pe-aberto"><h3>' + esc(ABERTOS.rotulo(id)) + '</h3>' +
+      '<p class="pe-mini">Opcional. O plano considera este texto junto com o que você marcou, e a diretora pedagógica lê do jeito que você escreveu. Os botões são exemplos do que costuma ajudar.</p>' +
+      '<div class="pe-ops pe-aberto-ex">' + x.ex.map(function(e){ return '<button class="pe-chip" data-acao="abertoDica" data-v="' + id + '|' + esc(e) + '">' + esc(e) + '</button>'; }).join('') + '</div>' +
+      '<textarea class="pe-in pe-aberto-txt" id="ab-' + id + '" data-muda="aberto" data-v="' + id + '" rows="3" data-escreve="aberto" placeholder="Escreva aqui, se quiser">' + esc(v) + '</textarea></section>';
+  }
+  PE.ACOES.aberto = function(b){ const a = PE.A(); a.abertos = a.abertos || {}; if(b.value.trim()) a.abertos[b.dataset.v] = b.value; else delete a.abertos[b.dataset.v]; };
+  PE.ACOES.abertoDica = function(b){
+    const p = b.dataset.v.split('|'), t = PE.$('#ab-' + p[0]); if(!t) return;
+    t.value = t.value.replace(/\s*$/, '') + (t.value.trim() ? '\n' : '') + p[1] + ': '; t.focus(); PE.ACOES.aberto(t);
+  };
+
+  PE.TELAS.form = function(el){
+    const R0 = rasc(); if(R0 && !R0.muda.length) delete ST.rasc[ST.persona];   // rascunho sem mudança: começa limpo, do plano de agora
+    const a = A(), n = ST.form, andando = emAndamento(PE.A());
+    const ped = a.pedido || {};
+    let h = '<div class="pe-page"><div class="s-label">Plano de estudos</div><div class="pe-form-cab"><h1 class="s-title">Formulário</h1><span class="pe-salvo" id="peSalvo" role="status">' + PE.salvoTxt() + '</span></div>' +
+      (ped.status === 'reaberto' ? '<div class="pe-aviso at" style="margin-bottom:1.4rem"><div><b>A diretora pedagógica reabriu o seu formulário' + (ped.reabertoEm ? ' em ' + PE.dataCurta(ped.reabertoEm) : '') + '.</b>' + (ped.notaReab ? ' Nota da Andrea: "' + esc(ped.notaReab) + '"' : '') + ' Está tudo preenchido como você deixou: mude o que precisar e peça de novo no último passo.</div></div>' : '') +
+      (andando && ped.status !== 'reaberto' ? '<p class="pe-mini pe-andando">O seu plano já está em andamento. Mude a resposta que quiser: <b>nada reinicia</b>. O que você já fez fica, e a mudança vale a partir de hoje.</p>' : '') +
+      '<div class="pe-form"><nav class="pe-passos">' +
+      PASSOS.map(function(p, i){ return '<button class="pe-passo' + (i === n ? ' on' : i < n ? ' ok' : '') + '" data-acao="passo" data-v="' + i + '"><i>' + (i < n ? PE.CHECK : i + 1) + '</i><span>' + p[0] + '<small>' + p[1] + '</small></span></button>'; }).join('') +
+      '</nav><div class="pe-fcard">' + ETAPA[IDS[n]](a) + aberto(a, IDS[n]) + faixaMuda() +
+      '<div class="pe-fnav">' + (n > 0 ? '<button class="btn-ghost" data-acao="passo" data-v="' + (n - 1) + '">Voltar</button>' : '<span></span>') +
+      '<span class="pe-mini">' + (andando ? 'Dá para mudar qualquer resposta: o plano segue de onde você está.' : 'Dá para voltar a qualquer passo: o plano se refaz sozinho.') + '</span>' +
+      (n < PASSOS.length - 1 ? '<button class="btn-primary" data-acao="passo" data-v="' + (n + 1) + '">Continuar</button>' : '<span></span>') + '</div></div></div></div>';
+    el.innerHTML = h;
+    if(IDS[n] === 'semana') ligaGrade('grade', 'grade');
+    if(IDS[n] === 'hoje') ligaGrade('gradeHoje', 'hoje');
+    if(IDS[n] === 'datas') ligaCal();
+    if(IDS[n] === 'redacao') ligaContador();
+    if(IDS[n] === 'ritmo') ligaLeitura();
+  };
+  PE.ACOES.passo = function(b){ ST.form = +b.dataset.v; PE.marcaPasso(); PE.render(); window.scrollTo(0, 0); };
+  const cab = function(t, txt){ return '<span class="s-label">Passo ' + (ST.form + 1) + ' de ' + PASSOS.length + '</span><h2>' + t + '</h2>' + (txt ? '<p class="pe-lead">' + txt + '</p>' : ''); };
+  const op = function(acao, v, on, txt, sub){ return '<button class="pe-op' + (on ? ' on' : '') + '" data-acao="' + acao + '" data-v="' + v + '" aria-pressed="' + !!on + '">' + txt + (sub ? '<small>' + sub + '</small>' : '') + '</button>'; };
+  const bloco = function(titulo, dica, corpo){ return '<section class="pe-fbloco"><h3>' + titulo + '</h3>' + (dica ? '<p class="pe-mini" style="margin:-.2rem 0 .8rem">' + dica + '</p>' : '') + corpo + '</section>'; };
+  const caixa = function(acao, v, on, txt){ return '<label class="pe-caixa"><input type="checkbox" data-muda="' + acao + '" data-v="' + v + '"' + (on ? ' checked' : '') + '><span>' + txt + '</span></label>'; };
+  const SVG_BUSCA = '<svg class="input-group-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>';
+  const SVG_SETA = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 6 15 12 9 18"/></svg>';
+  const SVG_LINK = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-1px"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
+  const ETAPA = {};
+  const refaz = function(){ confereRascunho(); PE.recalcular(null, true); const y = window.scrollY; PE.render(); window.scrollTo(0, y); };
+  // o nível que vale em cada idioma e de onde veio: o exercício (teste) ganha do declarado (F1: PE.nivelDe;
+  // enquanto não existe, a mesma regra aqui)
+  const NV_ROT = function(n){ return (PE.NIVEL_IDIOMA || {})[n] || { fluente: 'fluente', nenhum: 'não sei' }[n] || n; };
+  const nivelDe = function(a, sig){
+    if(PE.nivelDe) return PE.nivelDe(a, sig);
+    const t = a.redacao && a.redacao.niveis && a.redacao.niveis[sig];
+    if(t) return { nivel: t, fonte: 'teste' };
+    const d = a.niveis && a.niveis[sig];
+    return d && d !== 'nenhum' ? { nivel: d, fonte: 'declarado' } : { nivel: 'basico', fonte: 'padrao' };
+  };
+  PE.FORM_NIVEL = nivelDe;
+
+  // ── v6 · 0. O seu plano (retorno 5, D3/D4): com prazo definido (o plano clássico, primeiro) ou sob medida, e para
+  // quais matérias ──
+  const ANOS_PRAZO = [1, 1.5, 2, 3];
+  const anosTxt = function(x){ x = +x; return x === 1 ? '1 ano' : x === 1.5 ? '1 ano e meio' : x === 0.5 ? '6 meses' : x % 1 ? dec(x, 1) + ' anos' : x + ' anos'; };
+  // o modo do plano (F1: a.planoModo); nas pessoas antigas, sem o campo: com duração e sem teste = com prazo
+  const modoDe = PE.FORM_MODO = function(a){ return a.planoModo || (a.duracao && !a.teste ? 'prazo' : 'medida'); };
+  // as matérias do plano (F1: PE.matsDoPlano); sem ela, a lista escolhida ou todas
+  // o ritmo da pessoa (do teste, ou o médio sem ele). Com prazo, o motor acelera a.ritmo para caber: aqui vale o dela
+  const ritmoDela = function(a){ return PE.ritmoProprio ? PE.ritmoProprio(a) : (a._ritmoTeste || a.ritmo); };
+  const matsPlano = function(a){ return PE.matsDoPlano ? PE.matsDoPlano(a) : (a.materias || TODAS); };
+  const matsConteudo = function(a){ const ms = matsPlano(a); return PE.MATS.filter(function(s){ return ms.indexOf(s) >= 0; }); };
+  // o prazo em palavras: "2 anos" ou "até a 1ª fase do CACD 2028 (26/03/2028, data estimada)"
+  PE.FORM_PRAZO_TXT = function(a){
+    if(modoDe(a) !== 'prazo') return 'Sob medida, no seu ritmo';
+    const d = a.duracao || { anos: 2 };
+    if(d.ateProva){ const pv = PE.provaDe ? PE.provaDe(+d.ateProva) : null; return 'Com prazo definido: até a 1ª fase do CACD ' + d.ateProva + (pv ? ' (' + PE.dataCurta(pv.fase1) + (pv.oficial ? '' : ', data estimada') + ')' : ''); }
+    return 'Com prazo definido: ' + anosTxt(d.anos || 2);
+  };
+  // ── v7 (R7-7): o resultado em palavras, sem a mecânica. O texto do tipo de plano é um só: PE.promessaPlano (F1) ──
+  function promessaHtml(a, semNum){
+    const P = PP(), p = P ? PE.promessaPlano(PA(), P) : null;
+    // aqui a pessoa está no formulário: a dica aponta o passo (nas outras telas, ela manda para Ajustar o plano)
+    // quando as horas de hoje levam o plano além da data escolhida, a dica diz as duas datas e as duas saídas
+    const mt = (P && P.meta) || {}, alem = modoDe(a) === 'prazo' && mt.fimAlvo && PE.difDias(mt.fimAlvo, P.fim) > 7, pv = alem && mt.ateProva && PE.provaDe ? PE.provaDe(+mt.ateProva) : null;
+    const dica = !PE.temHoras(a) ? null : alem ? (pv ? 'A 1ª fase do CACD ' + mt.ateProva + ' é em ' + PE.dataCurta(pv.fase1) + (pv.oficial ? '' : ' (data estimada)') : 'A data que você escolheu é ' + PE.dataCurta(mt.fimAlvo)) + ', e com as horas de hoje o plano termina em ' + PE.mesAno(P.fim) + '. Para chegar antes, ponha mais horas no passo Sua semana; ou escolha ' + (pv ? 'a prova seguinte' : 'uma data mais longe') + ' e estude com mais calma.'
+      : modoDe(a) !== 'prazo' ? null : p && p.dica && p.dica.indexOf('Ajustar o plano') < 0 ? p.dica : 'Quer mais tempo para cada tema? Ponha mais horas no passo Sua semana ou escolha uma data mais longe.';
+    const k = [['O plano termina em', fimTxt(), !PE.temHoras(a) ? 'aparece quando você pintar a sua semana' : modoDe(a) !== 'prazo' ? 'no seu ritmo' : alem ? 'com as horas de hoje' : 'na data que você escolheu'], ['Horas por semana', PE.temHoras(a) ? hm(PE.horasSemana(a) * 60) : '—', 'as do passo Sua semana']];
+    return '<div class="pe-prom">' + (p ? '<h4>' + esc(p.titulo) + '</h4><p class="pe-prom-lead">' + esc(p.lead) + '</p>' +
+        ((p.itens || []).length ? '<ul>' + p.itens.map(function(i){ return '<li><b>' + esc(i.t) + '</b><span>' + esc(i.txt) + '</span></li>'; }).join('') + '</ul>' : '') +
+        (dica ? '<p class="pe-prom-dica">' + esc(dica) + '</p>' : '')
+      : '<h4>' + esc(PE.FORM_PRAZO_TXT(a)) + '</h4><p class="pe-prom-lead">O edital inteiro das matérias que você escolheu, na profundidade que o seu tempo permite.</p>') +
+      (semNum ? '' : '<dl class="pe-prom-k">' + k.map(function(x){ return '<div><dt>' + x[0] + '</dt><dd>' + x[1] + '</dd><span>' + x[2] + '</span></div>'; }).join('') + '</dl>') + '</div>';
+  }
+  // por onde a pessoa estuda cada matéria: pela Falcon (unidades) ou pelo material dela (capítulos). Aparece aqui e em Seus materiais
+  PE.FORM_PROFUNDIDADE = function(a){
+    const ms = matsConteudo(a), com = ms.filter(function(s){ return a.falcon[s]; }), sem = ms.filter(function(s){ return !a.falcon[s]; });
+    const card = function(tit, l, txt){ return l.length ? '<div class="pe-cv-c"><b>' + tit + '</b><span class="pe-cv-mats">' + l.map(function(s){ return '<span class="pe-chip" style="--cor:' + (PE.COR[s] || 'var(--accent)') + '" title="' + esc(PE.NOME[s]) + '">' + s + '</span>'; }).join('') + '</span><p>' + txt + '</p></div>' : ''; };
+    return '<div class="pe-cv">' + card('Com a Falcon', com, 'Unidade por unidade: o texto, as aulas no lugar delas e as questões, tudo na mesma página.') +
+      card('No seu material', sem, 'Capítulo por capítulo, na ordem da Falcon, no curso ou no livro que você escolher. Cada capítulo mostra o tópico do edital ligado a ele.') + '</div>' +
+      (PE.idiomas2 && matsPlano(a).some(function(s){ return PE.IDIOMAS.indexOf(s) >= 0; }) ? '<p class="pe-mini" style="margin:.7rem 0 0">Os idiomas vão em blocos de cerca de 1 hora, espalhados na semana.</p>' : '');
+  };
+  ETAPA.plano = function(a){
+    const md = modoDe(a), d = a.duracao || {}, ms = a.materias, andando = emAndamento(PE.A()), R = pendente();
+    let h = cab('O seu plano', 'Duas perguntas: até quando vai este plano e para quais matérias. ' + (andando ? 'Se a sua vida mudou, mude aqui: o plano segue de onde você está.' : 'Dá para mudar depois, a qualquer hora.'));
+    // 1. o modo: com prazo definido vem primeiro (é o plano clássico)
+    let corpo = '<div class="pe-duas pe-modo">' + op('planoModo', 'prazo', md === 'prazo', 'Com prazo definido', 'Você escolhe a data e o plano distribui o edital inteiro até ela. Bom para quem tem uma prova em vista ou gosta de uma data no horizonte.') +
+      op('planoModo', 'medida', md === 'medida', 'Sob medida', 'O plano segue o tempo que você leva em cada tema e mostra quando você termina. Bom para quem quer que o estudo dê a data.') + '</div>';
+    if(md === 'prazo'){
+      const outra = !d.ateProva && d.anos && ANOS_PRAZO.indexOf(+d.anos) < 0, de = R && R.muda.indexOf('estrategia') >= 0 ? PE.HOJE : d.desde || a.inicio, ano0 = +String(de).slice(0, 4);
+      const provas = (PE.CACD || []).filter(function(x){ const pv = PE.provaDe ? PE.provaDe(x.ano) : x; return pv && PE.difDias(de, pv.fase1) >= 90 && x.ano <= ano0 + 4; }).map(function(x){ return PE.provaDe ? PE.provaDe(x.ano) : x; });
+      corpo += '<div class="field pe-prazo-esc"><label class="label">Até quando</label><div class="pe-ops">' +
+        ANOS_PRAZO.map(function(x){ return op('prazoAnos', x, !d.ateProva && +d.anos === x, anosTxt(x)); }).join('') +
+        '<span class="pe-op' + (outra ? ' on' : '') + ' pe-op-campo">Outra: <input class="pe-in pe-num" type="number" min="0.5" step="0.5" value="' + (outra ? d.anos : '') + '" data-muda="prazoOutra" aria-label="Outra duração, em anos"> anos</span>' +
+        '<span class="pe-op' + (d.ateProva ? ' on' : '') + ' pe-op-campo">Até a prova de <select class="pe-in pe-prazo-sel" data-muda="prazoProva" aria-label="Até a prova de qual ano"><option value="">escolha</option>' +
+        provas.map(function(pv){ return '<option value="' + pv.ano + '"' + (+d.ateProva === pv.ano ? ' selected' : '') + '>' + pv.ano + ' · 1ª fase em ' + PE.dataCurta(pv.fase1) + (pv.oficial ? '' : ' (estimada)') + '</option>'; }).join('') + '</select></span></div>' +
+        '<span class="field-help">O prazo conta a partir de ' + (de === PE.HOJE ? 'hoje' : PE.dataCurta(de)) + '. A data de uma prova é estimada pelo calendário de 2026 até o edital sair.</span></div>';
+    }
+    corpo += promessaHtml(a);
+    h += bloco('Como você quer o plano?', 'Os dois jeitos passam pelo edital inteiro das matérias que você escolher. O que muda é quem marca o passo: a data ou o seu ritmo.', corpo);
+    // 2. as matérias
+    let mc = '<div class="pe-duas">' + op('matsModo', 'todas', !ms, 'Todas as do CACD', 'as 8 matérias, Português e os idiomas') + op('matsModo', 'algumas', !!ms, 'Só algumas', 'por exemplo, só História do Brasil e História Mundial') + '</div>';
+    if(ms) mc += '<div class="pe-ops pe-mats-esc" style="margin-top:.9rem">' + TODAS.map(function(s){ return '<button class="pe-chip' + (ms.indexOf(s) >= 0 ? ' on' : '') + '" data-acao="matPlano" data-v="' + s + '" aria-pressed="' + (ms.indexOf(s) >= 0) + '">' + esc(curto(s)) + '</button>'; }).join('') + '</div>' +
+      '<p class="pe-efeito"><b>No seu plano:</b> ' + esc(ms.map(curto).join(', ')) + ', com todo o seu tempo de estudo. As telas e o Cronograma mostram só essas matérias' + (ms.some(function(s){ return PE.IDIOMAS.indexOf(s) >= 0; }) ? '' : '; sem idioma escolhido, a semana não tem blocos de idioma') + '.</p>';
+    h += bloco('Para quais matérias é o plano?', '', mc);
+    // 3. por onde estuda cada matéria
+    h += bloco('Por onde você estuda cada matéria', 'Sai do que você tem na Falcon e dos cursos e livros que indicar no passo Seus materiais.', PE.FORM_PROFUNDIDADE(a) + '<div class="pe-acts" style="margin-top:.8rem"><button class="btn-ghost btn-sm" data-acao="passo" data-v="' + IDS.indexOf('materiais') + '">Marcar o que você tem</button></div>');
+    return h;
+  };
+  PE.ACOES.planoModo = function(b){ const a = A(); a.planoModo = b.dataset.v; if(a.planoModo === 'prazo' && !a.duracao) a.duracao = { anos: ANOS_PRAZO.indexOf(+a.metaAnos) >= 0 ? +a.metaAnos : 2 }; refaz(); };
+  PE.ACOES.prazoAnos = function(b){ const a = A(); a.planoModo = 'prazo'; a.duracao = { anos: +b.dataset.v }; refaz(); };
+  PE.ACOES.prazoOutra = function(b){ const v = +String(b.value).replace(',', '.'); if(!v) return; const a = A(); a.planoModo = 'prazo'; a.duracao = { anos: Math.max(0.5, Math.min(10, Math.round(v * 2) / 2)) }; refaz(); };
+  PE.ACOES.prazoProva = function(b){ if(!b.value) return; const a = A(); a.planoModo = 'prazo'; a.duracao = { ateProva: +b.value }; refaz(); };
+  PE.ACOES.matsModo = function(b){
+    const a = A();
+    if(b.dataset.v === 'todas'){ if(a.materias) a._materiasGuardadas = a.materias; a.materias = null; }
+    else a.materias = (a._materiasGuardadas || ['HB', 'HM']).slice();
+    refaz();
+  };
+  PE.ACOES.matPlano = function(b){
+    const a = A(), s = b.dataset.v, l = (a.materias || []).slice(), i = l.indexOf(s);
+    if(i >= 0){ if(l.length === 1){ PE.toast('O plano precisa de pelo menos uma matéria.'); return; } l.splice(i, 1); } else l.push(s);
+    a.materias = TODAS.filter(function(x){ return l.indexOf(x) >= 0; }); refaz();
+  };
+
+  // ── 1. texto livre ──
+  ETAPA.texto = function(a){
+    const ex = ['Tenho filhos?', 'Cuido da casa?', 'Sou casado(a)?', 'Já li o edital?', 'Meu tempo livre', 'Minha formação', 'Já me formei?', 'Meu trabalho', 'O que eu quero'];
+    let h = cab('Conte sobre você, do seu jeito', 'Escreva como se estivesse conversando com a sua mentora. A diretora pedagógica lê este texto do jeito que você escreveu. Os botões abaixo são lembretes do que costuma ajudar.');
+    h += '<div class="pe-ops" style="margin-bottom:.7rem">' + ex.map(function(x){ return '<button class="pe-chip" data-acao="dica" data-v="' + esc(x) + '">' + esc(x) + '</button>'; }).join('') + '</div>';
+    h += '<textarea class="pe-in" id="txtLivre" data-muda="txtLivre" data-escreve="txtLivre" style="min-height:220px">' + esc(a.apresentacao) + '</textarea>';
+    // sem a leitura automática do texto (a IA entra depois), estas respostas se marcam aqui; o resto está nos outros passos
+    const esc2 = function(campo, o){ return '<div class="pe-ops">' + Object.keys(o).map(function(k){ return op('sobre', campo + '|' + k, String(a[campo]) === k, o[k]); }).join('') + '</div>'; };
+    h += bloco('Sobre você', 'O plano usa a formação e a meta; a diretora pedagógica lê o resto. Pode deixar em branco o que não quiser contar.',
+      '<div class="field"><label class="label">Sua formação</label>' + esc2('formacao', FORMACAO) + '</div>' +
+      '<div class="field" style="margin-top:1rem"><label class="label">A graduação</label>' + esc2('graduacao', { concluida: 'Já concluí', cursando: 'Estou cursando' }) + '</div>' +
+      '<div class="field" style="margin-top:1rem"><label class="label">Trabalho</label>' + esc2('trabalho', { integral: 'Tempo integral', meio: 'Meio período', nao: 'Não trabalho' }) + '</div>' +
+      '<div class="field" style="margin-top:1rem"><label class="label">Filhos</label>' + esc2('filhos', { nao: 'Não', sim: 'Sim' }) + '</div>' +
+      '<div class="field" style="margin-top:1rem"><label class="label" for="metaAnos">Em quantos anos você gostaria de passar?</label><input class="pe-in pe-num" id="metaAnos" type="number" min="0.5" max="15" step="0.5" style="max-width:110px" value="' + (a.metaAnos || '') + '" data-muda="metaAnos"><span class="field-help">Opcional. É a sua vontade, não um compromisso.</span></div>');
+    return h;
+  };
+  // anotação da reunião: graduado ou graduando
+  PE.GRADUACAO = { concluida: 'graduação concluída', cursando: 'graduação em curso' };
+  const NOME_FLASH = PE.NOME_FLASH = { falcon: 'na Falcon', anki: 'no Anki', remnote: 'no RemNote', quizlet: 'no Quizlet', outros: 'em outro aplicativo', nao: 'não usa' };
+  PE.ACOES.dica = function(b){ const t = PE.$('#txtLivre'); t.value = t.value.replace(/\s*$/, '') + '\n' + b.dataset.v.replace('?', ':') + ' '; t.focus(); A().apresentacao = t.value; };
+  PE.ACOES.txtLivre = function(b){ A().apresentacao = b.value; };
+  PE.ACOES.sobre = function(b){ const p = b.dataset.v.split('|'), a = A(); a[p[0]] = a[p[0]] === p[1] ? null : p[1]; refaz(); };
+  PE.ACOES.metaAnos = function(b){ const v = +String(b.value).replace(',', '.'); A().metaAnos = v ? Math.max(0.5, Math.min(15, Math.round(v * 2) / 2)) : null; refaz(); };
+
+  // ── 2. história e notas (os 5 jeitos da página Provas) ──
+  ETAPA.historia = function(a){
+    let h = cab('Sua história no CACD', 'Hoje o concurso tem duas fases: a objetiva (TPS) e a discursiva.');
+    h += bloco('Até onde você já chegou', '', '<div class="pe-ops">' + Object.keys(PE.NIVEIS).map(function(k){ return op('nivel', k, a.nivel === k, PE.NIVEIS[k]); }).join('') + '</div>');
+    if(!a.nivel) return h;
+    if(a.nivel === 'nunca') return h + '<p class="pe-mini" style="margin-top:1rem">Sem prova feita, o plano começa cada tema pelo estudo, sem diagnóstico. Quando você fizer a sua primeira prova, lance as notas aqui.</p>';
+    let notas = '';
+    (a.provas || []).forEach(function(p, i){ notas += cartaoProva(p, i); });
+    if(!(a.provas || []).length) notas += '<p class="pe-mini">Nenhuma prova ainda.</p>';
+    const anos = Object.keys(PE.PROVA).sort().reverse().filter(function(y){ return !a.provas.some(function(p){ return String(p.ano) === y; }); });
+    notas += anos.length ? '<div class="pe-acts"><select class="pe-in" style="width:auto" id="anoProva">' + anos.map(function(y){ return '<option>' + y + '</option>'; }).join('') + '</select><button class="btn-secondary btn-sm" data-acao="poeProva">Adicionar as notas de uma prova</button></div>' : '';
+    h += bloco('Suas notas no TPS', 'Digite do jeito que está no seu resultado oficial: por matéria (certos e erros, pontos ou %) ou só o total. É a mesma conta da página Provas ("Sua evolução nos CACDs"); quem já lançou lá vê tudo preenchido. A nota por matéria mexe no peso dela no plano; só o total não diz qual matéria pesar.', notas);
+    if((a.provas || []).length) h += '<p class="pe-mini">Fez a prova? Então o seu plano começa cada ciclo pelo diagnóstico: 35 itens de prova de cada tema, menos os que você já fez na Falcon. No fim, um botão atualiza o plano com os seus acertos.</p>';
+    return h;
+  };
+  function cartaoProva(p, i){
+    const R = PE.PROVA[p.ano], modo = PE.MODOS_NOTA.find(function(m){ return m.k === p.modo; }), r = PE.calcProva(p);
+    let h = '<div class="pe-prova"><div class="pe-prova-h"><b>CACD ' + p.ano + '</b><span class="pe-mini">' + R.banca + ' · ' + R.max + ' pontos · cada erro tira ' + (R.erro === 0.5 ? 'meio acerto' : 'um quarto de acerto') + '</span>' +
+      '<a class="pe-link" style="margin-left:auto" data-acao="tiraProva" data-v="' + i + '">Remover</a></div>';
+    h += '<div class="seg pe-seg-modo">' + PE.MODOS_NOTA.map(function(m){ return '<button class="seg-btn' + (m.k === p.modo ? ' is-active' : '') + '" data-acao="modoNota" data-v="' + i + '|' + m.k + '">' + m.rot + '</button>'; }).join('') + '</div>';
+    if(modo.mat){
+      const mats = PE.MATS_PROVA.filter(function(s){ return PE.itensProva(p.ano, s); });
+      h += '<div class="pe-tabwrap"><table class="pe-tab pe-tab-notas"><thead><tr><th>Matéria</th><th class="n">Itens</th>' + (p.modo === 'mat_ce' ? '<th class="n">Certos</th><th class="n">Erros</th>' : '<th class="n">' + (p.modo === 'mat_pontos' ? 'Pontos' : '%') + '</th>') + '<th class="n">Nota</th></tr></thead><tbody>' +
+        mats.map(function(s){
+          const l = (p.linhas || {})[s] || {}, it = PE.itensProva(p.ano, s), nt = (p.notas || {})[s];
+          const inp = function(k, w){ return '<input class="pe-in pe-num" style="width:' + w + 'px" inputmode="decimal" value="' + esc(l[k] == null ? '' : String(l[k]).replace('.', ',')) + '" data-muda="nota" data-v="' + i + '|' + s + '|' + k + '">'; };
+          return '<tr><td>' + esc(PE.NOME[s]) + '</td><td class="n pe-mute">' + it + '</td>' + (p.modo === 'mat_ce' ? '<td class="n">' + inp('a', 56) + '</td><td class="n">' + inp('b', 56) + '</td>' : '<td class="n">' + inp('a', 72) + '</td>') +
+            '<td class="n">' + (nt != null ? dec(nt, 1) + '%' : '<span class="pe-mute">—</span>') + '</td></tr>';
+        }).join('') + '</tbody></table></div>';
+    } else {
+      h += '<div class="field" style="max-width:260px;margin-top:.8rem"><label class="label">' + (p.modo === 'pontos' ? 'Total em pontos (de ' + R.max + ')' : 'Total em %') + '</label><input class="pe-in" inputmode="decimal" value="' + esc(p.total == null ? '' : String(p.total).replace('.', ',')) + '" data-muda="notaTot" data-v="' + i + '"></div>';
+    }
+    h += '<div class="pe-prova-r">' + (r.erro ? '<span class="pe-erro">' + esc(r.erro) + '</span>' : r.vazio ? '<span class="pe-mini">Sem nota ainda.</span>' :
+      '<span>Nota: <b>' + dec(r.pct, 1) + '%</b>' + (r.pontos != null ? ' · ' + dec(r.pontos, 2) + ' de ' + R.max + ' pontos' : '') + '</span>' + (r.notas ? '' : '<span class="pe-mini">Só o total: o peso das matérias fica pelo padrão.</span>')) + '</div></div>';
+    return h;
+  }
+  // "Nunca fiz a prova": as notas saem do plano (sem diagnóstico); ficam guardadas se a pessoa voltar atrás
+  PE.ACOES.nivel = function(b){
+    const a = A(), v = b.dataset.v;
+    if(v === 'nunca' && (a.provas || []).length){ a._provasGuardadas = a.provas; a.provas = []; }
+    else if(v !== 'nunca' && !(a.provas || []).length && a._provasGuardadas){ a.provas = a._provasGuardadas; a._provasGuardadas = null; }
+    a.nivel = v; refaz();
+  };
+  const refazProva = function(i){ const p = A().provas[i]; PE.normalizaProva(p); refaz(); };
+  PE.ACOES.modoNota = function(b){
+    const v = b.dataset.v.split('|'), p = A().provas[+v[0]], r = PE.calcProva(p), novo = v[1], R = PE.PROVA[p.ano];
+    // trocar o jeito aproveita o que dá (como na página Provas): o total, ou a % de cada matéria
+    if(novo === 'pct' && r.pct != null) p.total = Math.round(r.pct * 10) / 10;
+    else if(novo === 'pontos' && r.pct != null) p.total = Math.round(r.pct / 100 * R.max * 100) / 100;
+    else if(novo === 'mat_pct' && r.notas){ p.linhas = {}; Object.keys(r.notas).forEach(function(s){ p.linhas[s] = { a: r.notas[s] }; }); }
+    else if(novo !== p.modo && (novo.indexOf('mat_') === 0)) p.linhas = {};
+    p.modo = novo; refazProva(+v[0]);
+  };
+  PE.ACOES.nota = function(b){ const v = b.dataset.v.split('|'), p = A().provas[+v[0]]; p.linhas = p.linhas || {}; p.linhas[v[1]] = p.linhas[v[1]] || {}; p.linhas[v[1]][v[2]] = b.value.trim() === '' ? null : b.value.trim(); refazProva(+v[0]); };
+  PE.ACOES.notaTot = function(b){ const p = A().provas[+b.dataset.v]; p.total = b.value.trim() === '' ? null : b.value.trim(); refazProva(+b.dataset.v); };
+  PE.ACOES.poeProva = function(){ const a = A(), y = +PE.$('#anoProva').value; a.provas.push(PE.normalizaProva({ ano: y, modo: 'mat_ce', linhas: {} })); a.provas.sort(function(x, z){ return x.ano - z.ano; }); PE.render(); };
+  PE.ACOES.tiraProva = function(b){ A().provas.splice(+b.dataset.v, 1); refaz(); };
+
+  // ── 3. a semana: quando começa, a grade (estudo e trabalho; horas vazias recolhidas) e o período ──
+  // A grade é a semana-modelo: o calendário da Rotina é montado a partir dela. Dia sem nada pintado
+  // de estudo = dia sem estudo (é assim que se marca a folga fixa). As colunas seguem o dia em que a
+  // semana da pessoa começa.
+  const PINCEIS = [['e', 'Estudo', 'color-mix(in srgb,var(--accent) 45%,transparent)'], ['w', 'Trabalho ou compromisso', 'var(--pe-cinza)'], ['.', 'Apagar', 'transparent']];
+  function faixa(grades){
+    let i0 = PE.SLOTS, i1 = -1;
+    grades.forEach(function(g){ for(let i = 0; i < PE.SLOTS; i++) if(g[i] !== '.'){ if(i < i0) i0 = i; if(i > i1) i1 = i; } });
+    if(i1 < 0) return [0, PE.SLOTS - 1];
+    return [Math.max(0, i0 - (i0 % 2) - 2), Math.min(PE.SLOTS - 1, i1 + (i1 % 2 ? 0 : 1) + 2)];
+  }
+  // quem ainda está preenchendo vê o dia inteiro; com o plano pedido, só as horas usadas
+  const gradeInteira = function(){ return ST.gradeToda == null ? PE.A().pedido.status === 'rascunho' : ST.gradeToda; };
+  function gradeHtml(id, grades, ordem, cor, rodape){
+    const toda = gradeInteira(), f = toda ? [0, PE.SLOTS - 1] : faixa(grades);
+    let h = '<div class="pe-grade" id="' + id + '"><div class="hd" style="border-left:0"></div>' + ordem.map(function(d){ const m = PE.gradeMin(grades[d]); return '<div class="hd">' + PE.DIAS[d] + '<b>' + (m ? hm(m) : 'folga') + '</b></div>'; }).join('');
+    if(!toda && f[0] > 0) h += '<div class="hr pe-recolhe"></div><div class="pe-recolhe-txt" style="grid-column:2/-1">' + PE.hora(0) + ' a ' + PE.hora(f[0]) + ' sem nada pintado</div>';
+    for(let i = f[0]; i <= f[1]; i++){
+      h += '<div class="hr">' + (i % 2 ? '' : PE.hora(i)) + '</div>' + ordem.map(function(d){ const c = grades[d][i]; return '<div class="cel' + (i % 2 ? '' : ' h') + (c !== '.' ? ' ' + c : '') + '" data-d="' + d + '" data-i="' + i + '"' + (cor && c !== '.' ? ' style="background:' + cor(c) + '"' : '') + '></div>'; }).join('');
+    }
+    if(!toda && f[1] < PE.SLOTS - 1) h += '<div class="hr pe-recolhe"></div><div class="pe-recolhe-txt" style="grid-column:2/-1">' + PE.hora(f[1] + 1) + ' a 24:00 sem nada pintado</div>';
+    return h + (rodape || '') + '</div><div class="pe-row" style="margin-top:.5rem"><button class="btn-ghost pe-sm" data-acao="gradeToda">' + (toda ? 'Mostrar só as horas usadas' : 'Mostrar o dia inteiro (6h às 24h)') + '</button><span class="pe-mini">' + (toda ? '' : 'Para pintar uma hora que está recolhida, mostre o dia inteiro. ') + '<span class="pe-so-toque">Toque para pintar meia hora; segure e arraste para pintar várias.</span></span></div>';
+  }
+  PE.ACOES.gradeToda = function(){ ST.gradeToda = !gradeInteira(); const y = window.scrollY; PE.render(); window.scrollTo(0, y); };
+  // o padrão do começo: o próximo dia de estudo da grade, a partir de amanhã (hoje já está pela metade)
+  const proximoDia = PE.proximoDiaEstudo = function(a){
+    const d0 = M.D(PE.HOJE);
+    for(let k = 1; k <= 14; k++){
+      const d = M.soma(d0, k);
+      if(PE.gradeMin(a.grade[d.getDay()]) > 0 && !(a.feriadosModo !== 'sim' && M.feriado(d))) return M.iso(d);
+    }
+    return M.iso(M.soma(d0, 1));
+  };
+  const diaLongo = function(k){ return PE.SEMANA[M.D(k).getDay()] + ', ' + PE.dataCurta(k); };
+  ETAPA.semana = function(a){
+    if(!a.inicio) a.inicio = proximoDia(a);
+    const ordem = PE.ordemSemana(a), prox = proximoDia(a);
+    let h = cab('Sua semana', 'Primeiro, quando você começa. Depois, pinte as meias horas em que você pode estudar. Se quiser, pinte também o trabalho e os compromissos fixos, em cinza: eles não contam como estudo, mas ajudam a diretora a entender a sua semana. Esta é a sua semana-modelo: o calendário do plano é montado a partir dela.');
+    h += '<div class="pe-duas pe-quando"><div class="field"><label class="label" for="inInicio">Quando você vai começar?</label><input class="pe-in" type="date" id="inInicio" min="' + PE.HOJE + '" value="' + esc(a.inicio) + '" data-muda="inicio"' + (emAndamento(PE.A()) ? ' disabled' : '') + '>' +
+      '<span class="field-help">' + diaLongo(a.inicio) + '. ' + (emAndamento(PE.A()) ? 'O seu plano começou nesse dia e já está em andamento: o que mudar aqui vale a partir de hoje.' : a.inicio < PE.HOJE ? 'O seu plano começa nesse dia.' : 'O padrão é o seu próximo dia de estudo (' + diaLongo(prox) + '): começar hoje faz você perder o primeiro dia, que já está pela metade.') +
+      (a.inicio !== prox && a.inicio >= PE.HOJE ? ' <a class="pe-link" data-acao="inicioProx">Usar o próximo dia de estudo</a>' : '') + '</span></div>' +
+      '<div class="field"><label class="label">Em que dia começa a sua semana?</label><div class="seg pe-seg-dias">' + [1, 2, 3, 4, 5, 6, 0].map(function(d){ return '<button class="seg-btn' + (ordem[0] === d ? ' is-active' : '') + '" data-acao="semanaIni" data-v="' + d + '" aria-pressed="' + (ordem[0] === d) + '">' + PE.DIAS[d] + '</button>'; }).join('') + '</div>' +
+      '<span class="field-help">Não precisa ser segunda. A sua semana de estudo, as metas da semana e a revisão (para quem não usa flashcards) seguem esse dia.</span></div></div>';
+    const w = a.grade.reduce(function(t, g){ return t + PE.gradeMin(g, 'w'); }, 0), rv = PE.revSemana(a);
+    h += '<div class="pe-pinceis"><span class="pe-rot" style="margin:0 .4rem 0 0">Pincel</span><div class="seg">' +
+      PINCEIS.map(function(p){ return '<button class="seg-btn' + ((ST.pincel || 'e') === p[0] ? ' is-active' : '') + '" data-acao="pincel" data-v="' + p[0] + '"><span class="sw" style="background:' + p[2] + ';border:1px solid var(--border-strong)"></span>' + p[1] + '</button>'; }).join('') + '</div>' +
+      '<span class="pe-mini" style="margin-left:auto">Estudo <b>' + hm(PE.horasSemana(a) * 60) + '</b> por semana' + (w ? ' · trabalho e compromissos ' + hm(w) : '') + '' + (PE.temHoras(a) ? ' · fim do plano: ' + PE.mesAno(fimMostra()) : '') + '</span></div>';
+    h += gradeHtml('grade', a.grade, ordem, null, '<div class="hr" style="height:auto;line-height:1.2;padding-top:.5rem;white-space:normal">mat. por dia</div>' + ordem.map(function(d){ return '<div class="pd"><button data-acao="porDia" data-v="' + d + '|-1" aria-label="Menos uma matéria">−</button> <b>' + (a.porDia[d] || 0) + '</b> <button data-acao="porDia" data-v="' + d + '|1" aria-label="Mais uma matéria">+</button></div>'; }).join(''));
+    h += '<div class="pe-nota-grade"><p><b>Folga:</b> dia sem estudo pintado é dia de folga. É assim que você marca o descanso de toda semana; as datas especiais ficam no passo Datas suas.</p>' +
+      '<p><b>Revisão:</b> você não precisa pintar. ' + (rv.min ? 'Sem flashcards, a plataforma põe a revisão da semana (' + hm(rv.min) + ') no seu último dia de estudo (' + PE.SEMANA[rv.dia] + ').' : 'Com flashcards, não há revisão da semana: a revisão é todo dia, nos cartões, e já entra dentro das horas pintadas.') +
+      ' Para todo mundo, no fim de cada bloco de matéria, o plano reserva de 1 a 3 dias para revisar, testar os flashcards e resolver questões.</p>' +
+      '<p><b>Pinte só o tempo líquido</b>, sem as pausas longas. O idioma também entra dentro dessas horas; o resto vai para as matérias do ciclo.</p></div>';
+    const pr = a.periodo || 'varia';
+    h += bloco('Em que período você rende mais?', 'O plano põe nesse período o que mais se parece com a prova: questões e discursivas no tempo da prova. A leitura fica para as outras horas.',
+      '<div class="pe-ops">' + Object.keys(ROT.periodo).map(function(k){ return op('periodo', k, pr === k, ROT.periodo[k]); }).join('') + '</div>');
+    return h;
+  };
+  PE.ACOES.inicio = function(b){ const a = A(); a.inicio = b.value && b.value >= PE.HOJE ? b.value : proximoDia(a); a._inicioEscolheu = !!b.value && b.value >= PE.HOJE; refaz(); };
+  PE.ACOES.inicioProx = function(){ const a = A(); a.inicio = proximoDia(a); a._inicioEscolheu = false; refaz(); };
+  PE.ACOES.semanaIni = function(b){ A().semanaIni = +b.dataset.v; refaz(); };
+  PE.ACOES.periodo = function(b){ A().periodo = b.dataset.v; refaz(); };
+  PE.ACOES.pincel = function(b){ ST.pincel = b.dataset.v; const y = window.scrollY; PE.render(); window.scrollTo(0, y); };
+  PE.ACOES.pincelHoje = function(b){ ST.pincelHoje = b.dataset.v; const y = window.scrollY; PE.render(); window.scrollTo(0, y); };
+  PE.ACOES.porDia = function(b){ const p = b.dataset.v.split('|'), a = A(), d = +p[0]; a.porDia[d] = Math.max(0, Math.min(4, (a.porDia[d] || 0) + (+p[1]))); refaz(); };
+  let pinta = null;
+  PE.OUVE.mouseup = function(){ if(!pinta) return; const qual = pinta; pinta = null; if(qual === 'grade') refaz(); else { const y = window.scrollY; PE.render(); window.scrollTo(0, y); } };
+  function ligaGrade(id, qual){
+    const g = PE.$('#' + id); if(!g) return;
+    const marca = function(c){
+      const a = A(), d = +c.dataset.d, i = +c.dataset.i, p = qual === 'grade' ? ST.pincel || 'e' : ST.pincelHoje || 'h';
+      const alvo = qual === 'grade' ? a.grade : (a.hoje = a.hoje || { grade: Array(7).fill('.'.repeat(PE.SLOTS)) }).grade;
+      const gr = alvo[d].split(''); gr[i] = p; alvo[d] = gr.join('');
+      c.className = 'cel' + (i % 2 ? '' : ' h') + (p !== '.' ? ' ' + p : '');
+      c.style.background = qual === 'hoje' && p !== '.' ? PE.corHoje(p, a) : '';
+    };
+    let ult = null;
+    const ate = function(c){
+      const d = c.dataset.d, i = +c.dataset.i, de = ult && ult.d === d ? ult.i : i;
+      for(let k = Math.min(de, i); k <= Math.max(de, i); k++){ const x = k === i ? c : g.querySelector('.cel[data-d="' + d + '"][data-i="' + k + '"]'); if(x) marca(x); }
+      ult = { d: d, i: i };
+    };
+    g.addEventListener('mousedown', function(ev){ const c = ev.target.closest('.cel'); if(!c) return; pinta = qual; ult = null; ate(c); ev.preventDefault(); });
+    g.addEventListener('mouseover', function(ev){ if(pinta !== qual) return; const c = ev.target.closest('.cel'); if(c) ate(c); });
+    // no celular: tocar pinta meia hora; segurar e arrastar pinta várias; deslizar rápido rola a página
+    let tq = null;
+    const celEm = function(t){ const e = document.elementFromPoint(t.clientX, t.clientY), c = e && e.closest('.cel'); return c && g.contains(c) ? c : null; };
+    g.addEventListener('touchstart', function(ev){
+      const c = ev.target.closest('.cel'); if(!c || ev.touches.length > 1){ if(tq) clearTimeout(tq.h); tq = null; return; }
+      const t = ev.touches[0], x = tq = { c: c, x: t.clientX, y: t.clientY, on: false };
+      x.h = setTimeout(function(){ if(tq === x){ x.on = true; ult = null; ate(c); } }, 230);
+    }, { passive: true });
+    g.addEventListener('touchmove', function(ev){
+      if(!tq) return; const t = ev.touches[0];
+      if(!tq.on){ if(Math.abs(t.clientX - tq.x) + Math.abs(t.clientY - tq.y) > 9){ clearTimeout(tq.h); tq = null; } return; }
+      ev.preventDefault(); const c = celEm(t); if(c) ate(c);
+    }, { passive: false });
+    const solta = function(ev){
+      if(!tq) return; const x = tq; tq = null; clearTimeout(x.h);
+      if(ev.cancelable) ev.preventDefault();          // sem o clique de mouse que o celular simula depois do toque
+      if(!x.on && ev.type === 'touchcancel') return;
+      if(!x.on) marca(x.c);
+      if(qual === 'grade') refaz(); else PE.render();
+    };
+    g.addEventListener('touchend', solta); g.addEventListener('touchcancel', solta);
+  }
+
+  // ── 4. como você estuda hoje (opcional): só para a diretora ver de onde a pessoa parte ──
+  ETAPA.hoje = function(a){
+    const x = a.hoje || { grade: Array(7).fill('.'.repeat(PE.SLOTS)) };
+    let h = cab('Mostre como você estuda hoje (opcional)', 'Pinte a sua semana de hoje com a cor de cada matéria, e a revisão, se você faz. O plano não copia esta grade: ela mostra à diretora pedagógica de onde você parte, para comparar com o plano novo.');
+    const ch = Object.keys(PE.HOJE_PINCEL);
+    h += '<div class="pe-pinceis"><span class="pe-rot" style="margin:0 .4rem 0 0">Pincel</span><div class="pe-ops">' + ch.concat(['.']).map(function(c){
+      const on = (ST.pincelHoje || 'h') === c;
+      return '<button class="pe-chip' + (on ? ' on' : '') + '" data-acao="pincelHoje" data-v="' + c + '"><span class="sw" style="background:' + (c === '.' ? 'transparent' : PE.corHoje(c, a)) + ';border:1px solid var(--border-strong)"></span>' + (c === '.' ? 'Apagar' : esc(PE.nomeHoje(c, a))) + '</button>';
+    }).join('') + '</div></div>';
+    h += gradeHtml('gradeHoje', x.grade, PE.ordemSemana(a), function(c){ return PE.corHoje(c, a); });
+    const tot = {}; x.grade.forEach(function(g){ g.split('').forEach(function(c){ if(c !== '.') tot[c] = (tot[c] || 0) + 30; }); });
+    if(Object.keys(tot).length) h += '<div class="pe-preenche" style="margin-top:.8rem">' + Object.keys(tot).map(function(c){ return '<span><i class="pe-bola" style="background:' + PE.corHoje(c, a) + '"></i>' + esc(PE.nomeHoje(c, a)) + ': <b>' + hm(tot[c]) + '</b></span>'; }).join('') + '</div>';
+    // ponto 14, com as palavras do dono: as duas primeiras podem ir juntas (eram caixas na v3); as duas últimas são sozinhas
+    const q = a.questoesPrep, obj = q === 'objetivas' || q === 'ambas', disc = q === 'discursivas' || q === 'ambas';
+    h += bloco('Você faz questões durante a preparação?', 'Pode marcar as duas primeiras juntas. A resposta muda o bloco de questões no fim de cada unidade, e a diretora vê o que você marcou.',
+      '<div class="pe-ops">' + op('questoesPrep', 'objetivas', obj, ROT.questoesPrep.objetivas) + op('questoesPrep', 'discursivas', disc, ROT.questoesPrep.discursivas) +
+      op('questoesPrep', 'poucas', q === 'poucas', ROT.questoesPrep.poucas) + op('questoesPrep', 'nao', q === 'nao', ROT.questoesPrep.nao) + '</div>' + efeitoQuestoes(a));
+    return h;
+  };
+  // o que a resposta muda no plano (decisão do dono, 11/12: quem não faz questões começa pelos itens de provas
+  // anteriores, que são menos). As médias são das 58 unidades com itens contados (dados-aulas.js, AULAS_UN.it).
+  const mediaItens = function(){
+    const L = Object.keys(window.PlanoDados.AULAS_UN || {}).map(function(k){ return window.PlanoDados.AULAS_UN[k].it; }).filter(Boolean);
+    if(!L.length) return null;
+    const m = function(f){ return Math.round(L.reduce(function(t, it){ return t + f(it); }, 0) / L.length); };
+    return { prova: m(function(it){ return it[0]; }), todos: m(function(it){ return it[0] + it[3]; }), n: L.length };
+  };
+  function efeitoQuestoes(a){
+    const md = mediaItens(), nao = a.questoesPrep === 'nao';
+    const num = md ? (nao ? ' Em média, ' + md.prova + ' itens por unidade, em vez de ' + md.todos + '.' : ' Em média, ' + md.todos + ' itens por unidade.') : '';
+    return '<p class="pe-efeito"><b>No seu plano:</b> ' + (nao ? 'o bloco de questões de cada unidade fica só com os itens de provas anteriores; os inéditos entram na próxima temporada.' :
+      a.questoesPrep ? 'cada unidade termina com todos os itens: os de provas anteriores e os inéditos.' : 'com "Não faço questões", cada unidade fica só com os itens de provas anteriores; nas outras respostas, com todos os itens (provas anteriores e inéditos).') + num + '</p>';
+  }
+  PE.efeitoQuestoes = efeitoQuestoes;
+  PE.ACOES.questoesPrep = function(b){
+    const a = A(), v = b.dataset.v, q = a.questoesPrep;
+    let obj = q === 'objetivas' || q === 'ambas', disc = q === 'discursivas' || q === 'ambas';
+    if(v === 'objetivas') obj = !obj; else if(v === 'discursivas') disc = !disc; else { a.questoesPrep = v; refaz(); return; }
+    a.questoesPrep = obj && disc ? 'ambas' : obj ? 'objetivas' : disc ? 'discursivas' : null;
+    refaz();
+  };
+
+  // ── 5. datas suas e feriados ──
+  // os feriados nacionais na próxima vez que cada um cai, a partir de 'ref' (o começo do plano ou hoje), na ordem
+  // do calendário; o Carnaval tem 2 dias
+  PE.listaFeriados = function(ref){
+    const a0 = M.D(ref).getFullYear(), por = {};
+    [a0, a0 + 1].forEach(function(ano){
+      const f = M.feriados(ano), aqui = {};
+      Object.keys(f).sort().forEach(function(k){ if(k >= ref) (aqui[f[k]] = aqui[f[k]] || []).push(k); });
+      Object.keys(aqui).forEach(function(n){ if(!por[n]) por[n] = aqui[n]; });
+    });
+    return Object.keys(por).map(function(n){ return { nome: n, dias: por[n] }; }).sort(function(x, y){ return x.dias[0] < y.dias[0] ? -1 : 1; });
+  };
+  ETAPA.datas = function(a){
+    const c = ST.cal2 = ST.cal2 || { mes: PE.HOJE.slice(0, 7), a: null, b: null };
+    let h = cab('Datas suas', 'A vida não é só estudo e trabalho: ela é imprevisível, e as pausas também fazem parte de um plano que funciona. Marque aqui as datas que você já sabe que não pode estudar: uma viagem, uma cirurgia, um casamento, um aniversário. Dá para pôr datas novas depois, com o plano pronto: ele se refaz.');
+    h += '<p class="pe-mini" style="margin:-.6rem 0 1rem">Clique no primeiro dia e depois no último; para um dia só, clique duas vezes no mesmo dia. A folga de toda semana não entra aqui: ela já está na sua semana (o dia que você não pintou).</p>';
+    h += '<div class="pe-cal2" id="cal2">' + [0, 1].map(function(k){ return mesHtml(a, c, k); }).join('') + '</div>';
+    h += '<div class="pe-tres" style="align-items:end;margin-top:1rem"><div class="field"><label class="label" for="dtNome">Nome</label><input class="pe-in" id="dtNome" placeholder="ex.: Viagem a Recife"></div>' +
+      '<div class="field"><label class="label">Período</label><div class="pe-in" style="color:var(--text-dim)">' + (c.a ? PE.dataCurta(c.a) + (c.b && c.b !== c.a ? ' a ' + PE.dataCurta(c.b) : ' (um dia)') : 'escolha no calendário') + '</div></div>' +
+      '<div class="field"><label class="pe-caixa"><input type="checkbox" id="dtAnual"><span>repete todo ano</span></label><button class="btn-primary btn-sm" style="margin-top:.5rem" data-acao="poeData">Adicionar a data</button></div></div>';
+    h += bloco('As suas datas', '', a.datas.length ? '<ul class="pe-lista">' + a.datas.map(function(d, i){ return '<li><span class="sg">' + (d.anual ? 'todo ano' : '') + '</span><span class="pe-grow">' + esc(d.nome) + ' · ' + PE.dataCurta(d.de) + (d.ate !== d.de ? ' a ' + PE.dataCurta(d.ate) : '') + '</span><a class="pe-link" data-acao="tiraData" data-v="' + i + '">Remover</a></li>'; }).join('') + '</ul>' : '<p class="pe-mini">Nenhuma.</p>');
+    const fm = a.feriadosModo || (a.feriados === false ? 'sim' : 'nao'), ref = a.inicio && a.inicio > PE.HOJE ? a.inicio : PE.HOJE;
+    // ponto 15: uma lista suspensa com Sim / Em alguns / Não (pedido do dono); "Em alguns" abre os feriados para marcar
+    let fer = '<select class="pe-in pe-fer-dd" aria-label="Estuda nos feriados nacionais?" data-muda="ferModo">' + ['sim', 'alguns', 'nao'].map(function(k){ return '<option value="' + k + '"' + (fm === k ? ' selected' : '') + '>' + ROT.feriadosModo[k] + '</option>'; }).join('') + '</select>';
+    if(fm === 'alguns'){
+      const est = a.feriadosEstuda || [];
+      fer += '<p class="pe-mini" style="margin:1rem 0 .6rem">Marque os feriados em que você <b>estuda</b>. Nos outros, o plano não põe estudo. As datas são as da próxima vez que cada feriado cai; nos outros anos, vale a mesma escolha.</p><div class="pe-fer">' +
+        PE.listaFeriados(ref).map(function(f){ return '<label class="pe-caixa"><input type="checkbox" data-muda="ferEstuda" data-v="' + esc(f.nome) + '"' + (est.indexOf(f.nome) >= 0 ? ' checked' : '') + '><span>' + esc(f.nome) + ' <span class="pe-mini">· ' + f.dias.map(PE.dataCurta).join(' e ') + '</span></span></label>'; }).join('') + '</div>';
+    }
+    h += bloco('Estuda nos feriados nacionais (Carnaval, Sexta-feira Santa e Corpus Christi incluídos)?', '', fer);
+    return h;
+  };
+  function mesHtml(a, c, k){
+    const p = c.mes.split('-'), d1 = new Date(+p[0], +p[1] - 1 + k, 1, 12), ano = d1.getFullYear(), mes = d1.getMonth(), n = new Date(ano, mes + 1, 0).getDate();
+    let h = '<div class="mes"><h5>' + (k === 0 ? '<button data-acao="calMes" data-v="-1" aria-label="Mês anterior">‹</button>' : '<span></span>') + PE.MESES[mes].charAt(0).toUpperCase() + PE.MESES[mes].slice(1) + ' de ' + ano + (k === 1 ? '<button data-acao="calMes" data-v="1" aria-label="Próximo mês">›</button>' : '<span></span>') + '</h5><div class="gr">' +
+      PE.DIAS.map(function(x){ return '<span class="wd">' + x.slice(0, 1) + '</span>'; }).join('');
+    for(let i = 0; i < d1.getDay(); i++) h += '<span class="d fora"></span>';
+    for(let dd = 1; dd <= n; dd++){
+      const key = M.iso(new Date(ano, mes, dd, 12)), tem = M.folga({ datas: a.datas, feriados: false }, M.D(key));
+      const cls = (M.feriado(M.D(key)) ? ' fer' : '') + (tem ? ' tem' : '') + (key === c.a ? ' a' : '') + (key === c.b ? ' b' : '') + (c.a && c.b && key >= c.a && key <= c.b && c.a !== c.b ? ' in' : '');
+      h += '<span class="d' + cls + '" data-k="' + key + '" title="' + esc(M.feriado(M.D(key)) || (tem ? tem.nome : '')) + '">' + dd + '</span>';
+    }
+    return h + '</div></div>';
+  }
+  // redesenha sem perder a rolagem nem o que está digitado e ainda não foi gravado
+  const manter = function(ids){
+    const v = ids.map(function(i){ const e = PE.$('#' + i); return e ? (e.type === 'checkbox' ? e.checked : e.value) : null; }), y = window.scrollY;
+    PE.render(); window.scrollTo(0, y);
+    ids.forEach(function(i, k){ const e = PE.$('#' + i); if(e && v[k] != null){ if(e.type === 'checkbox') e.checked = v[k]; else e.value = v[k]; } });
+  };
+  function ligaCal(){
+    const el = PE.$('#cal2'); if(!el) return;
+    el.addEventListener('click', function(ev){
+      const d = ev.target.closest('.d[data-k]'); if(!d) return;
+      const c = ST.cal2, k = d.dataset.k;
+      if(!c.a || c.b){ c.a = k; c.b = null; } else if(k < c.a){ c.a = k; } else c.b = k;
+      manter(['dtNome', 'dtAnual']);
+    });
+    el.addEventListener('mouseover', function(ev){
+      const d = ev.target.closest('.d[data-k]'), c = ST.cal2; if(!d || !c.a || c.b) return;
+      PE.$$('.d[data-k]', el).forEach(function(x){ x.classList.toggle('in', x.dataset.k > c.a && x.dataset.k <= d.dataset.k); });
+    });
+  }
+  PE.ACOES.calMes = function(b){ const p = ST.cal2.mes.split('-'), d = new Date(+p[0], +p[1] - 1 + (+b.dataset.v), 1, 12); ST.cal2.mes = M.iso(d).slice(0, 7); manter(['dtNome', 'dtAnual']); };
+  PE.ACOES.poeData = function(){
+    const c = ST.cal2, a = A(), nome = (PE.$('#dtNome').value || '').trim() || 'Data sua';
+    if(!c.a){ PE.toast('Escolha o dia (ou o primeiro e o último) no calendário.'); return; }
+    a.datas.push({ de: c.a, ate: c.b || c.a, nome: nome, anual: PE.$('#dtAnual').checked });
+    ST.cal2 = { mes: c.mes, a: null, b: null };
+    PE.recalcular('Data nova: ' + nome + '.', true); PE.render();
+    PE.toast(PE.aviso || 'Data registrada.');
+  };
+  PE.ACOES.tiraData = function(b){ const a = A(); const x = a.datas.splice(+b.dataset.v, 1)[0]; PE.recalcular('Você tirou a data "' + x.nome + '".', true); PE.render(); };
+  PE.ACOES.ferModo = function(b){ const a = A(); a.feriadosModo = b.value || b.dataset.v; a.feriadosEstuda = a.feriadosEstuda || []; refaz(); };
+  PE.ACOES.ferEstuda = function(b){
+    const a = A(), l = a.feriadosEstuda = (a.feriadosEstuda || []).slice(), i = l.indexOf(b.dataset.v);
+    if(b.checked && i < 0) l.push(b.dataset.v); else if(!b.checked && i >= 0) l.splice(i, 1);
+    PE.recalcular(null, true);
+  };
+
+  // ── 6. materiais: Falcon, cursos do mercado (por empresa, sem link de ninguém) e livros da bibliografia ──
+  const refC = function(id){ return PE.ADM.cursos.find(function(x){ return x.id === id; }); };
+  const matsDe = function(c){ const r = c.ref ? refC(c.ref) : null; return c.mats || (r ? r.mats : []); };
+  // as empresas, com o parceiro no topo e o resto em ordem alfabética
+  function empresas(){
+    const g = {};
+    PE.ADM.cursos.forEach(function(c){ (g[c.empresa] = g[c.empresa] || []).push(c); });
+    const parc = function(n){ return g[n].some(function(c){ return c.parceiro; }) ? 1 : 0; };
+    return Object.keys(g).sort(function(x, y){ return (parc(y) - parc(x)) || x.localeCompare(y, 'pt'); }).map(function(n){ return { nome: n, linhas: g[n], parceiro: !!parc(n) }; });
+  }
+  // a matéria já está num combo marcado da mesma empresa?
+  function noCombo(a, r){
+    return (a.cursos || []).some(function(c){ const x = c.ref ? refC(c.ref) : null; return x && x.tipo === 'combo' && x.empresa === r.empresa && r.mats.every(function(s){ return matsDe(c).indexOf(s) >= 0; }); });
+  }
+  const marcado = function(a, r){ return (a.cursos || []).some(function(c){ return c.ref === r.id; }) || (r.tipo === 'materia' && noCombo(a, r)); };
+  const TIPO_ROT = { combo: 'combo', plataforma: 'sem aulas' };
+  function linhaCurso(a, r){
+    const dentro = r.tipo === 'materia' && noCombo(a, r);
+    return '<li class="pe-emp-li' + (r.tipo === 'materia' ? ' mat' : '') + '"><label class="pe-caixa"><input type="checkbox" data-muda="cursoMarca" data-v="' + r.id + '"' + (marcado(a, r) ? ' checked' : '') + '>' +
+      '<span><span class="pe-emp-tag">' + (r.tipo === 'materia' ? r.mats.join(' + ') : TIPO_ROT[r.tipo]) + '</span>' + esc(r.curso) +
+      (r.prof && r.tipo === 'materia' ? ' <span class="pe-mini">· ' + esc(r.prof) + '</span>' : '') +
+      (r.tipo !== 'materia' && r.mats.length ? ' <span class="pe-mini">· ' + (r.mats.length === TODAS.length ? 'todas as matérias' : r.mats.join(', ')) + '</span>' : '') +
+      (r.nota ? ' <span class="pe-mini">· ' + esc(r.nota) + '</span>' : '') + (dentro ? ' <span class="pe-mini pe-verde">· no combo que você marcou</span>' : '') + '</span></label></li>';
+  }
+  function blocoEmpresa(a, e, q){
+    const prin = e.linhas.find(function(x){ return x.principal; }), casa = function(x){ return !q || (e.nome + ' ' + x.curso + ' ' + x.prof + ' ' + x.mats.map(function(s){ return s + ' ' + PE.NOME[s]; }).join(' ')).toLowerCase().indexOf(q) >= 0; };
+    const nomeCasa = q && e.nome.toLowerCase().indexOf(q) >= 0, linhas = e.linhas.filter(function(x){ return x !== prin && (nomeCasa || casa(x)); });
+    if(q && !nomeCasa && !linhas.length && !(prin && casa(prin))) return '';
+    const usa = e.linhas.some(function(x){ return marcado(a, x); }), aberta = !!q || usa || (ST.empAberta || {})[e.nome];
+    const ordem = function(x){ return x.tipo === 'combo' ? -2 : x.tipo === 'plataforma' ? -1 : TODAS.indexOf(x.mats[0]); };
+    linhas.sort(function(x, y){ return ordem(x) - ordem(y); });
+    const sub = prin ? (prin.tipo === 'plataforma' ? 'plataforma de questões e mentoria, sem aulas: não conta como curso de nenhuma matéria' : 'marcar a empresa marca o combo ' + prin.curso + ' (' + (prin.mats.length === TODAS.length ? 'todas as matérias' : prin.mats.join(', ')) + ')')
+      : e.linhas[0].quem === 'professor' ? 'professor' : 'só ' + Array.from(new Set([].concat.apply([], e.linhas.map(function(x){ return x.mats; })))).map(curto).join(', ');
+    let h = '<div class="pe-emp' + (aberta ? ' aberta' : '') + (e.parceiro ? ' parceiro' : '') + '"><div class="pe-emp-h">' +
+      (linhas.length ? '<button class="pe-emp-seta" data-acao="empAbre" data-v="' + esc(e.nome) + '" aria-expanded="' + aberta + '" aria-label="' + (aberta ? 'Recolher' : 'Abrir') + ' os cursos de ' + esc(e.nome) + '">' + SVG_SETA + '</button>' : '<span class="pe-emp-seta"></span>') +
+      (prin ? '<label class="pe-caixa pe-emp-nome"><input type="checkbox" data-muda="cursoMarca" data-v="' + prin.id + '"' + (marcado(a, prin) ? ' checked' : '') + '><span><b>' + esc(e.nome) + '</b><span class="pe-mini">' + esc(sub) + '</span></span></label>'
+        : '<div class="pe-emp-nome"><b>' + esc(e.nome) + '</b><span class="pe-mini">' + esc(sub) + '</span></div>') +
+      (e.parceiro ? '<span class="pe-tag ok">Parceiro</span>' : '') + '<span class="pe-mini pe-emp-n">' + e.linhas.length + (e.linhas.length === 1 ? ' curso' : ' cursos') + '</span></div>';
+    if(aberta && linhas.length) h += '<ul class="pe-emp-l">' + linhas.map(function(x){ return linhaCurso(a, x); }).join('') + '</ul>';
+    return h + '</div>';
+  }
+  // o cartão do curso que a pessoa marcou: nome no plano, o link dela (atalho) e a capa
+  function cartaoCurso(a, c, i){
+    const r = c.ref ? refC(c.ref) : null, base = r ? r.mats : c.mats || [], usa = matsDe(c), ed = ST.cursoEdita === i, nome = c.nome || (r ? r.curso : c.livre);
+    let h = '<li class="pe-meu"><span class="pe-meu-capa' + (c.capa ? ' tem' : '') + '"' + (c.capa ? ' style="background-image:url(' + PE.cssUrl(c.capa) + ')"' : '') + '>' + (c.capa ? '' : esc((r ? r.empresa : nome).slice(0, 2))) + '</span><div class="pe-grow">' +
+      '<b>' + esc(nome) + '</b> <span class="pe-mini">· ' + esc(r ? r.empresa : 'escrito por você') + '</span>' +
+      (base.length ? '<div class="pe-ops pe-ops-mini">' + base.map(function(s){ return '<button class="pe-chip' + (usa.indexOf(s) >= 0 ? ' on' : '') + '" data-acao="cursoMat" data-v="' + i + '|' + s + '">' + s + '</button>'; }).join('') + '<span class="pe-mini">as matérias em que você usa o curso</span></div>'
+        : '<div class="pe-mini">Sem aulas: não conta como curso de nenhuma matéria. Fica no seu plano como ferramenta.</div>') +
+      (c.link && !ed ? '<div class="pe-mini">' + SVG_LINK + ' seu atalho: ' + esc(c.link) + '</div>' : '');
+    if(ed) h += '<div class="pe-meu-ed"><div class="field"><label class="label">Nome no seu plano</label><input class="pe-in" value="' + esc(nome) + '" data-muda="cursoCampo" data-v="' + i + '|nome"></div>' +
+      '<div class="field"><label class="label">Seu atalho para o curso</label><input class="pe-in" value="' + esc(c.link || '') + '" placeholder="Cole o link da sua área de aluno" data-muda="cursoCampo" data-v="' + i + '|link"><span class="field-help">É o seu link: o cartão do curso no seu plano abre direto ali.</span></div>' +
+      '<div class="field"><span class="label">Capa</span><div class="pe-capa-ed">' + (c.capa ? '<span class="pe-capa-prev" style="background-image:url(' + PE.cssUrl(c.capa) + ')" role="img" aria-label="A capa do seu curso"></span>' : '') +
+      '<label class="btn-ghost btn-sm">' + (c.capa ? 'Trocar a imagem' : 'Escolher uma imagem') + '<input type="file" accept="image/*" data-muda="cursoCapa" data-v="' + i + '"></label>' + (c.capa ? '<a class="pe-link" data-acao="cursoSemCapa" data-v="' + i + '">Tirar</a>' : '') + '</div>' +
+      '<span class="field-help">Uma foto ou um print da capa do seu curso. Ela aparece no Meu plano e na ficha da matéria.</span></div></div>';
+    return h + '</div><div class="pe-meu-acts"><a class="pe-link" data-acao="cursoEdita" data-v="' + i + '">' + (ed ? 'Pronto' : 'Editar o cartão') + '</a><a class="pe-link" data-acao="tiraCurso" data-v="' + i + '">Remover</a></div></li>';
+  }
+  ETAPA.materiais = function(a){
+    let h = cab('Seus materiais', 'O que você tem da Falcon entra com as unidades. O resto entra pela estrutura da Falcon, capítulo por capítulo, e você estuda pelo curso ou pelo livro que indicar aqui.');
+    h += bloco('Na Falcon', 'Já vem marcado o que você tem. Desmarque a matéria que você prefere estudar por outro material.', '<div class="pe-ops">' + PE.MATS.map(function(s){ return op('falcon', s, !!a.falcon[s], curto(s)); }).join('') + op('banco', '1', !!a.banco, 'Banco de questões', 'todas as provas, por tema') + '</div>');
+    h += bloco('Por onde você estuda cada matéria', 'Marque a Falcon acima e veja a matéria mudar de lugar.', PE.FORM_PROFUNDIDADE(a));
+    // cursos
+    let cu = (a.cursos || []).length ? '<span class="pe-rot">Os seus cursos</span><ul class="pe-lista pe-meus">' + a.cursos.map(function(c, i){ return cartaoCurso(a, c, i); }).join('') + '</ul>' : '<p class="pe-mini">Nenhum curso de fora.</p>';
+    const q = (ST.buscaCurso || '').toLowerCase().trim();
+    const lista = empresas().map(function(e){ return blocoEmpresa(a, e, q); }).filter(Boolean);
+    cu += '<div class="pe-busca"><div class="input-group">' + SVG_BUSCA + '<input class="input" id="buscaCurso" data-muda="buscaCurso" value="' + esc(ST.buscaCurso || '') + '" placeholder="Procure por empresa, professor, curso ou matéria (ex.: Clipping, Goyena, Economia)"></div>' +
+      '<div class="pe-emps">' + (lista.join('') || '<p class="pe-mini" style="padding:.8rem 0">Nenhum curso com esse nome. Escreva o seu abaixo.</p>') + '</div></div>';
+    cu += '<div class="pe-livre"><span class="pe-rot">Não achou? Escreva o seu</span><div class="pe-duas"><input class="pe-in" id="cursoLivre" placeholder="Nome do curso e da empresa"><input class="pe-in" id="cursoLink" placeholder="Seu atalho para o curso (opcional)"></div>' +
+      '<div class="pe-ops pe-ops-mini" style="margin-top:.6rem">' + TODAS.map(function(s){ return '<button class="pe-chip' + ((ST.matsLivre || []).indexOf(s) >= 0 ? ' on' : '') + '" data-acao="matLivre" data-v="' + s + '">' + s + '</button>'; }).join('') + '</div>' +
+      '<div class="pe-acts" style="margin-top:.6rem"><button class="btn-secondary btn-sm" data-acao="poeLivre">Adicionar o curso</button></div></div>';
+    h += bloco('Cursos de fora', 'Marque a empresa para marcar o combo inteiro, ou abra a lista e marque só as matérias que você tem. A lista é cuidada pela equipe da Falcon.', cu);
+    // livros
+    let lv = (a.livros || []).length ? '<ul class="pe-livros">' + a.livros.map(function(l, i){
+      const o = l.id ? PE.livroDe(l.id) : null;
+      return '<li>' + (o ? PE.capaLivro(o, 44) : '<span class="pe-capa pe-capa-vazia" style="width:44px;height:66px"></span>') + '<div class="pe-grow"><b>' + esc(o ? o.t : l.livre) + '</b>' +
+        '<div class="pe-mini">' + (o ? esc(o.a) + (o.y ? ', ' + o.y : '') + ' · ' + o.m.join(' · ') : 'escrito por você · ' + (l.mats || []).join(' · ')) + '</div></div><a class="pe-link" data-acao="tiraLivro" data-v="' + i + '">Remover</a></li>';
+    }).join('') + '</ul>' : '<p class="pe-mini">Nenhum livro ainda.</p>';
+    const ql = (ST.buscaLivro || '').toLowerCase().trim();
+    const tem = function(id){ return (a.livros || []).some(function(l){ return String(l.id) === String(id); }); };
+    const livros = ql.length >= 2 ? window.PlanoDados.BIBLIO.obras.filter(function(o){ return (o.t + ' ' + o.st + ' ' + o.a + ' ' + o.m.join(' ')).toLowerCase().indexOf(ql) >= 0; }).slice(0, 12) : [];
+    const etq = ql.length >= 2 ? PE.ADM.livrosEtiqueta.filter(function(e){ return e.t.toLowerCase().indexOf(ql) >= 0; }) : [];
+    lv += '<div class="pe-busca"><div class="input-group">' + SVG_BUSCA + '<input class="input" id="buscaLivro" data-muda="buscaLivro" value="' + esc(ST.buscaLivro || '') + '" placeholder="Procure no banco de bibliografia: título, autor ou matéria (ex.: Boris Fausto, Caio Prado, GEO)"></div>' +
+      (ql.length >= 2 ? '<ul class="pe-livros pe-achados">' + livros.map(function(o){
+        return '<li>' + PE.capaLivro(o, 44) + '<div class="pe-grow"><b>' + esc(o.t) + '</b>' + (o.st ? '<div class="pe-mini">' + esc(o.st) + '</div>' : '') + '<div class="pe-mini">' + esc(o.a) + (o.y ? ', ' + o.y : '') + ' · ' + o.m.join(' · ') + '</div></div>' +
+          (tem(o.id) ? '<span class="pe-tag ok">Adicionado</span>' : '<button class="btn-secondary btn-sm" data-acao="poeLivro" data-v="' + o.id + '">Adicionar</button>') + '</li>';
+      }).join('') + etq.map(function(e){ return '<li><span class="pe-capa pe-capa-vazia" style="width:44px;height:66px"></span><div class="pe-grow"><b>' + esc(e.t) + '</b><div class="pe-mini">etiqueta de ' + e.n + (e.n === 1 ? ' aluno' : ' alunos') + ' · ' + e.mats.join(' · ') + '</div></div><button class="btn-secondary btn-sm" data-acao="poeEtiqueta" data-v="' + esc(e.t) + '">Adicionar</button></li>'; }).join('') +
+        (livros.length || etq.length ? '' : '<li><span class="pe-mini">Nenhum livro com esse nome no banco. Escreva o seu abaixo.</span></li>') + '</ul>' :
+        '<p class="pe-mini" style="margin-top:.5rem">As ' + window.PlanoDados.BIBLIO.obras.length + ' obras do banco de bibliografia da Falcon. As que ainda não têm capa aparecem com o título e o autor no lugar da capa. Digite pelo menos duas letras.</p>') + '</div>';
+    lv += '<div class="pe-livre"><span class="pe-rot">Não está no banco? Escreva o livro</span><input class="pe-in" id="livroLivre" placeholder="Título e autor"><div class="pe-ops pe-ops-mini" style="margin-top:.6rem">' +
+      TODAS.map(function(s){ return '<button class="pe-chip' + ((ST.matsLivro || []).indexOf(s) >= 0 ? ' on' : '') + '" data-acao="matLivro" data-v="' + s + '">' + s + '</button>'; }).join('') + '</div>' +
+      '<div class="pe-acts" style="margin-top:.6rem"><button class="btn-secondary btn-sm" data-acao="poeLivroLivre">Adicionar o livro</button></div></div>';
+    h += bloco('Livros', 'Para a matéria que não tem curso, o plano indica o livro que você escolher.', lv);
+    // v5: sai "Você estuda mais por" (manuais ou bibliografia): não mudava o plano; o tempo de leitura vem do teste de ritmo
+    const aq = a.aquisicao || [];
+    h += bloco('Como você pretende conseguir os livros?', 'Marque todos os jeitos que valem para você. A diretora pedagógica leva isso em conta quando sugere um livro.',
+      '<div class="pe-fer">' + Object.keys(ROT.aquisicao).map(function(k){ return caixa('aquisicao', k, aq.indexOf(k) >= 0, ROT.aquisicao[k]); }).join('') + '</div>');
+    h += bloco('Para o que não tem curso nem livro, você estuda por', '', '<input class="pe-in" data-muda="material" value="' + esc(a.material) + '">');
+    return h;
+  };
+  const foco = function(id){ const i = PE.$('#' + id); if(i){ i.focus(); i.setSelectionRange(i.value.length, i.value.length); } };
+  PE.ACOES.falcon = function(b){ const a = A(); a.falcon = Object.assign({}, a.falcon); a.falcon[b.dataset.v] = !a.falcon[b.dataset.v]; PE.A()._falconEscolheu = true; refaz(); };
+  PE.ACOES.banco = function(){ const a = A(); a.banco = !a.banco; a._bancoEscolheu = true; refaz(); };
+  PE.ACOES.buscaCurso = function(b){ ST.buscaCurso = b.value; const y = window.scrollY; PE.render(); window.scrollTo(0, y); foco('buscaCurso'); };
+  PE.ACOES.buscaLivro = function(b){ ST.buscaLivro = b.value; const y = window.scrollY; PE.render(); window.scrollTo(0, y); foco('buscaLivro'); };
+  PE.ACOES.empAbre = function(b){ ST.empAberta = ST.empAberta || {}; ST.empAberta[b.dataset.v] = !ST.empAberta[b.dataset.v]; const y = window.scrollY; PE.render(); window.scrollTo(0, y); };
+  // marcar e desmarcar: a empresa (combo principal), outro combo, uma plataforma ou o curso de uma matéria
+  PE.ACOES.cursoMarca = function(b){
+    const a = A(), r = refC(b.dataset.v), L = a.cursos = a.cursos || [], meu = L.findIndex(function(c){ return c.ref === r.id; });
+    if(r.tipo !== 'materia'){
+      if(meu >= 0) L.splice(meu, 1);
+      else {
+        L.push({ ref: r.id });
+        // as matérias que o combo já cobre deixam de ser linhas soltas
+        if(r.tipo === 'combo') a.cursos = L.filter(function(c){ const x = c.ref ? refC(c.ref) : null; return !(x && x.tipo === 'materia' && x.empresa === r.empresa && x.mats.every(function(s){ return r.mats.indexOf(s) >= 0; })); });
+      }
+    } else if(meu >= 0) L.splice(meu, 1);
+    else if(noCombo(a, r)){
+      // a matéria estava dentro de um combo: sai só ela (o combo fica com as outras)
+      a.cursos = L.filter(function(c){
+        const x = c.ref ? refC(c.ref) : null; if(!(x && x.tipo === 'combo' && x.empresa === r.empresa)) return true;
+        c.mats = matsDe(c).filter(function(s){ return r.mats.indexOf(s) < 0; }); return c.mats.length > 0;
+      });
+    } else {
+      // a matéria cabe num combo marcado da mesma empresa (que estava sem ela): volta para o combo
+      const cb = L.find(function(c){ const x = c.ref ? refC(c.ref) : null; return x && x.tipo === 'combo' && x.empresa === r.empresa && r.mats.every(function(s){ return x.mats.indexOf(s) >= 0; }); });
+      if(cb){ const x = refC(cb.ref), m = matsDe(cb).concat(r.mats.filter(function(s){ return matsDe(cb).indexOf(s) < 0; })); cb.mats = m.length === x.mats.length ? undefined : x.mats.filter(function(s){ return m.indexOf(s) >= 0; }); if(!cb.mats) delete cb.mats; }
+      else L.push({ ref: r.id });
+    }
+    refaz();
+  };
+  PE.ACOES.cursoMat = function(b){
+    const v = b.dataset.v.split('|'), c = A().cursos[+v[0]];
+    const l = matsDe(c).slice(), i = l.indexOf(v[1]); if(i >= 0) l.splice(i, 1); else l.push(v[1]);
+    c.mats = l; refaz();
+  };
+  PE.ACOES.cursoEdita = function(b){ ST.cursoEdita = ST.cursoEdita === +b.dataset.v ? null : +b.dataset.v; const y = window.scrollY; PE.render(); window.scrollTo(0, y); };
+  PE.ACOES.cursoCampo = function(b){
+    const v = b.dataset.v.split('|'), c = A().cursos[+v[0]], t = b.value.trim(), r = c.ref ? refC(c.ref) : null;
+    if(v[1] === 'nome'){ if(c.ref){ c.nome = t && t !== r.curso ? t : undefined; } else c.livre = t || c.livre; } else c[v[1]] = v[1] === 'link' ? PE.urlSegura(t) : t;
+    const y = window.scrollY; PE.render(); window.scrollTo(0, y);
+  };
+  // a capa vem do computador: a imagem é reduzida (600 px de largura, como as capas dos cursos da Falcon) e fica no plano
+  PE.ACOES.cursoCapa = function(b){
+    const f = b.files && b.files[0], c = A().cursos[+b.dataset.v]; if(!f || !c) return;
+    const fr = new FileReader();
+    fr.onload = function(){
+      const im = new Image();
+      im.onload = function(){
+        const k = Math.min(1, 440 / im.width), cv = document.createElement('canvas'); cv.width = Math.round(im.width * k); cv.height = Math.round(im.height * k);
+        cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height); c.capa = cv.toDataURL('image/jpeg', 0.74);
+        const y = window.scrollY; PE.render(); window.scrollTo(0, y); PE.toast('Capa salva. Ela aparece na ficha da matéria.');
+      };
+      im.onerror = function(){ PE.toast('Não deu para abrir essa imagem. Tente um arquivo JPG ou PNG.'); };
+      im.src = fr.result;
+    };
+    fr.readAsDataURL(f);
+  };
+  PE.ACOES.cursoSemCapa = function(b){ const c = A().cursos[+b.dataset.v]; delete c.capa; const y = window.scrollY; PE.render(); window.scrollTo(0, y); };
+  const alterna = function(chave){ return function(b){ const l = ST[chave] = ST[chave] || [], i = l.indexOf(b.dataset.v); if(i >= 0) l.splice(i, 1); else l.push(b.dataset.v); b.classList.toggle('on'); }; };
+  PE.ACOES.matLivre = alterna('matsLivre');
+  PE.ACOES.matLivro = alterna('matsLivro');
+  PE.ACOES.poeLivre = function(){ const n = PE.$('#cursoLivre').value.trim(); if(!n || !(ST.matsLivre || []).length){ PE.toast('Escreva o nome e marque as matérias do curso.'); return; } A().cursos.push({ livre: n, mats: ST.matsLivre.slice(), link: PE.urlSegura(PE.$('#cursoLink').value) }); ST.matsLivre = []; refaz(); };
+  PE.ACOES.tiraCurso = function(b){ A().cursos.splice(+b.dataset.v, 1); ST.cursoEdita = null; refaz(); };
+  PE.ACOES.poeLivro = function(b){ const a = A(); a.livros = a.livros || []; if(!a.livros.some(function(l){ return String(l.id) === b.dataset.v; })) a.livros.push({ id: b.dataset.v }); refaz(); };
+  PE.ACOES.poeEtiqueta = function(b){ const a = A(), e = PE.ADM.livrosEtiqueta.find(function(x){ return x.t === b.dataset.v; }); a.livros = a.livros || []; a.livros.push({ livre: e.t, mats: e.mats.slice() }); e.n++; refaz(); };
+  PE.ACOES.poeLivroLivre = function(){
+    const n = PE.$('#livroLivre').value.trim(); if(!n || !(ST.matsLivro || []).length){ PE.toast('Escreva o título e marque as matérias do livro.'); return; }
+    const a = A(); a.livros = a.livros || []; a.livros.push({ livre: n, mats: ST.matsLivro.slice() });
+    ST.matsLivro = []; refaz(); PE.toast('Livro adicionado.');
+  };
+  PE.ACOES.tiraLivro = function(b){ A().livros.splice(+b.dataset.v, 1); refaz(); };
+  PE.ACOES.material = function(b){ A().material = b.value; PE.recalcular(null, true); };
+  PE.ACOES.aquisicao = function(b){ const a = A(), l = a.aquisicao = (a.aquisicao || []).slice(), i = l.indexOf(b.dataset.v); if(b.checked && i < 0) l.push(b.dataset.v); else if(!b.checked && i >= 0) l.splice(i, 1); };
+
+  // ── 7. como você estuda: ciclos (Ubique ou os seus), flashcards, discursivas, questões antes e técnicas ──
+  const SIG_CICLO = { LPL: 'leitura', RED: 'redação' };
+  const nomeCiclo = function(s){ return SIG_CICLO[s] || curto(s); };
+  ETAPA.jeito = function(a){
+    let h = cab('Como você estuda');
+    const ub = PE.CICLOS.filter(function(c){ return !c.final; });
+    const txtUb = ub.map(function(c){ return 'ciclo ' + c.n + ' com ' + c.mats.map(nomeCiclo).join(', '); }).join('; ') + '; e a reta final. Português, inglês e o seu segundo idioma em todos';
+    let ci = '<div class="pe-duas">' + op('modo', 'ciclos', a.modo === 'ciclos', 'Em ciclos', 'poucas matérias por vez') + op('modo', 'integrado', a.modo === 'integrado', 'Integrado', 'todas as matérias na mesma semana, com um simulado a cada 4 semanas, e a reta final no fim') + '</div>';
+    if(a.modo === 'ciclos'){
+      const cm = a.ciclosModo || 'ubique';
+      ci += '<div class="pe-duas" style="margin-top:.8rem">' + op('ciclosModo', 'ubique', cm === 'ubique', ROT.ciclosModo.ubique, txtUb) + op('ciclosModo', 'meus', cm === 'meus', ROT.ciclosModo.meus, 'de 1 a 6 ciclos, cada um com o nome e as matérias que você quiser, idiomas inclusive') + '</div>';
+      ci += cm === 'meus' ? editorCiclos(a) : ciclosUbique(a);
+    }
+    h += bloco('Ciclos ou tudo junto', '', ci);
+    // flashcards
+    let fc = '<div class="pe-ops">' + ['falcon', 'anki', 'remnote', 'quizlet', 'outros', 'nao'].map(function(k){ return op('flash', k, a.flash === k, k === 'nao' ? 'Não uso' : NOME_FLASH[k].charAt(0).toUpperCase() + NOME_FLASH[k].slice(1)); }).join('') + '</div>';
+    if(a.flash !== 'nao'){
+      // o aviso aprovado; no passo das técnicas, a última frase fala da constância (ponto 9 do retorno 3)
+      fc += '<div class="pe-aviso" style="margin-top:.9rem"><div>' + esc(PE.AVISO_FC.replace(/\s*Por isso, hoje o plano deixa só a revisão, sem cards novos\.\s*$/, ' É por isso que ela é eficaz, e é por isso que pede constância.')) + '</div></div>';
+      if(a.flash !== 'falcon') fc += '<div class="pe-duas" style="margin-top:.8rem"><div class="field"><label class="label">Cartões por dia, em média</label><input class="pe-in" type="number" min="0" value="' + a.cartoes + '" data-muda="cartoes"></div><div class="field"><label class="label">Segundos por cartão, em média</label><input class="pe-in" type="number" min="5" value="' + a.segCarta + '" data-muda="segCarta"></div></div>' +
+        '<p class="pe-aviso at" style="margin-top:.8rem"><span>O plano não enxerga o aplicativo de fora: se a pilha mudar muito, atualize aqui.</span></p>';
+      fc += '<p class="pe-mini" style="margin-top:.6rem">No seu dia: ' + esc(PE.textoFolgaFC(a)) + '.' + (a.flash === 'falcon' ? ' A pilha segue os seus cartões na Falcon (1 min por cartão, conservador).' + (PE.NUM.flash != null ? ' Hoje: ' + PE.NUM.flash + (PE.NUM.flash === 1 ? ' cartão.' : ' cartões.') : '') : '') + '</p>';
+      const q = a.flashQuando || 'auto';
+      fc += '<div class="field" style="margin-top:1rem"><label class="label">Quando a revisão por flashcards acontece no seu dia?</label><div class="pe-ops">' +
+        op('flashQ', 'auto', q === 'auto', ROT.flashQuando.auto, 'até 5 h no dia: uma vez, no começo; com 6 h ou mais: também 15 min no fim') +
+        op('flashQ', 'cab', q === 'cab', ROT.flashQuando.cab, 'os que vencem hoje e os novos de ontem') + op('flashQ', 'fim', q === 'fim', ROT.flashQuando.fim, 'no fim do dia') + op('flashQ', 'duas', q === 'duas', ROT.flashQuando.duas, 'no começo e 15 min no fim, todo dia') + '</div>' +
+        '<span class="field-help">Nenhum estudo compara manhã, noite ou duas vezes. Escolha a hora em que você consegue fazer todo dia.</span></div>';
+    } else fc += '<p class="pe-mini" style="margin-top:.6rem">Sem flashcards, o plano põe 30 min de folha em branco (evocação) no começo de cada dia e uma revisão da semana de 4 h no seu último dia de estudo. No fim de cada bloco de matéria, todo mundo tem de 1 a 3 dias de revisão.</p>';
+    h += bloco('Flashcards', '', fc);
+    // discursivas, correção e questões antes
+    const dm = a.discModo || 'brainstorm', co = a.correcao;
+    h += bloco('Discursivas no estudo', 'No fim de cada unidade com discursiva de prova.', '<div class="pe-duas">' +
+      op('discModo', 'brainstorm', dm === 'brainstorm', 'Só o brainstorm agora (recomendado)', '20 min: ler o comando e listar argumentos e exemplos; o texto inteiro, no tempo da prova, fica para a revisão') +
+      op('discModo', 'redigir', dm === 'redigir', 'Brainstorm e texto inteiro', 'o texto inteiro, no tempo da prova, logo depois do brainstorm') + '</div>' +
+      '<div class="field" style="margin-top:1rem"><label class="label">Você tem correção profissional das suas discursivas?</label><div class="pe-ops">' + op('correcao', 'sim', co === 'sim', ROT.correcao.sim) + op('correcao', 'nao', co === 'nao', ROT.correcao.nao) + '</div>' +
+      '<span class="field-help">Sem correção, o plano põe a autocorreção comparada: você compara o seu texto com o padrão de resposta da banca, ponto por ponto.</span></div>');
+    h += bloco('Questões antes de ler', 'A ordem da unidade não muda: é só um lembrete na tarefa de leitura.', '<div class="pe-ops">' + op('qAntesF', '1', a.qAntes, 'Quero o lembrete', 'passar os olhos nas questões antes de ler') + op('qAntesF', '0', !a.qAntes, 'Sem lembrete') + '</div>');
+    // técnicas
+    const T = window.PlanoDados.TECNICAS, novato = a.nivel === 'nunca', pad = novato ? PE.tecnicasPadrao(a) : null;
+    if(novato && !a._tecEscolheu) a.tecnicas = Object.assign({}, pad, a.tecnicas.pomodoro ? { pomodoro: true } : {});
+    let tc = (novato ? '<div class="pe-aviso" style="margin-bottom:1rem"><div><b>Você está começando: a plataforma já escolheu por você,</b> pelas horas da sua semana (' + hm(PE.horasSemana(a) * 60) + '). Pode trocar agora ou depois, em Ajustar o plano.</div></div>' : '') +
+      '<p class="pe-mini" style="margin:0 0 .8rem">' + esc(T.regras) + ' <span class="pe-fonte">(' + esc(T.regrasFonte) + ')</span></p>';
+    const grupos = []; T.lista.forEach(function(t){ if(grupos.indexOf(t.grupo) < 0) grupos.push(t.grupo); });
+    tc += grupos.map(function(g){
+      return '<div class="pe-tec-g"><span class="pe-rot">' + esc(g) + '</span>' + T.lista.filter(function(t){ return t.grupo === g; }).map(function(t){
+        const usa = !!a.tecnicas[t.id], aberta = ST.tecAberta === t.id;
+        return '<div class="pe-tec' + (usa ? ' usa' : '') + (aberta ? ' aberta' : '') + '"><div class="pe-tec-h"><button class="pe-tec-nome" data-acao="tecAbre" data-v="' + t.id + '" aria-expanded="' + aberta + '">' + SVG_SETA + esc(t.nome) + (t.fora ? ' <span class="chip chip-warn">fora do método</span>' : '') + '</button>' +
+          '<button class="pe-tec-usa" data-acao="tecnica" data-v="' + t.id + '" aria-pressed="' + usa + '">' + (usa ? PE.CHECK + ' Uso' : 'Usar') + '</button></div>' +
+          (aberta ? '<div class="pe-tec-b"><p>' + esc(t.oque) + '</p><p><b>Quando:</b> ' + esc(t.quando) + '</p><div class="pe-duas"><div><span class="pe-rot pe-verde">Vantagens</span><ul>' + t.vant.map(function(x){ return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>' +
+            '<div><span class="pe-rot pe-ambar">Desvantagens</span><ul>' + t.desv.map(function(x){ return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div></div><p class="pe-fonte">Fonte: ' + esc(t.fonte) + '</p></div>' : '') + '</div>';
+      }).join('') + '</div>';
+    }).join('');
+    h += bloco('Técnicas', 'Clique no nome para ver como funciona, com vantagens e desvantagens. Marque as que você usa.', tc);
+    return h;
+  };
+  // os ciclos da pessoa: de 1 a 6, cada um com nome e as matérias que ela quiser (pode tirar e pôr idiomas)
+  function editorCiclos(a){
+    const L = a.ciclosMeus, info = infoCiclos(a);
+    let np = 0;
+    let h = '<div class="pe-ciclos-meus"><div class="pe-row"><span class="pe-rot" style="margin:0">Quantos ciclos</span><div class="seg">' + [1, 2, 3, 4, 5, 6].map(function(n){ return '<button class="seg-btn' + (L.length === n ? ' is-active' : '') + '" data-acao="ciclosN" data-v="' + n + '" aria-pressed="' + (L.length === n) + '">' + n + '</button>'; }).join('') + '</div>' +
+      '<span class="pe-mini">Depois dos seus ciclos vem a reta final, com tudo.</span></div>';
+    h += L.map(function(c, i){
+      const x = c.mats.some(function(s){ return PE.noPlano0(a, s); }) ? info[np++] : null;
+      return '<div class="pe-ciclo-meu"><div class="field"><label class="label" for="cn' + i + '">Nome do ciclo ' + (i + 1) + '</label><input class="pe-in" id="cn' + i + '" value="' + esc(c.nome) + '" placeholder="ex.: Ciclo ' + (i + 1) + ' · Matérias históricas" data-muda="cicloNome" data-v="' + i + '"></div>' +
+        '<div class="pe-ops pe-ops-mini">' + TODAS.map(function(s){ return '<button class="pe-chip' + (c.mats.indexOf(s) >= 0 ? ' on' : '') + '" data-acao="cicloMat" data-v="' + i + '|' + s + '" aria-pressed="' + (c.mats.indexOf(s) >= 0) + '" title="' + esc(PE.NOME[s]) + '">' + s + '</button>'; }).join('') + '</div>' +
+        (c.mats.length ? '' : '<p class="pe-mini pe-ambar" style="margin:.4rem 0 0">Escolha pelo menos uma matéria para este ciclo valer.</p>') + (x ? duracaoHtml(a, x) : '') + '</div>';
+    }).join('') + somaCiclos(a, info);
+    const id2 = PE.idiomas2(a), fora = TODAS.filter(function(s){ return (['ESP', 'FRA'].indexOf(s) < 0 || id2.indexOf(s) >= 0) && !L.some(function(c){ return c.mats.indexOf(s) >= 0; }); });
+    if(fora.length) h += '<p class="pe-mini" style="margin:.6rem 0 0">Fora de todos os seus ciclos: <b>' + fora.map(curto).join(', ') + '</b>. Essas matérias só aparecem na reta final.</p>';
+    return h + '<p class="pe-mini" style="margin:.4rem 0 0">Os ciclos são seus: tire e ponha matérias à vontade, idiomas inclusive. Começou como uma cópia do Ciclo Ubique, para poupar cliques; se preferir, <a class="pe-link" data-acao="ciclosZero">comece do zero</a>. O nome de cada ciclo aparece no Meu plano e no Cronograma.</p></div>';
+  }
+  // ── v7 (R7-12): a duração de cada ciclo: a do plano, ou a que a pessoa quiser, em semanas ou meses ──
+  const durTxt = function(d){ return d.n + ' ' + (d.n === 1 ? { semanas: 'semana', meses: 'mês' }[d.u] : d.u); };
+  // os ciclos com as datas do plano que a tela mostra (o simulado, quando há mudança por confirmar)
+  function infoCiclos(a){
+    const P = PP(), v = P && PE.temHoras(PA()) ? PE.cicloDurInfo(PA(), P) : [];
+    return PE.ciclosDe(a).map(function(c){ return Object.assign({ n: c.n, nome: c.nome, mats: c.mats }, v.find(function(x){ return x.n === c.n; }) || {}); });
+  }
+  function duracaoHtml(a, x){
+    const d = (a.cicloDur || {})[x.n], vale = d && d.n ? d : null, u = vale ? vale.u : (ST.durU || {})[x.n] || 'meses', nat = x.natural;
+    return '<div class="pe-cd"><span class="label">Duração</span><div class="pe-ops">' + op('cicloDurPlano', x.n, !vale, 'A do plano', nat ? 'cerca de ' + PE.meses(nat) : 'o tempo que as matérias pedem') +
+      '<span class="pe-op pe-op-campo' + (vale ? ' on' : '') + '">A que eu quiser: <input class="pe-in pe-num" type="number" min="1" max="60" step="1" value="' + (vale ? vale.n : '') + '" data-muda="cicloDurN" data-v="' + x.n + '" aria-label="Duração do ' + esc(x.nome) + '">' +
+      '<select class="pe-in" data-muda="cicloDurU" data-v="' + x.n + '" aria-label="Semanas ou meses"><option value="semanas"' + (u === 'semanas' ? ' selected' : '') + '>semanas</option><option value="meses"' + (u === 'meses' ? ' selected' : '') + '>meses</option></select></span></div>' +
+      (x.ini && x.fim ? '<span class="field-help">De ' + PE.dataCurta(x.ini) + ' a ' + PE.dataCurta(x.fim) + ', com a revisão do ciclo.' + (x.apertada ? ' Com as aulas, as discursivas e as revisões, este ciclo precisa de pelo menos ' + PE.meses(x.dias) + ': o plano usa esse tempo.' : '') + '</span>' : '') + '</div>';
+  }
+  function somaCiclos(a, info){
+    if(!PE.temHoras(a)) return '<p class="pe-efeito"><b>No seu plano:</b> as datas de cada ciclo aparecem quando você pintar a sua semana.</p>';
+    const P = PP(), fim = fimMostra(), tem = durLimpa(a).length, alvo = modoDe(a) === 'prazo' && P && P.meta ? P.meta.fimAlvo : null;
+    return '<p class="pe-efeito"><b>No seu plano:</b> ' + (tem ? 'com as durações que você escolheu, o plano termina em ' + PE.mesAno(fim) : 'cada ciclo dura o tempo que as matérias dele pedem, e o plano termina em ' + PE.mesAno(fim)) +
+      (alvo && fim > alvo ? '. O prazo que você escolheu vai até ' + PE.dataCurta(alvo) + ': se preferir essa data, encurte um ciclo ou deixe "a do plano"' : '') + '. O plano ajusta as tarefas de cada ciclo à duração escolhida.</p>';
+  }
+  // os ciclos da Ubique, com a duração de cada um
+  function ciclosUbique(a){
+    const info = infoCiclos(a); if(!info.length) return '';
+    return '<div class="pe-ciclos-meus">' + info.map(function(x){ return '<div class="pe-ciclo-meu"><div class="pe-cd-h"><b>' + esc(x.nome) + '</b><span class="pe-mini">' + esc((x.mats || []).map(nomeCiclo).join(', ')) + '</span></div>' + duracaoHtml(a, x) + '</div>'; }).join('') + somaCiclos(a, info) + '</div>';
+  }
+  const poeDur = function(n, d){ const a = A(), o = Object.assign({}, a.cicloDur); if(d) o[n] = d; else delete o[n]; a.cicloDur = o; refaz(); };
+  PE.ACOES.cicloDurPlano = function(b){ poeDur(b.dataset.v, null); };
+  PE.ACOES.cicloDurN = function(b){ const n = b.dataset.v, v = Math.round(+b.value || 0), d = (A().cicloDur || {})[n]; poeDur(n, v > 0 ? { n: Math.min(60, v), u: d ? d.u : (ST.durU || {})[n] || 'meses' } : null); };
+  PE.ACOES.cicloDurU = function(b){ const n = b.dataset.v, d = (A().cicloDur || {})[n]; ST.durU = ST.durU || {}; ST.durU[n] = b.value; if(d && d.n) poeDur(n, { n: d.n, u: b.value }); };
+  PE.ACOES.modo = function(b){ A().modo = b.dataset.v; refaz(); };
+  PE.ACOES.ciclosModo = function(b){
+    const a = A(); if((a.ciclosModo || 'ubique') === b.dataset.v) return;
+    a.ciclosModo = b.dataset.v; a.cicloDur = {};   // a duração é de cada ciclo: outra montagem começa pela do plano
+    if(a.ciclosModo === 'meus' && !(a.ciclosMeus || []).length){
+      const id2 = PE.idiomas2(a);
+      a.ciclosMeus = PE.CICLOS.filter(function(c){ return !c.final; }).map(function(c){ const m = c.mats.filter(function(s){ return TODAS.indexOf(s) >= 0; }); ['LP', 'ING'].concat(id2).forEach(function(s){ if(m.indexOf(s) < 0) m.push(s); }); return { nome: 'Ciclo ' + c.n, mats: m }; });
+    }
+    refaz();
+  };
+  PE.ACOES.ciclosZero = function(){ const a = A(); a.ciclosMeus = [{ nome: 'Ciclo 1', mats: [] }]; a.cicloDur = {}; refaz(); };
+  PE.ACOES.ciclosN = function(b){ const a = A(), n = +b.dataset.v, L = a.ciclosMeus; while(L.length < n) L.push({ nome: 'Ciclo ' + (L.length + 1), mats: [] }); L.length = n; const d = Object.assign({}, a.cicloDur); Object.keys(d).forEach(function(k){ if(+k > n) delete d[k]; }); a.cicloDur = d; refaz(); };
+  PE.ACOES.cicloNome = function(b){ const c = A().ciclosMeus[+b.dataset.v]; c.nome = b.value.trim() || 'Ciclo ' + (+b.dataset.v + 1); refaz(); };
+  PE.ACOES.cicloMat = function(b){ const v = b.dataset.v.split('|'), c = A().ciclosMeus[+v[0]], i = c.mats.indexOf(v[1]); if(i >= 0) c.mats.splice(i, 1); else c.mats.push(v[1]); refaz(); };
+  PE.ACOES.flash = function(b){ A().flash = b.dataset.v; refaz(); };
+  PE.ACOES.flashQ = function(b){ A().flashQuando = b.dataset.v; refaz(); };
+  PE.ACOES.discModo = function(b){ A().discModo = b.dataset.v; refaz(); };
+  PE.ACOES.correcao = function(b){ A().correcao = b.dataset.v; refaz(); };
+  PE.ACOES.cartoes = function(b){ A().cartoes = Math.max(0, +b.value || 0); refaz(); };
+  PE.ACOES.segCarta = function(b){ A().segCarta = Math.max(5, +b.value || 60); refaz(); };
+  PE.ACOES.qAntesF = function(b){ A().qAntes = b.dataset.v === '1'; refaz(); };
+  PE.ACOES.tecnica = function(b){ const a = A(), t = a.tecnicas; t[b.dataset.v] = !t[b.dataset.v]; a._tecEscolheu = true; const y = window.scrollY; PE.render(); window.scrollTo(0, y); };
+  PE.ACOES.tecAbre = function(b){ ST.tecAberta = ST.tecAberta === b.dataset.v ? null : b.dataset.v; const y = window.scrollY; PE.render(); window.scrollTo(0, y); };
+
+  // ── 8. teste de ritmo (um trecho de unidade de verdade, com a aula no lugar quando o trecho tem aula), ou a duração escolhida ──
+  // v5: o trecho é a PI 06, seção 2 (§25 a §36), que não tem aula; tudo o que fala da aula só aparece quando há aula
+  const TESTE = function(){ return window.PlanoDados.TESTE_RITMO; };
+  const parsTeste = function(){ return [].concat.apply([], TESTE().blocos.filter(function(b){ return b.tipo === 'texto'; }).map(function(b){ return b.pars; })); };
+  const aulaSeg = function(){ return TESTE().blocos.reduce(function(t, b){ return t + (b.tipo === 'aula' ? b.seg : 0); }, 0); };
+  const minSeg = function(s){ const m = Math.floor(s / 60), r = Math.round(s % 60); return m + ' min' + (r ? ' ' + r + ' s' : ''); };
+  // o tempo médio de preparação dos aprovados (Guia dos Aprovados mais recente), para pôr os pés no chão sem assustar
+  const tempoMedio = function(){
+    return '<div class="pe-aviso pe-media"><div><b>Em média, 6 anos.</b> Segundo o Guia dos Aprovados 2025 (p. 17), quem passou no CACD 2025 levou, em média, 6 anos desde que começou a estudar do zero. ' +
+      'Quem já chega com os idiomas ou já tem familiaridade com as matérias costuma encurtar esse tempo; e quem começa do zero tem a vantagem de não ter vícios de estudo para desfazer. ' +
+      'O seu plano não é uma corrida contra esse número: ele mostra o seu caminho, no seu ritmo, e se ajusta a cada passo. <span class="pe-fonte">O guia é feito pela turma de aprovados, a partir de questionários; não é dado oficial da banca.</span></div></div>';
+  };
+  // v7: o ritmo em linguagem de gente: quanto leva uma unidade de tamanho médio (a mediana de parágrafos e a média de
+  // itens das unidades publicadas), em vez de parágrafos por hora
+  let UNM = null;
+  const unMedia = function(){
+    if(UNM) return UNM;
+    const l = [].concat.apply([], Object.keys(window.PlanoDados.UNIDADES).map(function(s){ return window.PlanoDados.UNIDADES[s].filter(function(u){ return u.pub && u.par; }).map(function(u){ return u.par; }); })).sort(function(x, y){ return x - y; }), it = mediaItens();
+    return (UNM = { par: l.length ? l[Math.floor(l.length / 2)] : 60, it: it ? it.todos : 48 });
+  };
+  function tempoUnidade(r){ const u = unMedia(), q = function(m){ return Math.max(5, Math.round(m / 5) * 5); }, l = q(u.par / r.par * 60), i = q(u.it * r.item / 60); return { leitura: l, itens: i, tudo: l + i }; }
+  const unidadeTxt = function(a){ const t = tempoUnidade(ritmoDela(a)); return hm(t.leitura) + ' de leitura e ' + hm(t.itens) + ' de questões'; };
+  ETAPA.ritmo = function(a){
+    const T = TESTE(), st = ST.rt = ST.rt && ST.rt.p === ST.persona ? ST.rt : { p: ST.persona, fase: 'inicio', resp: {}, marc: {}, notas: {} }, np = parsTeste().length, av = aulaSeg(), andando = emAndamento(PE.A()), un = unMedia();
+    let h = cab('Teste de ritmo', (andando && a.teste ? 'O seu ritmo muda com o tempo de estudo. Refaça o teste quando quiser: o que você já fez fica, e as próximas datas seguem o seu ritmo de agora. ' : 'Com o seu ritmo de verdade, as datas do plano são as suas. ') +
+      'O teste é um trecho da ' + esc(T.unidade) + ': ' + np + ' parágrafos' + (av ? ' e uma aula' : '') + ', estudados como você estuda, e depois ' + T.itens.length + ' itens de prova sobre eles. Reserve cerca de 1 hora.');
+    // sem o teste, vale o ritmo médio
+    const pula = !a.teste && (ST.rtQuer || {})[ST.persona] !== 'teste';
+    if(st.fase === 'inicio' || st.fase === 'fim') h += '<div class="pe-duas" style="margin-bottom:1.2rem">' + op('rtModo', 'teste', !pula, a.teste ? 'Usar o meu teste' : 'Fazer o teste', 'as datas saem do seu ritmo') + op('rtModo', 'pula', pula, a.teste ? 'Usar um ritmo médio' : 'Pular o teste', 'dá para fazer o teste depois, a qualquer hora') + '</div>';
+    if(pula && st.fase === 'inicio') return h + semTeste(a);
+    if(st.fase === 'inicio'){
+      h += '<div class="pe-aviso at"><div><b>É para estudar de verdade.</b> Leia, grife e anote como numa sessão normal de estudo, no seu ritmo, sem correr. Quanto mais parecido com o seu dia a dia, melhor o plano acerta as suas datas.</div></div>';
+      h += '<div class="pe-kpis">' + [['Leitura', np + ' parágrafos'], av ? ['Aula', minSeg(av) + ', conta sozinha'] : ['Trecho', esc(T.unidade.split(' · ')[0]) + ', seção ' + esc(String(T.secao).split('.')[0])], ['Itens', T.itens.length + ', Certo ou Errado'], ['Uma unidade, hoje', hm(tempoUnidade(ritmoDela(a)).tudo)]].map(function(x){ return '<div class="pe-kpi"><div class="k">' + x[0] + '</div><div class="v" style="font-size:1.3rem">' + x[1] + '</div></div>'; }).join('') + '</div>' +
+        (a.teste ? '<p class="pe-mini" style="margin:.7rem 0 0">Pelo seu último teste, uma unidade de tamanho médio (' + un.par + ' parágrafos e ' + un.it + ' itens) leva cerca de ' + unidadeTxt(a) + '.</p>' : '') +
+        '<div class="pe-acts"><button class="btn-primary" data-acao="rtComeca">' + (a.teste ? 'Refazer o teste' : 'Começar a estudar') + '</button></div>';
+    } else if(st.fase === 'ler'){
+      h += '<div class="pe-rt-barra"><span class="pe-relogio" id="relogio">00:00</span><span class="pe-mini">Estude como numa sessão normal: selecione um trecho para grifar ou anotar.' + (av ? ' A aula não precisa ser assistida agora; a duração dela entra sozinha.' : '') + '</span><button class="btn-primary pe-sm" data-acao="rtLeu">Terminei de estudar</button></div>';
+      h += unidadeHtml(T, st);
+    } else if(st.fase === 'itens'){
+      h += '<div class="pe-rt-barra"><span class="pe-relogio" id="relogio">00:00</span><span class="pe-mini">Estudo: ' + minSeg(st.seg) + '. Agora os itens, sem voltar ao texto.</span></div>' +
+        T.itens.map(function(x, i){ return '<div class="pe-item"><span class="cod">' + esc(x[0]) + '</span><p>' + esc(x[2]) + '</p><div class="seg"><button class="seg-btn' + (st.resp[i] === true ? ' is-active' : '') + '" data-acao="rtResp" data-v="' + i + '|1">Certo</button><button class="seg-btn' + (st.resp[i] === false ? ' is-active' : '') + '" data-acao="rtResp" data-v="' + i + '|0">Errado</button></div></div>'; }).join('') +
+        '<div class="pe-acts"><button class="btn-primary" data-acao="rtFim">Ver o resultado</button></div>';
+    } else if(a.teste){
+      const t = a.teste, vs = t.videoSeg || 0, tu = tempoUnidade(ritmoDela(a));
+      h += '<div class="pe-kpis" style="margin-top:0">' + [['Uma unidade de tamanho médio', hm(tu.tudo), hm(tu.leitura) + ' de leitura e ' + hm(tu.itens) + ' de questões'], ['O plano termina em', fimTxt(), modoDe(a) === 'prazo' ? 'com prazo definido' : 'no seu ritmo'], ['Itens do teste', t.acertos + ' de ' + T.itens.length, 'certos'], ['Sessão', minSeg(t.seg), vs ? 'estudo de ' + minSeg(t.seg - vs) + ' + aula de ' + minSeg(vs) : 'o tempo do seu estudo']].map(function(x){ return '<div class="pe-kpi"><div class="k">' + x[0] + '</div><div class="v" style="font-size:1.4rem">' + x[1] + '</div><div class="s">' + x[2] + '</div></div>'; }).join('') + '</div>' +
+        '<p class="pe-efeito"><b>No seu plano:</b> uma unidade de tamanho médio (' + un.par + ' parágrafos e ' + un.it + ' itens) leva cerca de ' + unidadeTxt(a) + '. ' + (pendente() ? 'O que você já fez fica; as próximas datas seguem o seu ritmo de agora.' : 'As datas do plano seguem o seu ritmo.') + ' Cada aula conta com a duração real dela, no lugar dela dentro da unidade.</p>' +
+        '<div style="margin-top:1rem">' + T.itens.map(function(x, i){ const ok = st.resp[i] === x[1]; return '<div class="pe-item"><span class="cod">' + esc(x[0]) + ' · gabarito ' + (x[1] ? 'Certo' : 'Errado') + ' · você ' + (st.resp[i] == null ? 'não respondeu' : ok ? 'acertou' : 'errou') + '</span></div>'; }).join('') + '</div>' + tempoMedio() +
+        '<div class="pe-acts"><button class="btn-ghost" data-acao="rtDeNovo">Fazer de novo</button></div>';
+    } else h += semTeste(a);
+    return h;
+  };
+  // o trecho, com o mesmo visual do bloco de leitura da unidade; o grifo e a nota ficam guardados enquanto a tela vive
+  function unidadeHtml(T, st){
+    let h = '<div class="pe-rt-un" id="rtUn"><div class="pe-rt-un-cab"><span class="s-label">' + esc(T.unidade) + '</span><h3 class="tb-section-title">' + esc(T.secao) + '</h3></div>';
+    T.blocos.forEach(function(b){
+      if(b.tipo === 'aula') h += '<div class="pe-rt-aula"><div class="pe-rt-aula-tela"><svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span>' + minSeg(b.seg) + '</span></div>' +
+        '<div class="pe-rt-aula-txt"><span class="s-label">Aula</span><b>' + esc(b.titulo) + '</b><p>' + esc(b.resumo) + '</p><span class="pe-mini">Não precisa assistir agora: os ' + minSeg(b.seg) + ' da aula entram sozinhos no seu tempo.</span></div></div>';
+      else h += '<div class="text-block pe-rt-texto"><div class="tb-body">' + b.pars.map(function(p){
+        const nota = st.notas[p[0]];
+        return '<div class="tb-paragraph has-title" data-p="' + p[0] + '"><h4 class="tb-para-title">' + esc(p[1]) + '</h4><p class="pe-rt-p">' + (st.marc[p[0]] || esc(p[2])) + ' <span class="pe-rt-n">§' + p[0] + '</span></p>' +
+          (nota != null ? '<div class="pe-rt-nota"><span class="pe-rot">Sua nota no §' + p[0] + '</span><textarea class="pe-in" rows="2" data-muda="rtNota" data-v="' + p[0] + '" placeholder="Escreva a sua nota">' + esc(nota) + '</textarea></div>' : '') + '</div>';
+      }).join('') + '</div></div>';
+    });
+    // a barra que aparece na seleção é a mesma da unidade (.ctx-toolbar do index.html da plataforma)
+    const NOME_COR = { yellow: 'amarelo', green: 'verde', blue: 'azul', orange: 'laranja', pink: 'rosa' };
+    return h + '</div><div class="ctx-toolbar pe-rt-tool" id="rtTool" role="toolbar" aria-label="Grifar ou anotar">' +
+      Object.keys(NOME_COR).map(function(c){ return '<button class="ctx-color" data-color="' + c + '" data-cor="' + c + '" aria-label="Grifar de ' + NOME_COR[c] + '" title="Grifar de ' + NOME_COR[c] + '"></button>'; }).join('') +
+      '<span class="ctx-sep"></span><button class="ctx-action" data-cor="nota" aria-label="Anotar" title="Anotar"><svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>' +
+      '<button class="ctx-action" data-cor="tira" aria-label="Tirar o grifo" title="Tirar o grifo"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>';
+  }
+  // grifar e anotar: a seleção dentro de um parágrafo vira <mark class="hl-mark">, como na página da unidade
+  let selec = null;
+  function ligaLeitura(){
+    const un = PE.$('#rtUn'), tool = PE.$('#rtTool'); if(!un || !tool) return;
+    const mostra = function(){
+      const s = window.getSelection(); if(!s || s.isCollapsed || !s.rangeCount){ tool.classList.remove('visible'); return; }
+      const r = s.getRangeAt(0), p = r.commonAncestorContainer.nodeType === 1 ? r.commonAncestorContainer.closest('.pe-rt-p') : r.commonAncestorContainer.parentElement.closest('.pe-rt-p');
+      if(!p || !un.contains(p)){ tool.classList.remove('visible'); return; }
+      selec = { r: r.cloneRange(), p: p };
+      const b = r.getBoundingClientRect();
+      tool.style.top = Math.max(8, b.top - 46) + 'px'; tool.style.left = Math.max(8, Math.min(window.innerWidth - 220, b.left + b.width / 2 - 100)) + 'px';
+      tool.classList.add('visible');
+    };
+    un.addEventListener('mouseup', function(){ setTimeout(mostra, 0); });
+    un.addEventListener('touchend', function(){ setTimeout(mostra, 250); });
+    tool.addEventListener('mousedown', function(ev){ ev.preventDefault(); });
+    tool.addEventListener('click', function(ev){
+      const b = ev.target.closest('[data-cor]'); if(!b || !selec) return;
+      const cor = b.dataset.cor, p = selec.p, n = p.closest('[data-p]').dataset.p;
+      if(cor === 'nota'){ if(ST.rt.notas[n] == null) ST.rt.notas[n] = ''; }
+      else if(cor === 'tira'){ PE.$$('mark.hl-mark', p).forEach(function(m){ if(selec.r.intersectsNode(m)){ m.replaceWith.apply(m, Array.prototype.slice.call(m.childNodes)); } }); p.normalize(); }
+      else { const m = document.createElement('mark'); m.className = 'hl-mark'; m.dataset.hlColor = cor; m.appendChild(selec.r.extractContents()); selec.r.insertNode(m); }
+      const num = p.querySelector('.pe-rt-n'); if(num) num.remove();
+      ST.rt.marc[n] = p.innerHTML.trim();
+      window.getSelection().removeAllRanges(); tool.classList.remove('visible'); selec = null;
+      if(cor === 'nota'){ const y = window.scrollY, t0 = ST.rt.t0; PE.render(); ST.rt.t0 = t0; relogio(); window.scrollTo(0, y); const t = PE.$('[data-muda="rtNota"][data-v="' + n + '"]'); if(t) t.focus(); }
+      else if(!p.querySelector('.pe-rt-n')) p.insertAdjacentHTML('beforeend', ' <span class="pe-rt-n">§' + n + '</span>');
+    });
+  }
+  PE.ACOES.rtNota = function(b){ ST.rt.notas[b.dataset.v] = b.value; };
+  // sem o teste, o ritmo médio; o resultado em linguagem de gente, como no teste
+  function semTeste(a){
+    const un = unMedia();
+    return '<div class="pe-aviso"><div><b>O plano começa por um ritmo médio:</b> uma unidade de tamanho médio (' + un.par + ' parágrafos e ' + un.it + ' itens) em cerca de ' + unidadeTxt(a) + '. Quando você fizer o teste, as datas passam a seguir o seu ritmo, e o que já tiver feito fica.</div></div>' +
+      (PE.P && PE.temHoras(a) ? '<p class="pe-efeito"><b>No seu plano:</b> ' + (modoDe(a) === 'prazo' ? 'com o prazo que você escolheu' : 'sob medida') + ', o plano termina em ' + PE.mesAno(fimMostra()) + '.</p>' : '') + tempoMedio();
+  }
+  // pular o teste: a.teste fica guardado e o ritmo vira o médio; voltar ao teste devolve o teste e o ritmo dele.
+  // O modo do plano (com prazo ou sob medida) não muda aqui: é do passo O seu plano
+  PE.ACOES.rtModo = function(b){
+    const a = A(); ST.rtQuer = ST.rtQuer || {}; ST.rtQuer[ST.persona] = b.dataset.v;
+    if(b.dataset.v === 'pula'){
+      if(a.teste){ a._testeGuardado = a.teste; a._ritmoTeste = a._ritmoTeste || Object.assign({}, a.ritmo); a.teste = null; }
+      a.ritmo = Object.assign({}, PE.RITMO_MEDIO || { par: 15, item: 90, disc: 90 }); ST.rt = null;
+    } else {
+      a.teste = a._testeGuardado || a.teste;
+      if(a.teste && a._ritmoTeste) a.ritmo = Object.assign({}, a._ritmoTeste);
+    }
+    refaz();
+  };
+  let relT = null;
+  function relogio(){ clearInterval(relT); relT = setInterval(function(){ const r = PE.$('#relogio'); if(!r){ clearInterval(relT); return; } const s = Math.floor((Date.now() - ST.rt.t0) / 1000); r.textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); }, 500); }
+  PE.ACOES.rtComeca = function(){ ST.rt.fase = 'ler'; ST.rt.t0 = Date.now(); PE.render(); window.scrollTo(0, 0); relogio(); };
+  PE.ACOES.rtLeu = function(){ ST.rt.seg = Math.max(60, (Date.now() - ST.rt.t0) / 1000); ST.rt.fase = 'itens'; ST.rt.t0 = Date.now(); PE.render(); window.scrollTo(0, 0); relogio(); };
+  PE.ACOES.rtResp = function(b){ const p = b.dataset.v.split('|'); ST.rt.resp[+p[0]] = p[1] === '1'; const y = window.scrollY; const t0 = ST.rt.t0; PE.render(); ST.rt.t0 = t0; relogio(); window.scrollTo(0, y); };
+  PE.ACOES.rtFim = function(){ fecha(Math.max(10, (Date.now() - ST.rt.t0) / 1000)); };
+  PE.ACOES.rtDeNovo = function(){ ST.rt = null; PE.render(); };
+  // o ritmo de leitura é só do texto: a aula entra pela duração real (teste.videoSeg), não pelo relógio
+  function fecha(segItens){
+    clearInterval(relT);
+    const T = TESTE(), st = ST.rt, a = A(), np = parsTeste().length, vs = aulaSeg();
+    st.acertos = T.itens.filter(function(x, i){ return st.resp[i] === x[1]; }).length;
+    a.ritmo = { par: Math.max(6, Math.min(40, Math.round(np / (st.seg / 3600)))), item: Math.max(30, Math.min(180, Math.round(segItens / T.itens.length))), disc: a.ritmo.disc };
+    a._ritmoTeste = Object.assign({}, a.ritmo);
+    a.teste = { par: np, seg: Math.round(st.seg + vs), acertos: st.acertos, videoSeg: vs }; a._testeGuardado = null;
+    st.fase = 'fim';
+    refaz(); window.scrollTo(0, 0);
+  }
+
+  // ── 9. idiomas e redação (v5): o idioma adicional e o nível primeiro; depois os exercícios, um por vez ──
+  // Os temas e os textos são de provas reais (dados-redacao.js); a correção usa o padrão de resposta.
+  const BANDEIRA = {
+    BR: '<svg viewBox="0 0 28 20" width="28" height="20" aria-hidden="true"><rect width="28" height="20" rx="2" fill="#2e8b57"/><path d="M14 3 25 10 14 17 3 10z" fill="#e8c547"/><circle cx="14" cy="10" r="4.2" fill="#2b4a8b"/></svg>',
+    EN: '<svg viewBox="0 0 28 20" width="28" height="20" aria-hidden="true"><rect width="28" height="20" rx="2" fill="#2b3f7a"/><path d="M0 0 28 20M28 0 0 20" stroke="#fff" stroke-width="4"/><path d="M0 0 28 20M28 0 0 20" stroke="#b33" stroke-width="1.6"/><path d="M14 0v20M0 10h28" stroke="#fff" stroke-width="6"/><path d="M14 0v20M0 10h28" stroke="#b33" stroke-width="3.2"/></svg>',
+    ES: '<svg viewBox="0 0 28 20" width="28" height="20" aria-hidden="true"><rect width="28" height="20" rx="2" fill="#b8312f"/><rect y="5" width="28" height="10" fill="#e8c547"/></svg>',
+    FR: '<svg viewBox="0 0 28 20" width="28" height="20" aria-hidden="true"><rect width="28" height="20" rx="2" fill="#fff"/><rect width="9.33" height="20" fill="#2b4a8b"/><rect x="18.67" width="9.33" height="20" fill="#b8312f"/></svg>'
+  };
+  const contaPal = function(t){ return (String(t || '').trim().match(/\S+/g) || []).length; };
+  PE.BANDEIRA = BANDEIRA; PE.contaPal = contaPal;
+  PE.redExercicios = function(a){ return exercicios(a); };
+  // v5: os idiomas adicionais que entram nos exercícios: o escolhido; com "Os dois" ou "Ainda não sei", os dois
+  const adicionais = function(a){ const ip = a.idiomaProva; return ip === 'ESP' || ip === 'FRA' ? [ip] : ['ESP', 'FRA']; };
+  const NOME_L = { LP: 'Português', ING: 'Inglês', ESP: 'Espanhol', FRA: 'Francês' };
+  const BAND_L = { LP: 'BR', ING: 'EN', ESP: 'ES', FRA: 'FR' };
+  function exercicios(a){
+    const R = window.PlanoDados.REDACAO;
+    const L = [
+      { k: 'LP', t: 'Redação em português', band: 'BR', cmd: R.temas[0].cmd, tema: R.temas[0].frase, lim: R.temas[0].limite },
+      { k: 'ING', t: 'Redação em inglês', band: 'EN', cmd: R.temas[1].cmd, tema: R.temas[1].frase, lim: R.temas[1].limite },
+      { k: 'V_ING', t: 'Versão para o inglês', band: 'EN', cmd: R.versoes.ING.cmd, pt: R.versoes.ING.pt, padrao: R.versoes.ING.padrao, fonte: R.versoes.ING.fonte, prova: R.versoes.ING.prova }
+    ];
+    adicionais(a).forEach(function(l2){
+      L.push({ k: 'V_' + l2, t: 'Versão para o ' + (l2 === 'FRA' ? 'francês' : 'espanhol'), band: BAND_L[l2], cmd: R.versoes[l2].cmd, pt: R.versoes.PT_ESP_FRA.pt, padrao: R.versoes[l2].padrao, fonte: R.versoes.PT_ESP_FRA.fonte, prova: R.versoes[l2].prova, nota: R.versoes[l2].nota });
+    });
+    return L.map(function(e, i){ e.n = String(i + 1).padStart(2, '0'); return e; });
+  }
+  // a correção do edital de 2026 (Cebraspe, edital nº 1 consolidado, item 6.2 e Anexo IV; os números estão em
+  // ../pesquisa/idiomas-correcao-edital-2026.md, com os links). As siglas são as da banca; o exercício daqui é mais
+  // curto que a prova, então a nota usa as mesmas partes e a mesma conta, sem o desconto por linha.
+  const CRIT = {
+    LP: { prova: 'Português, 2ª fase', parte: 'a redação', max: 70, partes: [['A', 'apresentação, legibilidade, estilo e coerência', 10], ['B', 'argumentação', 10], ['C', 'análise e reflexão', 25]], cgpl: ['CGPL', 25],
+      outra: 'A outra parte da prova é um resumo de até 30 linhas, 30 pontos: CSC (síntese e concisão) até 15 + CGPL 15 − 0,5 × NE.', linhas: 'Na prova, a redação tem de 65 a 70 linhas, e cada linha abaixo de 65 tira 1,00 ponto.' },
+    ING: { prova: 'Inglês, 2ª fase', parte: 'a redação', max: 70, partes: [['A3', 'apresentação, legibilidade, estilo e coerência', 10], ['B3', 'argumentação', 10], ['C3', 'análise e reflexão', 25]], cgpl: ['CGPL3', 25],
+      outra: 'A outra parte da prova é a versão, 30 pontos (o exercício 03).', linhas: 'Na prova, a redação tem de 65 a 70 linhas, e cada linha abaixo de 65 tira 1,00 ponto.' },
+    V_ING: { prova: 'Inglês, 2ª fase', parte: 'a versão', max: 30, partes: [['Fidelidade', 'ao texto em português', 15]], cgpl: ['CGPL4', 15], omissoes: true,
+      outra: 'A outra parte da prova é a redação, 70 pontos (o exercício 02). Em 2026, a versão de inglês foi anulada porque o comando dizia "resumo", e os 30 pontos foram dados a todos.' },
+    V_L2: { prova: '2ª fase', parte: 'a versão', max: 50, partes: [['Fidelidade', 'ao texto em português', 25]], cgpl: ['CGPL', 25], omissoes: true,
+      outra: 'A outra metade da prova é um resumo, em até 60 linhas, de um texto na mesma língua: 50 pontos, CSC (síntese e concisão) até 25 + CGPL 25 − 0,5 × NE.' }
+  };
+  const critDe = function(e){ return CRIT[e.k] || CRIT.V_L2; };
+  // como a banca corrige esta parte (aparece antes de escrever, para a pessoa saber o que conta)
+  function criterioHtml(e, a){
+    const c = critDe(e), lng = e.k.indexOf('V_') === 0 && e.k !== 'V_ING' ? NOME_L[e.k.slice(2)] + ', 2ª fase' : c.prova;
+    return '<details class="pe-crit"><summary>Como a banca corrige ' + c.parte + ' (' + esc(lng) + ', ' + c.max + ' pontos)</summary>' +
+      '<p>' + c.partes.map(function(p){ return '<b>' + p[0] + '</b> (' + p[1] + ') até ' + p[2]; }).join(' + ') + ' + <b>' + c.cgpl[0] + '</b> (correção gramatical e propriedade da língua) = ' + c.cgpl[1] + ' − 0,5 × <b>NE</b> (número de erros)' +
+      (c.omissoes ? ' − <b>omissões</b> (tipo 1, palavra ou trecho pequeno que não prejudica a compreensão: −0,50; tipo 2, período ou trecho que prejudica: −1,00)' : '') + '. A ' + c.cgpl[0] + ' não fica abaixo de zero.</p>' +
+      (c.linhas ? '<p>' + c.linhas + '</p>' : '') + '<p>' + esc(c.outra) + '</p><p>Nota zero: fuga ao tema, texto em branco, ' + c.cgpl[0] + ' zerada ou marca que identifique você.</p>' +
+      '<span class="pe-fonte">Edital do CACD 2026 (Cebraspe), item 6.2 e Anexo IV.</span></details>';
+  }
+  ETAPA.redacao = function(a){
+    const r = a.redacao = a.redacao || { feito: false, niveis: {}, textos: {} };
+    r.textos = r.textos || {}; r.niveis = r.niveis || {};
+    let h = cab('Idiomas e redação', 'Primeiro, o idioma adicional e o seu nível em cada língua. Depois, se quiser, exercícios curtos com temas e textos de provas reais: você escreve, compara com o que a banca pede e marca o nível. O nível muda o tempo de idioma no plano; a diretora pedagógica vê tudo.');
+    return h + blocoIdioma(a) + blocoNivel(a) + blocoExercicios(a);
+  };
+  PE.ESTRAT_IDIOMA = { melhor: 'Aprimorar o que já sabe melhor', pior: 'Desenvolver o que sabe menos', ambos: 'Os dois idiomas, por enquanto' };
+  // ponto 1 e 10 (11/12, noite): a escolha vem primeiro. "Os dois" é uma precaução estratégica (o dono)
+  function blocoIdioma(a){
+    const ip = a.idiomaProva, r = a.redacao;
+    const SUB = { ESP: 'só o espanhol', FRA: 'só o francês', ambos: 'espanhol e francês', nsei: 'faça os dois exercícios e compare' };
+    let corpo = '<div class="pe-ops">' + ['ESP', 'FRA', 'ambos', 'nsei'].map(function(k){ return op('idiomaProva', k, ip === k, ROT.idiomaProva[k], SUB[k]); }).join('') + '</div>';
+    if(ip === 'ESP' || ip === 'FRA') corpo += '<p class="pe-efeito"><b>No seu plano:</b> todo o tempo do idioma adicional vai para o ' + PE.NOME[ip].toLowerCase() + '. Se mudar de ideia, é só voltar aqui.</p>';
+    else if(ip === 'ambos') corpo += '<div class="pe-aviso" style="margin-top:.9rem"><div><b>Por que estudar os dois.</b> É uma precaução estratégica. Historicamente, quando o quarto idioma sai da prova, ele volta com o tempo; quem já estudou os dois não precisa atrasar a preparação para recuperar o que voltou. Em 2026, a inscrição aceitou um só, Espanhol ou Francês (edital, subitem 4.1.1).</div></div>' +
+      '<p class="pe-efeito"><b>No seu plano:</b> os dois dividem os blocos do idioma adicional, alternando, pelo nível do mais fraco. Cada um anda mais devagar do que andaria sozinho.</p>';
+    else if(ip === 'nsei') corpo += '<p class="pe-efeito"><b>No seu plano:</b> até você decidir, ' + (r && r.estrategia ? 'vale a estratégia "' + esc(PE.ESTRAT_IDIOMA[r.estrategia].toLowerCase()) + '"' : 'o tempo do idioma adicional se divide entre os dois') + '. Os exercícios abaixo trazem as versões dos dois idiomas; no fim, as duas lado a lado ajudam a decidir.</p>';
+    return bloco('Qual idioma adicional você vai estudar?', 'Além do português e do inglês, a prova tem um idioma adicional: espanhol ou francês.', corpo);
+  }
+  // o "Meu nível" (ponto 10): para quem não faz os exercícios; com o exercício feito, vale o do exercício
+  function blocoNivel(a){
+    const NIV = ['basico', 'intermediario', 'avancado', 'fluente'];
+    const linhas = ['LP', 'ING', 'ESP', 'FRA'].map(function(s){
+      const d = (a.niveis || {})[s], v = nivelDe(a, s), usa = s === 'LP' || s === 'ING' || PE.idiomas2(a).indexOf(s) >= 0;
+      const fonte = v.fonte === 'teste' ? '<span class="pe-tag ok">vale o exercício: ' + esc(NV_ROT(v.nivel)) + '</span>' : v.fonte === 'declarado' && d !== 'nenhum' ? '<span class="pe-mini">vale o que você marcou</span>' : '<span class="pe-mini">sem resposta: o plano usa ' + esc(NV_ROT(v.nivel === 'nenhum' ? 'basico' : v.nivel)) + '</span>';
+      return '<div class="pe-niv' + (usa ? '' : ' fora') + '"><span class="pe-niv-nome">' + BANDEIRA[BAND_L[s]] + '<b>' + NOME_L[s] + '</b>' + (usa ? '' : '<small>fora do seu plano</small>') + '</span>' +
+        '<div class="seg">' + NIV.map(function(n){ return '<button class="seg-btn' + (d === n ? ' is-active' : '') + '" data-acao="nivelDecl" data-v="' + s + '|' + n + '">' + ROT.nivelIdioma[n] + '</button>'; }).join('') + '</div>' + fonte + '</div>';
+    }).join('');
+    return bloco('Meu nível', 'Marque como você se vê hoje em cada língua. Na dúvida, faça o exercício dela logo abaixo, compare com o que a banca pede e volte aqui.', '<div class="pe-nivs">' + linhas + '</div>');
+  }
+  PE.ACOES.nivelDecl = function(b){
+    const p = b.dataset.v.split('|'), a = A();
+    a.niveis = Object.assign({}, a.niveis); a.niveis[p[0]] = a.niveis[p[0]] === p[1] ? null : p[1];
+    refaz();
+  };
+  function blocoExercicios(a){
+    const r = a.redacao, ex = exercicios(a), cmp = a.idiomaProva === 'nsei', nt = ex.length + (cmp ? 1 : 0), i = Math.min(ST.redIdx || 0, nt - 1), atual = ex[i];
+    const feito = function(e){ return !!((r.prontos || {})[e.k] && r.textos[e.k]); };
+    let h = '<section class="pe-fbloco"><h3>Exercícios (opcional)</h3><p class="pe-mini" style="margin:-.2rem 0 .8rem">Um de cada vez, com temas e textos de provas reais. Pode pular e voltar depois.</p>';
+    h += '<nav class="pe-red-passos pe-red-passos5">' + ex.map(function(e, k){ return '<button class="pe-red-p' + (k === i ? ' on' : '') + (feito(e) ? ' ok' : '') + '" data-acao="redIdx" data-v="' + k + '">' + BANDEIRA[e.band] + '<span><small>' + e.n + '</small>' + esc(e.t) + '</span></button>'; }).join('') +
+      (cmp ? '<button class="pe-red-p' + (i === ex.length ? ' on' : '') + (r.estrategia ? ' ok' : '') + '" data-acao="redIdx" data-v="' + ex.length + '">' + BANDEIRA.ES + BANDEIRA.FR + '<span><small>' + String(ex.length + 1).padStart(2, '0') + '</small>Comparar e decidir</span></button>' : '') + '</nav>';
+    if(cmp && i === ex.length) return h + comparacao(a, ex) + '</section>';
+    h += '<div class="pe-red"><div class="pe-red-cab">' + BANDEIRA[atual.band] + '<div><span class="pe-rot" style="margin:0">' + atual.n + ' · ' + esc(atual.t) + '</span>' + (atual.prova ? '<span class="pe-mini">' + esc(atual.prova) + '</span>' : '') + '</div></div>';
+    if(atual.tema) h += '<p class="pe-red-cmd">' + esc(atual.cmd) + '</p><blockquote class="pe-red-tema">' + esc(atual.tema) + '</blockquote>';
+    else h += '<p class="pe-red-cmd">' + esc(atual.cmd) + '</p><div class="pe-red-orig">' + atual.pt.map(function(p){ return '<p>' + esc(p) + '</p>'; }).join('') + '<span class="pe-fonte">Texto da prova. Fonte citada na prova: ' + esc(atual.fonte) + '</span></div>';
+    h += criterioHtml(atual, a);
+    const txt = r.textos[atual.k] || '', n = contaPal(txt), alvo = atual.lim || contaPal(atual.pt.join(' '));
+    h += '<textarea class="pe-in pe-red-txt" id="redTxt" data-k="' + atual.k + '" data-lim="' + (atual.lim || 0) + '" data-alvo="' + alvo + '" placeholder="Escreva aqui">' + esc(txt) + '</textarea>' +
+      '<div class="pe-red-rod"><span class="pe-red-conta' + (atual.lim && n > atual.lim ? ' passou' : '') + '" id="redConta">' + n + (atual.lim ? ' de ' + atual.lim + ' palavras' : ' palavras (o texto da prova tem ' + alvo + ')') + '</span>' +
+      '<button class="btn-primary btn-sm" data-acao="redPronto" data-v="' + atual.k + '">' + (feito(atual) ? 'Guardar de novo' : 'Terminei: comparar') + '</button></div>';
+    if(feito(atual)){
+      const lg = atual.k.replace('V_', ''), d = (a.niveis || {})[lg];
+      h += '<div class="pe-nota-ed pe-compara"><span class="pe-rot">Agora, compare</span><p class="pe-mini">' + (atual.padrao ? 'Abra o padrão de resposta da banca, logo abaixo, e ponha ao lado do seu texto: o que faltou, o que saiu diferente, os erros de língua.' : 'Releia o seu texto com os critérios da banca, logo acima: o tema, os argumentos, a análise e os erros de língua.') + ' Depois, marque o seu nível em ' + NOME_L[lg].toLowerCase() + '.</p>' +
+        '<div class="seg">' + ['basico', 'intermediario', 'avancado', 'fluente'].map(function(n){ return '<button class="seg-btn' + (d === n ? ' is-active' : '') + '" data-acao="nivelDecl" data-v="' + lg + '|' + n + '">' + ROT.nivelIdioma[n] + '</button>'; }).join('') + '</div></div>';
+      if(atual.padrao) h += '<details class="pe-red-pad"><summary>Ver o padrão de resposta da banca</summary>' + atual.padrao.map(function(p){ return '<p>' + esc(p) + '</p>'; }).join('') + (atual.nota ? '<span class="pe-fonte">' + esc(atual.nota) + '</span>' : '') + '</details>';
+    }
+    h += '</div><div class="pe-acts" style="justify-content:flex-end"><button class="btn-ghost" data-acao="redIdx" data-v="' + (i + 1 < nt ? i + 1 : 0) + '">' + (i + 1 < nt ? 'Pular este exercício' : 'Voltar ao primeiro') + '</button></div>';
+    return h + '</section>';
+  }
+  // "Ainda não sei": as duas versões lado a lado, com a nota de cada uma, e a estratégia enquanto não decide
+  function comparacao(a, ex){
+    const r = a.redacao, idx = {};
+    ex.forEach(function(e, k){ if(e.k === 'V_ESP' || e.k === 'V_FRA') idx[e.k.slice(2)] = k; });
+    let h = '<div class="pe-red"><div class="pe-red-cab">' + BANDEIRA.ES + BANDEIRA.FR + '<div><span class="pe-rot" style="margin:0">Espanhol e francês, lado a lado</span><span class="pe-mini">A mesma versão de prova, nos dois idiomas.</span></div></div><div class="pe-cmp">';
+    ['ESP', 'FRA'].forEach(function(s){
+      const ok = (r.prontos || {})['V_' + s] && r.textos['V_' + s], v = nivelDe(a, s);
+      h += '<div class="pe-cmp-col"><div class="pe-cmp-h">' + BANDEIRA[BAND_L[s]] + '<b>' + NOME_L[s] + '</b></div>' +
+        (ok ? '<span class="pe-tag">nível ' + esc(NV_ROT(v.nivel)) + '</span><p class="pe-cmp-txt">' + esc(r.textos['V_' + s]) + '</p>'
+          : '<p class="pe-mini">Você ainda não fez a versão para o ' + NOME_L[s].toLowerCase() + '. Nível que vale hoje: ' + esc(NV_ROT(v.nivel)) + (v.fonte === 'declarado' ? ' (o que você marcou)' : v.fonte === 'padrao' ? ' (padrão)' : '') + '.</p><button class="btn-secondary btn-sm" data-acao="redIdx" data-v="' + idx[s] + '">Fazer a versão</button>') + '</div>';
+    });
+    h += '</div>';
+    const NV = PE.NIVEL_N || { nenhum: 0, basico: 1, intermediario: 2, avancado: 3, fluente: 4 };
+    const melhor = (NV[nivelDe(a, 'FRA').nivel] || 0) > (NV[nivelDe(a, 'ESP').nivel] || 0) ? 'FRA' : 'ESP', pior = melhor === 'FRA' ? 'ESP' : 'FRA', e = r.estrategia;
+    const OPC = [
+      ['melhor', 'Aprimorar o que você já sabe melhor', 'Hoje é o ' + PE.NOME[melhor].toLowerCase() + ': o plano põe nele o tempo do idioma adicional.',
+        ['O tempo rende mais: você parte de um nível mais alto.', 'Menos risco perto da prova.'], ['Se o seu melhor idioma ainda for básico, o teto pode ficar baixo.', 'O outro idioma fica parado.']],
+      ['pior', 'Desenvolver o que você sabe menos', 'Hoje é o ' + PE.NOME[pior].toLowerCase() + ': o plano põe nele o tempo do idioma adicional.',
+        ['Faz sentido quando o idioma que você sabe menos tem mais a ver com a sua carreira ou com a sua facilidade.', 'Você sai do concurso com mais um idioma.'], ['Começa de mais baixo: precisa de mais tempo para chegar ao nível da prova.', 'Risco maior se a prova chegar antes do esperado.']],
+      ['ambos', 'Os dois, por enquanto', 'O plano divide os blocos do idioma adicional entre os dois até você decidir.',
+        ['Você adia a escolha até ver qual rende mais.', 'Se o quarto idioma voltar à prova, você já estudou os dois.'], ['Divide o tempo: cada idioma anda mais devagar.']]
+    ];
+    h += '<h4 class="pe-cmp-t">Enquanto não decide</h4><p class="pe-mini" style="margin:0 0 .6rem">Escolha uma estratégia: ela organiza o tempo do idioma adicional no plano até você decidir.</p>';
+    h += '<div class="pe-estr">' + OPC.map(function(o){ return '<button class="pe-estr-op' + (e === o[0] ? ' on' : '') + '" data-acao="estrategia" data-v="' + o[0] + '"><b>' + o[1] + '</b><span class="pe-mini">' + o[2] + '</span>' +
+      '<span class="pe-rot pe-verde">Vantagens</span><ul>' + o[3].map(function(x){ return '<li>' + x + '</li>'; }).join('') + '</ul><span class="pe-rot pe-ambar">Desvantagens</span><ul>' + o[4].map(function(x){ return '<li>' + x + '</li>'; }).join('') + '</ul></button>'; }).join('') + '</div>';
+    return h + '<p class="pe-mini" style="margin-top:.8rem">Decidiu? Volte ao alto deste passo e marque Espanhol, Francês ou Os dois.</p></div>';
+  }
+  function ligaContador(){
+    const t = PE.$('#redTxt'); if(!t) return;
+    t.addEventListener('input', function(){
+      const a = A(), n = contaPal(t.value), lim = +t.dataset.lim, c = PE.$('#redConta');
+      a.redacao.textos[t.dataset.k] = t.value; PE.gravaDepois();
+      c.textContent = n + (lim ? ' de ' + lim + ' palavras' : ' palavras (o texto da prova tem ' + t.dataset.alvo + ')');
+      c.classList.toggle('passou', !!lim && n > lim);
+    });
+  }
+  PE.ACOES.redIdx = function(b){ ST.redIdx = +b.dataset.v; const y = window.scrollY; PE.render(); window.scrollTo(0, y); };
+  // o exercício terminado: o texto fica guardado e aparece o que comparar. O nível é o que a pessoa marcar (a.niveis)
+  PE.ACOES.redPronto = function(b){
+    const a = A(), r = a.redacao, k = b.dataset.v, t = PE.$('#redTxt');
+    r.textos[k] = t ? t.value : r.textos[k];
+    if(contaPal(r.textos[k]) < 30){ PE.toast('Escreva pelo menos algumas linhas antes de comparar.'); return; }
+    r.prontos = Object.assign({}, r.prontos); r.prontos[k] = true; r.feito = true;
+    refaz();
+  };
+  PE.ACOES.idiomaProva = function(b){ A().idiomaProva = b.dataset.v; ST.redIdx = 0; refaz(); };
+  PE.ACOES.estrategia = function(b){ const a = A(); a.redacao.estrategia = b.dataset.v; refaz(); PE.toast('Estratégia registrada. A diretora vê a sua escolha.'); };
+
+  // ── 10. pedido: o resumo tipo checkout (ponto 11), cada passo com "Alterar" ──
+  const FORMACAO = { bio: 'Biologia', eco: 'Economia', ri: 'Relações Internacionais', dir: 'Direito', his: 'História', letras: 'Letras', outra: 'Outra' };
+  const TRABALHO = { integral: 'tempo integral', meio: 'meio período', nao: 'não trabalha' };
+  const nada = '<span class="pe-mute">não respondeu</span>';
+  const corta = function(t, n){ t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n).replace(/\s\S*$/, '') + '…' : t; };
+  function resumoPassos(a){
+    const r = a.redacao || {}, ab = a.abertos || {};
+    const nomeCurso = function(c){ const x = c.ref ? PE.ADM.cursos.find(function(y){ return y.id === c.ref; }) : null; return c.nome || (x ? x.empresa + (x.tipo === 'combo' ? '' : ' · ' + x.curso) : c.livre); };
+    const nomeLivro = function(l){ const o = l.id ? PE.livroDe(l.id) : null; return o ? o.t : l.livre; };
+    const dias = PE.ordemSemana(a).filter(function(d){ return PE.gradeMin(a.grade[d]) > 0; });
+    const hj = a.hoje && a.hoje.grade ? a.hoje.grade.reduce(function(t, g){ return t + g.split('').filter(function(c){ return c !== '.'; }).length * 30; }, 0) : 0;
+    const tecs = Object.keys(a.tecnicas || {}).filter(function(x){ return a.tecnicas[x]; }).map(function(id){ const t = window.PlanoDados.TECNICAS.lista.find(function(x){ return x.id === id; }); return t ? t.nome : id; });
+    const cic = a.modo !== 'ciclos' ? 'Integrado' : a.ciclosModo === 'meus' ? 'Em ciclos, os seus: ' + PE.ciclosDe(a).map(function(c){ return c.nome; }).join('; ') : 'Em ciclos (Ciclo Ubique)';
+    const ex = exercicios(a), feitos = ex.filter(function(e){ return (r.prontos || {})[e.k] && (r.textos || {})[e.k]; });
+    const niv = ['LP', 'ING'].concat(PE.idiomas2(a)).map(function(s){ const v = nivelDe(a, s); return NOME_L[s] + ' ' + NV_ROT(v.nivel) + ' <span class="pe-mini">(' + (v.fonte === 'teste' ? 'exercício' : v.fonte === 'declarado' ? 'você marcou' : 'padrão') + ')</span>'; }).join('; ');
+    const ms = a.materias, conteudo = matsConteudo(a), com = conteudo.filter(function(s){ return a.falcon[s]; }), sem = conteudo.filter(function(s){ return !a.falcon[s]; });
+    const prof = [com.length ? '<b>' + esc(com.join(', ')) + '</b>: com a Falcon, unidade por unidade' : null,
+      sem.length ? '<b>' + esc(sem.join(', ')) + '</b>: no seu material, capítulo por capítulo' : null].filter(Boolean).join('<br>');
+    const durs = a.modo === 'ciclos' ? infoCiclos(a).filter(function(x){ const d = (a.cicloDur || {})[x.n]; return d && d.n; }).map(function(x){ return x.nome + ': ' + durTxt(a.cicloDur[x.n]); }) : [];
+    const P = [
+      [['Tipo de plano', esc(PE.FORM_PRAZO_TXT(a))], ['Termina em', fimTxt()],
+        ['Matérias', ms ? esc(ms.map(curto).join(', ')) : 'todas as do CACD'], ['Por onde estuda', prof || nada]],
+      [['Formação', a.formacao ? esc(FORMACAO[a.formacao] + (a.graduacao ? ', ' + PE.GRADUACAO[a.graduacao] : '')) : nada], ['Trabalho', a.trabalho ? esc(TRABALHO[a.trabalho]) : nada], a.metaAnos ? ['Quer passar em', dec(a.metaAnos, a.metaAnos % 1 ? 1 : 0) + (a.metaAnos === 1 ? ' ano' : ' anos')] : null, ['Seu texto', a.apresentacao ? '"' + esc(corta(a.apresentacao, 170)) + '"' : nada]],
+      [['Até onde chegou', a.nivel ? esc(PE.NIVEIS[a.nivel]) : nada], a.nivel === 'nunca' ? null : ['Notas no TPS', (a.provas || []).length ? a.provas.map(function(p){ const x = PE.calcProva(p); return 'CACD ' + p.ano + ': ' + (x && !x.vazio && !x.erro ? dec(x.pct, 1) + '%' : 'sem nota'); }).join('; ') : nada]],
+      [['Começa', diaLongo(a.inicio)], ['A semana começa', esc(PE.SEMANA[PE.semIni(a)])], ['Horas de estudo', hm(PE.horasSemana(a) * 60) + ' por semana, em ' + dias.length + ' dias'], ['Rende mais', a.periodo ? esc(ROT.periodo[a.periodo]) : nada]],
+      [['Semana de hoje', hj ? hm(hj) + ' pintadas' : '<span class="pe-mute">não pintou (é opcional)</span>'], ['Questões', a.questoesPrep ? esc(ROT.questoesPrep[a.questoesPrep]) + (a.questoesPrep === 'nao' ? ' <span class="pe-mini">(nas unidades, só os itens de provas anteriores)</span>' : '') : nada]],
+      [['Datas suas', (a.datas || []).length ? esc(a.datas.map(function(d){ return d.nome + ' (' + PE.dataCurta(d.de) + ')'; }).join('; ')) : 'nenhuma'], ['Feriados nacionais', a.feriadosModo ? esc(ROT.feriadosModo[a.feriadosModo]) + (a.feriadosModo === 'alguns' ? ': estuda em ' + esc((a.feriadosEstuda || []).join(', ') || 'nenhum') : '') : nada]],
+      [['Na Falcon', PE.MATS.filter(function(s){ return a.falcon[s]; }).join(', ') || 'nenhuma matéria'], ['Banco de questões', a.banco ? 'sim' : 'não'], ['Cursos de fora', (a.cursos || []).length ? esc(a.cursos.map(nomeCurso).join('; ')) : 'nenhum'],
+        ['Livros', (a.livros || []).length ? esc(a.livros.map(nomeLivro).join('; ')) : 'nenhum'], ['Como consegue os livros', (a.aquisicao || []).length ? esc(a.aquisicao.map(function(k){ return ROT.aquisicao[k] || k; }).join('; ')) : nada], ['Para o resto', esc(a.material || '')]],
+      [['Jeito', esc(cic)], durs.length ? ['Duração escolhida', esc(durs.join('; '))] : null, ['Flashcards', a.flash === 'nao' ? 'não usa' : esc(NOME_FLASH[a.flash]) + (a.flash !== 'falcon' ? ', ' + a.cartoes + ' cartões por dia' : '')], ['Discursivas', (a.discModo || 'brainstorm') === 'redigir' ? 'brainstorm e texto inteiro' : 'só o brainstorm agora'],
+        ['Correção profissional', a.correcao ? esc(ROT.correcao[a.correcao]) : nada], ['Questões antes de ler', a.qAntes ? 'quer o lembrete' : 'sem lembrete'], ['Técnicas', tecs.length ? esc(tecs.join(', ')) : 'nenhuma']],
+      [['Teste de ritmo', a.teste ? 'feito, com ' + a.teste.acertos + ' de ' + TESTE().itens.length + ' itens certos' : 'pulou por enquanto: dá para fazer a qualquer hora'], ['Uma unidade média', 'cerca de ' + unidadeTxt(a)]],
+      [['Idioma adicional', (a.idiomaProva ? esc(ROT.idiomaProva[a.idiomaProva]) : nada) + (a.idiomaProva === 'nsei' ? (r.estrategia ? '; estratégia: ' + esc(PE.ESTRAT_IDIOMA[r.estrategia].toLowerCase()) : '; sem estratégia') : '')], ['Nível', niv], ['Exercícios', feitos.length + ' de ' + ex.length + ' feitos']]
+    ];
+    return P.map(function(campos, i){
+      return '<section class="pe-ck-card"><header><span class="pe-ck-n">' + (i + 1) + '</span><h3>' + esc(PASSOS[i][0]) + '</h3><button class="btn-ghost pe-sm" data-acao="passo" data-v="' + i + '">Alterar</button></header>' +
+        '<dl class="pe-ck-dl">' + campos.filter(Boolean).map(function(x){ return '<dt>' + x[0] + '</dt><dd>' + x[1] + '</dd>'; }).join('') + '</dl>' +
+        (ab[IDS[i]] ? '<p class="pe-ck-ab"><span class="pe-rot">Você escreveu</span>"' + esc(corta(ab[IDS[i]], 160)) + '"</p>' : '') + '</section>';
+    }).join('');
+  }
+  ETAPA.pedido = function(a){
+    const ped = a.pedido, andando = emAndamento(PE.A());
+    const reab = andando && ped.status === 'reaberto';
+    let h = cab(reab ? 'Confira tudo e peça de novo' : andando ? 'As suas respostas' : 'Confira tudo e peça o plano', reab ? 'Tudo o que você preencheu, passo a passo. Clique em "Alterar" para mudar o que precisar. O plano segue de onde você está, e o pedido volta para a diretora pedagógica, Andrea Marinho.' : andando ? 'Tudo o que você preencheu, passo a passo. Mudou alguma coisa na sua vida? Clique em "Alterar": o plano segue de onde você está, e a mudança vale a partir de hoje.' :
+      'Tudo o que você preencheu, passo a passo. Para mudar alguma coisa, clique em "Alterar": você volta ao passo e o plano se refaz sozinho. A diretora pedagógica, Andrea Marinho, recebe tudo isto, ao pé da letra, e o plano gerado; ajusta o que precisar e libera. Se ela não liberar em 7 dias úteis, o plano é liberado sozinho.');
+    h += '<div class="pe-kpis pe-ck-kpis">' + [[andando ? 'Começou' : 'Começa', PE.dataCurta(a.inicio), PE.SEMANA[M.D(a.inicio).getDay()]], ['Por semana', PE.temHoras(a) ? hm(PE.horasSemana(a) * 60) : '—', 'de estudo'],
+      ['Matérias', a.materias ? String(a.materias.length) : 'todas', a.materias ? esc(a.materias.join(', ')) : 'as do CACD'], ['Termina em', fimTxt(), modoDe(a) === 'prazo' ? 'com prazo definido' : 'sob medida']].map(function(x){ return '<div class="pe-kpi"><div class="k">' + x[0] + '</div><div class="v" style="font-size:1.3rem">' + x[1] + '</div><div class="s">' + x[2] + '</div></div>'; }).join('') + '</div>';
+    h += promessaHtml(a, true) + '<div class="pe-ck">' + resumoPassos(a) + '</div>';
+    if(ped.status === 'revisao') h += '<div class="pe-aviso at" style="margin-top:1.2rem"><div><b>Pedido em ' + PE.dataCurta(ped.em) + ', com a diretora.</b> Liberação até ' + PE.dataCurta(ped.ate || PE.diasUteis(ped.em, 7)) + ' (7 dias úteis). Você já vê o plano em Meu plano.</div></div>';
+    else if(ped.status === 'reaberto') h += '<div class="pe-aviso at" style="margin-top:1.2rem"><div><b>A diretora reabriu o seu formulário' + (ped.reabertoEm ? ' em ' + PE.dataCurta(ped.reabertoEm) : '') + '.</b> Está tudo preenchido como você deixou: confira os passos e peça de novo.</div></div>';
+    else if(ped.status === 'liberado') h += '<div class="pe-aviso" style="margin-top:1.2rem"><div><b>Plano liberado em ' + PE.dataCurta(ped.liberadoEm) + '</b> ' + (ped.por === 'liberação automática' ? '(automático: 7 dias úteis sem revisão).' : 'por ' + esc(ped.por) + '.') + ' Quer a opinião da diretora sobre uma mudança? Peça uma revisão: o plano continua valendo enquanto ela olha.</div></div>';
+    if(!PE.temHoras(a)) h += '<div class="pe-aviso at" style="margin-top:1.2rem"><div><b>Falta pintar a sua semana.</b> Sem as horas de estudo, o plano não tem datas. <a class="pe-link" data-acao="irPasso" data-v="semana">Pintar agora</a></div></div>';
+    h += '<div class="pe-acts"><button class="btn-primary"' + (ped.status === 'revisao' || !PE.temHoras(a) ? ' disabled' : '') + ' data-acao="pedir">' + (ped.status === 'revisao' ? 'Já pedido' : ped.status === 'liberado' ? 'Pedir uma revisão à diretora' : reab ? 'Pedir de novo' : 'Pedir o plano') + '</button><button class="btn-ghost" data-acao="aba" data-v="plano">Ver o meu plano</button></div>';
+    return h;
+  };
+  PE.ACOES.pedir = function(){
+    if(PE.A().pedido.status === 'revisao' || !PE.temHoras(PE.A())) return;
+    if(pendente()) PE.ACOES.mudaOk();   // pediu com uma mudança na tela: ela entra no pedido
+    PE.pedePlano();
+  };
+})();
