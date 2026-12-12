@@ -13887,6 +13887,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
     </a>
 <a class="tb-navlink" id="navInicio" href="#/inicio" title="Página inicial do aluno">Início</a>
+<!-- Plano de estudos (SQL 223): só aparece para quem a chave do painel deixa (PlanoPorta) -->
+<a class="tb-navlink" id="navPlano" href="#/plano" title="O seu plano de estudos para o CACD" style="display:none">Plano</a>
 <a class="tb-navlink" id="navConcursos" href="#/concursos" title="Loja — concursos e matérias">Loja</a>
 <a class="tb-navlink" id="navMinhas" href="#/" title="Matérias do seu concurso">Matérias</a>
 <a class="tb-navlink" id="navTutor" href="#/tutor" title="Tutor de IA">Tutor</a>
@@ -15779,9 +15781,15 @@ window.TAG_REGISTRY = {
         .catch(() => sb.from('platform_config').select('amazon_tag').eq('id', 'default').maybeSingle()
           .then(r => { window.__amazonTag = (r && r.data && r.data.amazon_tag) || ''; _visitanteDecidir(false); })
           .catch(() => { _visitanteDecidir(false); }));
-      // The Peregrine Herald: o "News" da barra aparece quando há edição publicada (SQL 186)
-      sb.from('platform_config').select('news_ultima').eq('id', 'default').maybeSingle()
-        .then(r => { window.__newsUltima = (r && !r.error && r.data && r.data.news_ultima) || null; if(window._newsLinkSync) window._newsLinkSync(); }, () => {});
+      // The Peregrine Herald: o "News" da barra aparece quando há edição publicada (SQL 186).
+      // Plano de estudos: a posição da chave (SQL 223); em "equipe", o app do aluno nem pergunta ao servidor.
+      sb.from('platform_config').select('news_ultima,plano_modo').eq('id', 'default').maybeSingle()
+        .then(r => {
+          const d = (r && !r.error && r.data) || {};
+          window.__newsUltima = d.news_ultima || null; if(window._newsLinkSync) window._newsLinkSync();
+          if(r && !r.error) window.__planoModo = d.plano_modo || 'equipe';
+          if(window.PlanoPorta) window.PlanoPorta.link();
+        }, () => {});
       // Catálogo de professores: bio (Obras), autor clicável no modal do livro e as fotos
       // dos professores no card de cada matéria (professor_subjects). Usa VIEWS seguras
       // (só colunas públicas; sem download_url). O portão espera por ele (entra em
@@ -23055,6 +23063,8 @@ const Router = (function(){
     if(parts[0] === 'verbetes') return asRoute('student', 'verbetes', {}, query);
     // Novidades na Falcon (SQL 200): o que mudou na plataforma; ?previa=<id> = a equipe confere antes de publicar
     if(parts[0] === 'novidades') return asRoute('student', 'novidades', {}, query);
+    // Plano de estudos (SQL 223): quem não tem acesso volta para o Início (PlanoPorta confere no servidor)
+    if(parts[0] === 'plano') return asRoute('student', 'plano', {}, query);
     // The Peregrine Herald (SQL 186): #/news = a edição mais nova; #/news/<número> = aquela edição
     if(parts[0] === 'news') return asRoute('student', 'news', { numero: (parts[1] && /^\d+$/.test(parts[1])) ? parseInt(parts[1], 10) : null, treine: parts.indexOf('treine') > 0, hemeroteca: parts[1] === 'hemeroteca' }, query);
     if(parts[0] === 'verbete' && parts[1]) return asRoute('student', 'verbete', { id: decodeURIComponent(parts[1]) }, query);
@@ -23568,6 +23578,10 @@ function renderBreadcrumb(route){
   }
   if(route.view === 'novidades'){
     sep(); bc.push('<span class="bc-current">Novidades</span>');
+    el.innerHTML = bc.join(' '); return;
+  }
+  if(route.view === 'plano'){
+    sep(); bc.push('<span class="bc-current">Plano</span>');
     el.innerHTML = bc.join(' '); return;
   }
   if(route.view === 'news'){
@@ -94748,6 +94762,68 @@ window._newsLinkSync = function(){
   if(antes !== a.style.display && window._tbScheduleReflow) window._tbScheduleReflow();
 };
 
+/* ───────── Plano de estudos (SQL 223) · a porta ─────────
+   Quem vê: a equipe, sempre; os outros, só conforme a chave do painel (Plano de estudos › Quem vê). Aqui é só o que
+   aparece: quem tranca de verdade é o banco (aluno.plano_pode_ver nas regras de todas as tabelas do plano).
+   A página (plano-telas.js e plano.css) só é baixada por quem abre #/plano. */
+const PlanoPorta = (function(){
+  const V = '1';
+  let deQuem = null, resposta = null, arquivos = null;      // a resposta do servidor vale para uma conta
+  function conta(){ return (window.Auth && Auth.getUser) ? Auth.getUser() : null; }
+  function pode(){
+    const u = conta();
+    if(!u || !window._sb) return Promise.resolve(false);
+    if(u.role === 'admin' || u.role === 'superadmin') return Promise.resolve(true);
+    if(window.__planoModo === 'equipe') return Promise.resolve(false);
+    if(deQuem === u.id && resposta) return resposta;
+    deQuem = u.id;
+    const minha = resposta = window._sb.schema('aluno').rpc('plano_pode_ver').then(function(r){
+      if(r.error) throw r.error;
+      return r.data === true;
+    }).catch(function(e){ if(resposta === minha) resposta = null; console.warn('[plano]', e && e.message); return false; });
+    return resposta;
+  }
+  function mostrar(sim){
+    const a = document.getElementById('navPlano'); if(!a) return;
+    const antes = a.style.display;
+    a.style.display = sim ? '' : 'none';
+    if(antes !== a.style.display && window._tbScheduleReflow) window._tbScheduleReflow();
+  }
+  function link(){
+    const u = conta();
+    if(!u || (window.__planoModo === undefined && u.role !== 'admin' && u.role !== 'superadmin')){ mostrar(false); return; }
+    pode().then(function(sim){ const agora = conta(); if(agora && agora.id === u.id) mostrar(sim); });
+  }
+  function carregar(){
+    if(arquivos) return arquivos;
+    const pega = function(tag, attrs){ return new Promise(function(ok, falha){
+      const el = document.createElement(tag); Object.assign(el, attrs);
+      el.onload = function(){ ok(); }; el.onerror = function(){ el.remove(); falha(new Error('não baixou ' + (attrs.src || attrs.href))); };
+      document.head.appendChild(el);
+    }); };
+    arquivos = Promise.all([pega('link', { rel: 'stylesheet', href: 'plano.css?v=' + V }), pega('script', { src: 'plano-telas.js?v=' + V })])
+      .catch(function(e){ arquivos = null; throw e; });
+    return arquivos;
+  }
+  return { pode: pode, link: link, carregar: carregar };
+})();
+window.PlanoPorta = PlanoPorta;
+
+Renderers.plano = function(){
+  return '<div class="pe-page" id="planoPagina"><div class="empty"><div class="empty-title">Abrindo o plano…</div></div></div>';
+};
+Renderers.plano.mount = function(stage){
+  const el = stage.querySelector('#planoPagina');
+  PlanoPorta.pode().then(function(sim){
+    if(!el.isConnected) return;
+    if(!sim){ location.replace('#/inicio'); return; }
+    return PlanoPorta.carregar().then(function(){ if(el.isConnected) return window.PlanoEstudos.montar(el); });
+  }).catch(function(e){
+    console.warn('[plano]', e && e.message);
+    if(el.isConnected) el.innerHTML = '<div class="empty"><div class="empty-title">Não consegui abrir o plano</div><p>Confira a internet e recarregue a página.</p></div>';
+  });
+};
+
 Renderers.verbete = function(route){
   if(VerbetePagina.visitante()) return VerbetePagina.trava();
   const v = TextMarks.verbetePorId(route.params.id);
@@ -97388,6 +97464,8 @@ const App = {
     if(navSalas) navSalas.classList.toggle('active', route.view === 'salas');
     const navNews = document.getElementById('navNews');
     if(navNews){ if(window._newsLinkSync) window._newsLinkSync(); navNews.classList.toggle('active', route.view === 'news'); }
+    const navPlano = document.getElementById('navPlano');
+    if(navPlano){ if(window.PlanoPorta) PlanoPorta.link(); navPlano.classList.toggle('active', route.view === 'plano'); }
     // Fileira da matéria: dentro de uma matéria, os botões dela descem para a 2ª fileira.
     let _fileira = false;
     try{ _fileira = _fileiraDaMateria(route, user); }catch(e){ console.warn('[fileira da matéria]', e && e.message); }
