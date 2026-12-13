@@ -24,7 +24,7 @@
 
   // ── a Sala: o que as telas pedem (plano/sala.js) ──
   const S = {
-    lista: [], registros: [], visita: false, sou: false, diretora: ANDREA, chat: {}, profs: null, erroProfs: '', erro: '', aberto: null, versao: 0, conta: null, indo: false, ajustes: {}, em: 0,
+    lista: [], registros: [], visita: false, sou: false, diretora: ANDREA, chat: {}, profs: null, erroProfs: '', erro: '', aberto: null, versao: 0, conta: null, indo: false, pensa: {}, rasc: {}, lidas: {}, ajustes: {}, em: 0,
     async carrega(){
       const r = await aluno('plano_sala_lista'); S.lista = r.planos || []; S.registros = r.registros || []; S.visita = !!r.visita; S.sou = !!r.sou; S.em = Date.now(); conta(S.lista); return r;
     },
@@ -43,6 +43,17 @@
     ajustar(id, versao, muda){ const E = S.exemplo(id); return E ? S.local(function(){ return E.ajustar(id, muda); }) : aluno('plano_sala_ajustar', { p_plano: id, p_versao: versao, p_muda: muda }); },
     liberar(id, nota){ const E = S.exemplo(id); return E ? S.local(function(){ return E.liberar(id, nota); }) : aluno('plano_sala_liberar', { p_plano: id, p_nota: nota }); },
     reabrir(id, nota){ const E = S.exemplo(id); return E ? S.local(function(){ return E.reabrir(id, nota); }) : aluno('plano_sala_reabrir', { p_plano: id, p_nota: nota }); },
+    // a conversa: a resposta vem da função conversa-sala-plano; { error, mensagem } quando não deu
+    async pergunta(corpo){
+      const falha = { error: 'falha', mensagem: 'Não consegui responder agora. A sua mensagem voltou para o campo: confira a internet e tente de novo.' };
+      try {
+        const r = await sb().functions.invoke('conversa-sala-plano', { body: corpo });
+        if(!r.error) return r.data && (r.data.error || r.data.resposta) ? r.data : falha;
+        const j = r.error.context && r.error.context.json ? await r.error.context.json().catch(function(){ return null; }) : null; console.warn('[sala] conversa', (j && j.detalhe) || r.error.message);
+        return j && j.mensagem ? { error: j.error || 'falha', mensagem: j.mensagem } : falha;
+      } catch(e){ console.warn('[sala] conversa', e && e.message); return falha; }
+    },
+    conversas(id){ return ok(sb().schema('aluno').from('plano_conversas').select('de,por_nome,texto,sugestoes,criado_em').eq('plano_id', id).order('id', { ascending: false }).limit(60)).then(function(l){ return (l || []).reverse(); }); },
     // os e-mails da fila saem agora; se não der, a tarefa diária manda
     emails(){ try{ sb().functions.invoke('plano-avisos', { body: {} }).then(function(r){ if(r && r.error) console.warn('[sala] e-mail', r.error.message); }, function(){}); }catch(_){ } },
     visitar(id){ app.visitar(id); },

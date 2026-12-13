@@ -4,7 +4,9 @@
    plano gerado, com o ajuste, o modo manutenção, Liberar, Reabrir o formulário e "Ver como o aluno vê".
    O plano é o mesmo cálculo do aluno (D.ctx.soLer: nada se grava por casca.js). O que a Sala muda vai por ctx.sala (SQL 226:
    aluno.plano_sala_ajustar, _liberar, _reabrir), com a versão que ela leu: se o aluno mexeu no meio, a ficha recarrega.
-   A conversa do ajuste funciona por regras (sem IA): entende os pedidos da lista e diz quando não entendeu. */
+   A conversa (S.chat) tem dois caminhos: os botões prontos aplicam na hora, por regras; o que a equipe escreve vai à função
+   conversa-sala-plano, que responde e sugere. O efeito de cada sugestão é calculado aqui (PE.simulaMudanca), e ela só vale com
+   o clique em "Aplicar". A conversa de um plano de verdade fica em aluno.plano_conversas (SQL 235); o aluno não lê. */
 (function(){
   'use strict';
   const PE = window.PlanoPE, D = window.PlanoDados, S = D.ctx.sala, esc = PE.esc, ST = PE.ST, hm = PE.hm, dec = PE.dec;
@@ -35,7 +37,7 @@
     let h = '<div class="sl-pagina">';
     if(ST.sala){
       el.innerHTML = h + (S.aberto === ST.sala ? detalhe(ST.sala) : '<a class="pe-link" data-acao="voltaSala">‹ ' + (S.exemplo(ST.sala) ? 'Todos os exemplos' : 'Todos os pedidos') + '</a><div class="pe-abrindo">' + esc(S.erro || 'Abrindo o pedido…') + '</div>') + '</div>';
-      const cb = PE.$('#chatB'); if(cb) cb.scrollTop = cb.scrollHeight; return;
+      mostraFim(); return;
     }
     const hr = new Date().getHours(), saud = hr < 12 ? 'Bom dia' : hr < 18 ? 'Boa tarde' : 'Boa noite';
     h += S.sou ? '' : '<div class="pe-aviso pe-sala-visita"><div><b>Você está na Sala da diretora pedagógica, ' + esc(di.nome) + '.</b> Superadmins e admins pedagógicos entram aqui. O que você ajustar, liberar ou reabrir vale de verdade e fica com o seu nome.</div></div>';
@@ -55,7 +57,7 @@
     if(!fica){ ST.sala = id; S.aberto = null; S.erro = ''; ST.salaAba = S.exemplo(id) ? 'exemplos' : 'planos'; ST.manNota = null; PE.render(); window.scrollTo(0, 0); }
     return S.abrir(id).then(function(r){
       if(ST.sala !== id) return false;
-      S.conta = r.conta; S.versao = r.plano.versao; PE.abre(r); S.aberto = id; PE.render(); return true;
+      S.conta = r.conta; S.versao = r.plano.versao; PE.abre(r); S.aberto = id; PE.render(); antigas(id); return true;
     }, function(e){
       console.warn('[sala]', e && e.message);
       if(ST.sala !== id) return false;
@@ -303,10 +305,11 @@
     const ms = todasMats(a), man = a.manutencao || {}, tem = function(s){ return ms.indexOf(s) >= 0; };
     const sug = (tem('ECO') ? ['Dê mais peso a Economia', tem('HM') ? 'Menos peso a História Mundial' : null, man.ECO ? 'Tire Economia da manutenção' : 'Ponha Economia em manutenção'] : [tem('HM') ? 'Dê mais peso a História Mundial' : null, tem('HB') ? 'Menos peso a História do Brasil' : null])
       .concat([a.qAntes ? 'Desligue o lembrete de questões antes' : 'Ligue o lembrete de questões antes', a.modo === 'ciclos' ? 'Mude para integrado' : 'Mude para ciclos']).filter(Boolean);
-    h += '</div><aside class="pe-chat"><div class="pe-chat-h"><span class="s-label">Ajustar o plano</span><div class="pe-mini" style="margin-top:.3rem">Peça em português; a resposta mostra o que mudou nas datas. Cada ajuste vira uma nota para o aluno.</div></div>' +
-      '<div class="pe-chat-b" id="chatB" aria-live="polite">' + chat.map(function(m){ return '<div class="pe-msg ' + (m.ia ? 'ia' : 'eu') + '">' + m.t + '</div>'; }).join('') + '</div>' +
-      '<div class="pe-chat-f"><div class="pe-ops">' + sug.map(function(x){ return '<button class="pe-op" data-acao="chatSug" data-v="' + esc(x) + '"' + (S.indo ? ' disabled' : '') + '>' + esc(x) + '</button>'; }).join('') + '</div>' +
-      '<div class="pe-row"><input class="pe-in pe-grow" id="chatIn" aria-label="Pedido de ajuste" placeholder="Ex.: dê mais peso a DIP" maxlength="300"><button class="btn-ghost pe-sm" data-acao="chatEnvia"' + (S.indo ? ' disabled' : '') + '>Enviar</button></div>' +
+    const pensa = !!S.pensa[k], par = S.indo || pensa ? ' disabled' : '';
+    h += '</div><aside class="pe-chat"><div class="pe-chat-h"><span class="s-label">Ajustar o plano</span><div class="pe-mini" style="margin-top:.3rem">Converse sobre o plano ou peça uma mudança. Cada sugestão mostra o efeito nas datas e a nota para o aluno, e só vale com o clique em Aplicar. Os botões aqui embaixo aplicam na hora.</div></div>' +
+      '<div class="pe-chat-b" id="chatB" aria-live="polite">' + chat.map(function(m, i){ return msgHtml(m, i, chat, a); }).join('') + (pensa ? '<div class="pe-msg ia pe-msg-espera">Lendo a ficha e o plano…</div>' : '') + '</div>' +
+      '<div class="pe-chat-f"><div class="pe-ops">' + sug.map(function(x){ return '<button class="pe-op" data-acao="chatSug" data-v="' + esc(x) + '"' + par + '>' + esc(x) + '</button>'; }).join('') + '</div>' +
+      '<div class="pe-row pe-chat-row"><textarea class="pe-in pe-grow" id="chatIn" rows="2" data-escreve="chatRasc" aria-label="Mensagem sobre o plano" placeholder="Ex.: como faço Economia acabar antes?" maxlength="1500">' + esc(S.rasc[k] || '') + '</textarea><button class="btn-ghost pe-sm" data-acao="chatEnvia"' + par + '>Enviar</button></div>' +
       '<div class="pe-acts" style="margin-top:.9rem">' + (p.status === 'liberado' ? '<span class="pe-tag ok">liberado</span>' : '<button class="btn-primary" data-acao="liberar"' + (S.indo ? ' disabled' : '') + '>Liberar para o aluno</button>') + '</div></div></aside></div>';
     return h;
   }
@@ -401,54 +404,249 @@
   const MAT_NOMES = { 'economia': 'ECO', 'eco': 'ECO', 'história do brasil': 'HB', 'historia do brasil': 'HB', 'hb': 'HB', 'história mundial': 'HM', 'historia mundial': 'HM', 'hm': 'HM', 'política internacional': 'PI', 'politica internacional': 'PI', 'pi': 'PI', 'geografia': 'GEO', 'geo': 'GEO', 'direito interno': 'DIR', 'dir': 'DIR', 'dip': 'DIP', 'direito internacional': 'DIP', 'português': 'LP', 'portugues': 'LP', 'lp': 'LP' };
   const NOMES = Object.keys(MAT_NOMES).sort(function(x, y){ return y.length - x.length; });
   const palavra = function(t, n){ return new RegExp('(^|[^a-zà-ú])' + n + '($|[^a-zà-ú])').test(t); };
+  const mat = function(s){ return s === 'LP' ? 'Português (gramática)' : s === 'LPL' ? 'Português (leitura)' : s === 'RED' ? 'Português (redação)' : PE.NOME[s].split(' · ')[0]; };
+
+  // um ajuste: { tempo: { ECO: 0.2 }, manutencao: { GEO: true }, jeito: 'ciclos', questoes_antes: true }; só o que veio muda
+  function poe(b, s){
+    const troca = function(campo, d, v){ b[campo] = Object.assign({}, b[campo]); Object.keys(d).forEach(function(k){ if(d[k]) b[campo][k] = v || d[k]; else delete b[campo][k]; }); };
+    if(s.tempo) troca('ajusteDir', s.tempo);
+    if(s.manutencao) troca('manutencao', s.manutencao, true);
+    if(s.jeito) b.modo = s.jeito;
+    if(s.questoes_antes != null) b.qAntes = s.questoes_antes;
+  }
+  // o ajuste muda alguma coisa no plano de agora?
+  function muda(a, s){
+    const t = s.tempo || {}, m = s.manutencao || {};
+    return Object.keys(t).some(function(k){ return t[k] !== ((a.ajusteDir || {})[k] || 0); }) || Object.keys(m).some(function(k){ return m[k] !== !!(a.manutencao || {})[k]; }) ||
+      !!s.jeito && s.jeito !== (a.modo === 'ciclos' ? 'ciclos' : 'integrado') || s.questoes_antes != null && s.questoes_antes !== !!a.qAntes;
+  }
+  const tem = function(o){ return !!o && Object.keys(o).length > 0; };
+  const soNota = function(s){ return !tem(s.tempo) && !tem(s.manutencao) && !s.jeito && s.questoes_antes == null; };
+  // põe o ajuste no plano da tela e devolve o que vai para o banco
+  function aplica(s, nota){
+    const a = PE.A(), m = { nota: nota };
+    // o plano em andamento não reinicia: a mudança de jeito vale a partir de hoje e fica marcada no Cronograma
+    if(s.jeito){
+      const desenha = PE.render; PE.render = function(){};
+      try { PE.mudarPlano(a, { tipo: 'ciclos', titulo: s.jeito === 'ciclos' ? 'Do estudo integrado para os ciclos' : 'Do estudo em ciclos para o integrado', txt: 'ajuste da diretora pedagógica', aplica: function(b){ poe(b, s); } }); } finally { PE.render = desenha; }
+      const u = (a.mudancas || []).slice(-1)[0]; if(u && u.em === PE.HOJE && u.tipo === 'ciclos' && a.inicio < PE.HOJE) m.mudanca = u;
+    } else if(!soNota(s)){ poe(a, s); PE.recalcular(null, true); }
+    if(s.tempo) m.pesos = pesosDe(a);
+    if(s.manutencao) m.manutencao = manDe(a);
+    if(s.jeito || s.questoes_antes != null) m.respostas = Object.assign({}, s.jeito ? { modo: s.jeito } : {}, s.questoes_antes != null ? { qAntes: s.questoes_antes } : {});
+    return m;
+  }
+
+  // ── os botões prontos: cada um é um pedido simples, entendido por regras, e vale na hora ──
   function entende(txt, a){
     const t = txt.toLowerCase(), n = NOMES.find(function(x){ return palavra(t, x); }), sig = n ? MAT_NOMES[n] : null, nome = sig && PE.NOME[sig].split(' · ')[0];
-    if(/integrad/.test(t) && a.modo === 'ciclos') return { muda: 'integrado', titulo: 'Do estudo em ciclos para o integrado', nota: 'O plano mudou para o estudo integrado.' };
-    if(/ciclo/.test(t) && a.modo !== 'ciclos') return { muda: 'ciclos', titulo: 'Do estudo integrado para os ciclos', nota: 'O plano mudou para ciclos.' };
-    if(/integrad|ciclo/.test(t)) return { ja: 'O plano já está ' + (a.modo === 'ciclos' ? 'em ciclos' : 'integrado') + '.' };
-    if(/quest(ões|oes) antes/.test(t)){ const liga = /deslig|tire|tirar|sem /.test(t) ? false : /ligue|ligar|ponha|coloque/.test(t) ? true : !a.qAntes; return liga === !!a.qAntes ? { ja: 'O lembrete já está ' + (liga ? 'ligado' : 'desligado') + '.' } : { f: function(){ a.qAntes = liga; return { respostas: { qAntes: liga } }; }, nota: 'Lembrete de questões antes de ler: ' + (liga ? 'ligado' : 'desligado') + '.' }; }
-    if(sig && todasMats(a).indexOf(sig) < 0) return { ja: esc(nome) + ' não está neste plano: ' + esc(primeiro(a.nome)) + ' escolheu só algumas matérias.' };
-    if(sig && /manuten/.test(t)){
-      const liga = /tire|tirar|saia|desligue/.test(t) ? false : /ponha|p[oô]r|ligue|coloque/.test(t) ? true : !(a.manutencao || {})[sig];
-      if(liga === !!(a.manutencao || {})[sig]) return { ja: esc(nome) + (liga ? ' já está em manutenção.' : ' não está em manutenção.') };
-      return { f: function(){ a.manutencao = Object.assign({}, a.manutencao); if(liga) a.manutencao[sig] = true; else delete a.manutencao[sig]; return { manutencao: manDe(a) }; }, nota: nome + (liga ? ' em modo manutenção: só questões, revisão e discursivas.' : ' voltou ao estudo completo.') };
+    if(/integrad/.test(t)) return { s: { jeito: 'integrado' }, nota: 'O plano mudou para o estudo integrado.' };
+    if(/ciclo/.test(t)) return { s: { jeito: 'ciclos' }, nota: 'O plano mudou para ciclos.' };
+    if(/quest(ões|oes) antes/.test(t)){ const liga = !/deslig/.test(t); return { s: { questoes_antes: liga }, nota: 'Lembrete de questões antes de ler: ' + (liga ? 'ligado' : 'desligado') + '.' }; }
+    if(sig && /manuten/.test(t)){ const liga = !/tire/.test(t), x = {}; x[sig] = liga; return { s: { manutencao: x }, nota: nome + (liga ? ' em modo manutenção: só questões, revisão e discursivas.' : ' voltou ao estudo completo.') }; }
+    const mais = !/menos/.test(t), q = {}; q[sig] = mais ? 'um_pouco_mais' : 'um_pouco_menos';
+    const x = acerta(a, { quanto: q });
+    return x ? { s: x, nota: nome + (mais ? ' ganhou tempo na semana.' : ' perdeu um pouco de tempo na semana.') } : { ja: semFolga(mais, nome) };
+  }
+  const semFolga = function(mais, nome){ return 'A semana não muda: com as horas de hoje, ' + (mais ? 'não cabe mais um bloco de ' : 'não dá para tirar um bloco de ') + esc(nome) + '. Nada foi gravado.'; };
+  // A semana é feita de blocos de cerca de 1 hora, e o desenho dela tem limites (dias iguais, idiomas, sessão da discursiva):
+  // um ajuste no peso pode não mudar nada. A conta das horas com um ajuste fica guardada enquanto o plano é o mesmo
+  function horasCom(a, s){
+    if(soNota(s)) return medeMats(PE.P).h;
+    const k = ST.sala + '|' + S.versao, c = S.medida && S.medida.k === k ? S.medida : S.medida = { k: k, v: {} }, n = JSON.stringify([s.tempo, s.manutencao, s.jeito]);
+    return c.v[n] || (c.v[n] = medeMats(PE.simulaMudanca(a, { aplica: function(b){ poe(b, s); } }).P).h);
+  }
+  // s.quanto = { ECO: 'um_pouco_mais' }: acha o primeiro valor (em passos de 0,2, até 1 para cada lado) que de fato dá ou tira
+  // tempo da matéria; "bem" pede uns dois blocos. Quem perde vem antes, para abrir o espaço de quem ganha. Devolve o ajuste
+  // com s.tempo = { ECO: 0.4 }, ou nulo se a semana não muda
+  function acerta(a, s){
+    if(!s.quanto) return s;
+    const o = { manutencao: s.manutencao, jeito: s.jeito, questoes_antes: s.questoes_antes }, tempo = {};
+    const com = function(k, v){ const x = Object.assign({}, o, { tempo: Object.assign({}, tempo) }); if(k) x.tempo[k] = v; return x; };
+    const mais = function(k){ return /mais/.test(s.quanto[k]); };
+    Object.keys(s.quanto).sort(function(x, y){ return mais(x) - mais(y); }).forEach(function(k){
+      const q = s.quanto[k], at = (a.ajusteDir || {})[k] || 0; if(q === 'sem_ajuste'){ if(at) tempo[k] = 0; return; }
+      const d = mais(k) ? 1 : -1, quer = /^bem/.test(q) ? 100 : 5, h0 = horasCom(a, com())[k] || 0; let ganho = 0;
+      for(let n = 1; n <= 10 && ganho < quer; n++){
+        const v = Math.round((at + d * n * 0.2) * 10) / 10; if(Math.abs(v) > 1) break;
+        const g = d * ((horasCom(a, com(k, v))[k] || 0) - h0); if(g >= 5 && g > ganho){ ganho = g; tempo[k] = v; }
+      }
+    });
+    if(Object.keys(tempo).length) o.tempo = tempo;
+    return soNota(o) ? null : o;
+  }
+  // as matérias que aceitam ajuste de tempo, por fase: as do ciclo ou, no integrado, todas (idiomas e revisão têm lugar fixo)
+  function matsTempo(P){ const L = [], foi = {}; P.semanas.forEach(function(s){ const n = s.mats.map(function(m){ return m.sig; }).filter(function(k){ return !foi[k] && PE.MATS.concat('LPL', 'RED').indexOf(k) >= 0; }); n.forEach(function(k){ foi[k] = 1; }); if(n.length) L.push(n); }); return L; }
+  // onde cabe mexer: o que cada matéria ganha ou perde por semana com um ajuste de meio caminho. Cada ciclo tem a sua semana:
+  // uma conta serve para uma matéria de cada ciclo
+  async function ondeCabe(a, aqui){
+    const h0 = medeMats(PE.P).h, sobe = [], desce = [], fixa = [], at = a.ajusteDir || {}, porFase = matsTempo(PE.P).map(function(l){ return l.filter(function(k){ return h0[k] && !PE.emManutencao(a, k); }); });
+    const voltas = a.modo === 'ciclos' ? Array.from({ length: Math.max.apply(null, porFase.map(function(l){ return l.length; }).concat(0)) }, function(_, i){ return porFase.map(function(l){ return l[i]; }).filter(Boolean); }) : porFase.flat().map(function(k){ return [k]; });
+    for(const ks of voltas) for(const v of [0.6, -0.6]) await S.local(function(){
+      if(!aqui()) return; const t = {}; ks.forEach(function(k){ t[k] = Math.max(-1, Math.min(1, Math.round(((at[k] || 0) + v) * 10) / 10)); });
+      const h = horasCom(a, { tempo: t }); ks.forEach(function(k){ const g = (h[k] || 0) - h0[k]; if(g * v >= 3) (v > 0 ? sobe : desce).push(mat(k) + ' (' + hm(Math.abs(g)) + ')'); else if(v > 0) fixa.push(mat(k)); });
+    });
+    return 'Com as horas de hoje, cabe dar mais tempo a: ' + (sobe.join(', ') || 'nenhuma matéria') + '. Não cabe mais um bloco de: ' + (fixa.join(', ') || 'nenhuma') + '. Dá para tirar tempo de: ' + (desce.join(', ') || 'nenhuma matéria') + '. (Entre parênteses, quanto muda por semana.)';
+  }
+  const andou = function(de, para){ return PE.dataCurta(de) + ' → ' + PE.dataCurta(para); };
+  // grava o ajuste e conta o que andou (ef = o efeito calculado antes de aplicar). Devolve se gravou
+  function faz(s, nota, ef){
+    const k = ST.sala, a = PE.A(), y = window.scrollY, m = aplica(s, nota);
+    const resp = soNota(s) ? 'Nota enviada. ' + esc(primeiro(a.nome)) + ' lê no alto do plano.'
+      : 'Feito.' + (ef ? ' ' + esc(nota) + ' ' + ef.join('. ') + '.' : '') + (s.jeito ? ' Vale a partir de hoje, e o que já foi estudado fica.' : '') + ' O aluno vai ver a nota no plano' + (m.mudanca ? ' e a marca no Cronograma' : '') + '.';
+    ST.manNota = null;
+    const p = grava(m).then(function(ok){ if(ok){ S.chat[k].push({ ia: 1, t: resp }); PE.render(); window.scrollTo(0, y); foca(); } return ok; });
+    window.scrollTo(0, y); return p;
+  }
+  PE.ACOES.chatSug = function(b){
+    const a = PE.A(), chat = S.chat[ST.sala]; if(S.indo || !chat) return;
+    escreve = false; chat.push({ t: esc(b.dataset.v) });
+    const x = entende(b.dataset.v, a); if(x.ja){ chat.push({ ia: 1, t: x.ja }); PE.render(); return; }
+    faz(x.s, x.nota, efeitoDe(a, x.s));
+  };
+
+  // ── o efeito de uma sugestão, antes de aplicar: a conta é do motor, não da resposta ──
+  // as horas por semana de cada matéria (na primeira fase em que ela aparece) e o último dia de leitura, aula ou estudo dela
+  function medeMats(P){
+    const h = {}, f = {};
+    P.semanas.forEach(function(s){ const x = {}; s.sem.forEach(function(d){ d.forEach(function(q){ x[q.sig] = (x[q.sig] || 0) + q.min; }); }); Object.keys(x).forEach(function(k){ if(h[k] == null) h[k] = x[k]; }); });
+    P.dias.forEach(function(d){ d.sessoes.forEach(function(s){ s.itens.forEach(function(i){ if(!PE.TIPOS_MANUTENCAO[i.t.tipo]) f[i.t.sig] = d.data; }); }); });
+    return { h: h, f: f };
+  }
+  function efeitoDe(a, s){
+    if(soNota(s)) return [];
+    const x = PE.simulaMudanca(a, { aplica: function(b){ poe(b, s); } }), P0 = PE.P, P1 = x.P, A = medeMats(P0), B = medeMats(P1), L = [];
+    const alvo = Object.keys(Object.assign({}, s.tempo, s.manutencao)), d = function(k){ return A.f[k] && B.f[k] ? PE.difDias(A.f[k], B.f[k]) : 0; };
+    alvo.forEach(function(k){
+      const c = [], man = (s.manutencao || {})[k];
+      if(man != null) c.push(man ? 'fica com questões, revisão e discursivas' : 'volta a ter leitura, aulas e estudo pelo material');
+      if(A.h[k] && B.h[k] && Math.abs(A.h[k] - B.h[k]) >= 5) c.push('de ' + hm(A.h[k]) + ' para ' + hm(B.h[k]) + ' por semana');
+      if(d(k) && !man) c.push('o estudo termina em ' + andou(A.f[k], B.f[k]));
+      if(c.length) L.push('<b>' + esc(mat(k)) + '</b>: ' + c.join('; '));
+    });
+    // o que se cede em troca: as duas matérias que mais atrasam
+    if(alvo.length){
+      const perde = Object.keys(B.f).filter(function(k){ return alvo.indexOf(k) < 0 && d(k) >= 7; }).sort(function(p, q){ return d(q) - d(p); }).slice(0, 2);
+      if(perde.length) L.push('Em troca, ' + perde.map(function(k){ return esc(mat(k)) + ' termina ' + (d(k) < 60 ? d(k) + ' dias' : PE.meses(d(k))) + ' depois'; }).join(' e '));
     }
-    // cada pedido soma ou tira 0,2 do peso da matéria na semana, no máximo 1 para cada lado
-    const peso = function(d){
-      const v = Math.round(((a.ajusteDir || {})[sig] || 0) * 10 + d * 2) / 10;
-      if(Math.abs(v) > 1) return { ja: esc(nome) + ' já está no limite do ajuste (1 ponto de peso ' + (d > 0 ? 'a mais' : 'a menos') + ').' };
-      return { f: function(){ a.ajusteDir = Object.assign({}, a.ajusteDir); if(v) a.ajusteDir[sig] = v; else delete a.ajusteDir[sig]; return { pesos: pesosDe(a) }; }, nota: nome + (d > 0 ? ' ganhou peso na semana.' : ' perdeu um pouco de peso na semana.') };
-    };
-    if(sig && /menos|diminu|baix|reduz/.test(t)) return peso(-1);
-    if(sig && /mais|aument|sub[ai]/.test(t)) return peso(1);
-    return null;
+    if(s.jeito) L.push(P1.fases.filter(function(f){ return f.fim >= PE.HOJE; }).slice(0, 4).map(function(f){ return '<b>' + esc(f.nome) + '</b> até ' + PE.dataCurta(f.fim); }).join('; '));
+    else P1.fases.filter(function(f){ return f.tipo !== 'final'; }).forEach(function(f){ const o = P0.fases.find(function(z){ return z.nome === f.nome; }); if(o && o.fim !== f.fim && L.length < 5) L.push('<b>' + esc(f.nome) + '</b>: fim em ' + andou(o.fim, f.fim)); });
+    L.push(P0.fim !== P1.fim ? 'Fim do plano: ' + andou(P0.fim, P1.fim) : L.length ? 'O fim do plano continua em ' + PE.dataCurta(P0.fim) : 'Nenhuma data muda');
+    return L;
+  }
+
+  // ── a conversa livre ──
+  const semHtml = function(h){ return new DOMParser().parseFromString(String(h), 'text/html').body.textContent; };
+  const paras = function(t){ return String(t).split(/\n+/).filter(Boolean).map(function(x){ return '<p>' + esc(x) + '</p>'; }).join(''); };
+  // só as sugestões da última resposta que trouxe alguma continuam abertas: as de antes ficam como registro
+  const ultimaSug = function(chat){ for(let i = chat.length - 1; i >= 0; i--) if(chat[i].sug) return i; return -1; };
+  function msgHtml(m, i, chat, a){
+    let h = '<div class="pe-msg ' + (m.ia ? 'ia' : 'eu') + '">' + (m.quem ? '<span class="pe-msg-q">' + esc(m.quem) + '</span>' : '') + m.t + '</div>';
+    if(!m.sug) return h;
+    const viva = !m.antiga && i === ultimaSug(chat);
+    if(!viva) return h + '<div class="pe-sug-reg">' + m.sug.map(function(x){ return esc(x.titulo) + (x.feita ? ' <span class="pe-tag ok">aplicada</span>' : ''); }).join('<br>') + '</div>';
+    return h + m.sug.map(function(x, j){
+      const v = i + '.' + j, n = esc(primeiro(a.nome)), par = S.indo || S.pensa[ST.sala] ? ' disabled' : '';
+      if(x.feita) return '<div class="pe-sug feita"><div class="pe-sug-h"><b>' + esc(x.titulo) + '</b><span class="pe-tag ok">' + (x.reabrir || soNota(x.s) ? 'enviada' : 'aplicada') + '</span></div></div>';
+      if(x.reabrir) return '<div class="pe-sug"><div class="pe-sug-h"><b>' + esc(x.titulo) + '</b></div><p class="pe-sug-ef">' + n + ' recebe o formulário de volta, já preenchido, com a nota, e o pedido volta para cá depois.</p>' +
+        '<label class="pe-mini" for="sug' + v + '">Nota para ' + n + '</label><textarea class="pe-in" id="sug' + v + '" rows="4" maxlength="1000" data-escreve="sugNota" data-v="' + v + '">' + esc(x.nota) + '</textarea><div class="pe-acts"><button class="btn-ghost pe-sm" data-acao="sugReabre" data-v="' + v + '"' + par + '>Reabrir com esta nota</button></div></div>';
+      // o plano mudou desde a conta (outra sugestão aplicada, por exemplo): refaz
+      const so = !x.preso && soNota(x.s), vale = so || !x.preso && muda(a, x.s);
+      if(vale && x.versao !== S.versao){ x.ef = efeitoDe(a, x.s); x.versao = S.versao; }
+      return '<div class="pe-sug"><div class="pe-sug-h"><b>' + esc(x.titulo) + '</b></div>' + (!vale ? '<p class="pe-sug-ef">' + (x.preso || 'O plano já está assim.') + '</p>' :
+        (so ? '' : '<ul class="pe-sug-ef">' + x.ef.map(function(l){ return '<li>' + l + '</li>'; }).join('') + '</ul>') +
+        '<label class="pe-mini" for="sug' + v + '">Nota para ' + n + '</label><textarea class="pe-in" id="sug' + v + '" rows="3" maxlength="800" data-escreve="sugNota" data-v="' + v + '">' + esc(x.nota) + '</textarea>' +
+        '<div class="pe-acts"><button class="btn-primary pe-sm" data-acao="sugAplica" data-v="' + v + '"' + par + '>' + (so ? 'Mandar a nota' : 'Aplicar') + '</button></div>') + '</div>';
+    }).join('');
+  }
+  const acha = function(v){ const p = String(v).split('.'), m = (S.chat[ST.sala] || [])[+p[0]]; return m && m.sug && m.sug[+p[1]]; };
+  PE.ACOES.sugNota = function(el){ const x = acha(el.dataset.v); if(x) x.nota = el.value; };
+  PE.ACOES.sugAplica = function(b){
+    const x = acha(b.dataset.v); if(!x || x.feita || S.indo) return;
+    const nota = x.nota.trim(); if(!nota){ PE.toast('Escreva a nota: é por ela que o aluno sabe o que mudou.'); const c = PE.$('[data-escreve="sugNota"][data-v="' + b.dataset.v + '"]'); if(c) c.focus(); return; }
+    escreve = false; faz(x.s, nota).then(function(ok){ if(ok){ x.feita = true; PE.render(); } });
+  };
+  PE.ACOES.sugReabre = function(b){ const x = acha(b.dataset.v); if(!x) return; PE.ACOES.reabrir(); PE.$('#reabNota').value = x.nota; };
+
+  // o texto de um trecho da ficha, sem desenho, sem os textos dos exercícios e sem a correção deles
+  function emTexto(html){
+    const d = new DOMParser().parseFromString(html.replace(/<br>/g, '\n'), 'text/html');
+    d.querySelectorAll('.pe-foto,details,.pe-vb-red .pe-vb-txt').forEach(function(e){ e.remove(); });
+    d.querySelectorAll('dt').forEach(function(e){ e.append(': '); }); d.querySelectorAll('span,th,td,b').forEach(function(e){ e.append(' '); });
+    d.querySelectorAll('dd,li,p,h3,tr,div,section').forEach(function(e){ e.append('\n'); });
+    return d.body.textContent.replace(/[ \t]+/g, ' ').replace(/ +([,.;:)])/g, '$1').replace(/\s*\n\s*/g, '\n').trim();
+  }
+  // a ficha e o plano de agora, em texto: é o que a resposta tem para se basear. Vai só o primeiro nome
+  function contextoDe(a, P){
+    const m = medeMats(P), L = ['Aluno: ' + primeiro(a.nome) + '. Hoje: ' + PE.dataCurta(PE.HOJE) + '. Situação do pedido: ' + (SIT[a.pedido.status] || SIT.revisao)[0] + '.', '', 'A FICHA', emTexto(verbatim(a)),
+      'Trabalho e compromissos na semana: ' + (PE.ordemSemana(a).map(function(d){ const n = PE.gradeMin(a.grade[d], 'w'); return n ? PE.DIAS[d] + ' ' + hm(n) : null; }).filter(Boolean).join(', ') || 'nenhum pintado') + '.', '',
+      'O PLANO DE HOJE', semHtml(resumoIA(a, P)), emTexto(planoHtml(a, false)), 'Fases:'];
+    P.fases.forEach(function(f){ L.push('- ' + f.nome + ': de ' + PE.dataCurta(f.ini) + ' a ' + PE.dataCurta(f.fim) + (f.tipo === 'estudo' ? ' (' + f.mats.map(mat).join(', ') + ')' : '')); });
+    P.semanas.forEach(function(s){
+      const x = {}; s.sem.forEach(function(d){ d.forEach(function(q){ x[q.sig] = (x[q.sig] || 0) + q.min; }); });
+      L.push('Semana de "' + s.nome + '":'); s.mats.forEach(function(q){ L.push('- ' + mat(q.sig) + ' [' + q.sig + ']: ' + (x[q.sig] ? hm(x[q.sig]) + ' por semana' : 'sem sessão fixa') + ', peso ' + dec(q.peso) + ((q.por || []).length ? ' (' + q.por.join('; ') + ')' : '')); });
+      const fixo = Object.keys(x).filter(function(q){ return !s.mats.some(function(z){ return z.sig === q; }); }); if(fixo.length) L.push('- lugar fixo: ' + fixo.map(function(q){ return (PE.NOME[q] || q) + ' ' + hm(x[q]); }).join(', '));
+    });
+    L.push('Último dia de leitura, aula ou estudo de cada matéria: ' + todasMats(a).filter(function(s){ return m.f[s]; }).map(function(s){ return mat(s) + ' ' + PE.dataCurta(m.f[s]) ; }).join('; ') + '.');
+    const p = pesosDe(a), g = Object.keys(manDe(a));
+    L.push('Ajustes da equipe em vigor: ' + (Object.keys(p).map(function(s){ return mat(s) + ' ' + (p[s] > 0 ? '+' : '') + dec(p[s]); }).join('; ') || 'nenhum') + '. Em modo manutenção: ' + (g.map(mat).join(', ') || 'nenhuma') + '. Estudo: ' + (a.modo === 'ciclos' ? 'em ciclos' : 'integrado') + '. Lembrete de questões antes de ler: ' + (a.qAntes ? 'ligado' : 'desligado') + '.');
+    const n = S.notas().slice(-6); if(n.length) L.push('Notas que o aluno já recebeu: ' + n.map(function(x){ return (x.em ? PE.dataCurta(x.em) + ': ' : '') + x.t; }).join(' | '));
+    return L.join('\n').slice(0, 28000);
+  }
+  // o que já foi dito, com as sugestões e o efeito que a tela calculou
+  const ditas = function(chat){ return chat.slice(-16).map(function(m){
+    const s = (m.sug || []).map(function(x){ return '"' + x.titulo + '"' + (x.preso ? ' (' + x.preso + ')' : x.ef && x.ef.length ? ' (efeito calculado: ' + x.ef.map(semHtml).join('; ') + ')' : '') + (x.feita ? ' [aplicada]' : ' [não aplicada]'); });
+    return { de: m.ia ? 'resposta' : 'equipe', texto: (m.txt || semHtml(m.t)) + (s.length ? '\n[Sugestões mostradas: ' + s.join(' | ') + ']' : '') };
+  }); };
+  function deSugestoes(r){
+    const L = (r.sugestoes || []).map(function(x){ return { titulo: x.titulo, nota: x.nota || '', s: { quanto: x.tempo, manutencao: x.manutencao && Object.keys(x.manutencao).reduce(function(o, k){ o[PE.SIG[k] || k] = x.manutencao[k]; return o; }, {}), jeito: x.jeito, questoes_antes: x.questoes_antes } }; });
+    if(r.reabrir) L.push({ titulo: 'Reabrir o formulário', reabrir: true, nota: r.reabrir });
+    return L.length ? L : null;
   }
   function conversa(txt){
-    const k = ST.sala, a = PE.A(), chat = S.chat[k]; if(S.indo || !chat) return;
-    chat.push({ t: esc(txt) });
-    const x = entende(txt, a);
-    if(!x || x.ja){ chat.push({ ia: 1, t: x ? x.ja : 'Não entendi este pedido. Por enquanto eu faço estes: "mais peso a DIP", "menos peso a HM", "ponha GEO em manutenção", "mude para integrado" e "ligue o lembrete de questões antes".' }); PE.render(); return; }
-    const antes = PE.P.fases.map(function(f){ return [f.nome, f.fim]; }), fimA = PE.P.fim, muda = { nota: x.nota }, y = window.scrollY;
-    // o plano em andamento não reinicia: a mudança de jeito vale a partir de hoje e fica marcada no Cronograma
-    if(x.muda){
-      const n0 = (a.mudancas || []).length, desenha = PE.render; PE.render = function(){};
-      try { PE.mudarPlano(a, { tipo: 'ciclos', titulo: x.titulo, txt: 'ajuste da diretora pedagógica', aplica: function(p){ p.modo = x.muda; } }); } finally { PE.render = desenha; }
-      muda.respostas = { modo: x.muda };
-      const m = (a.mudancas || []).slice(-1)[0]; if(m && m.em === PE.HOJE && m.tipo === 'ciclos' && a.inicio < PE.HOJE && (a.mudancas.length >= n0)) muda.mudanca = m;
-    } else { Object.assign(muda, x.f()); PE.recalcular(null, true); }
-    const fim = fimA !== PE.P.fim ? 'Fim do plano: ' + PE.dataCurta(fimA) + ' → ' + PE.dataCurta(PE.P.fim) : '';
-    const mud = x.muda ? [] : PE.P.fases.map(function(f){ const o = antes.find(function(z){ return z[0] === f.nome; }); return o && o[1] !== f.fim ? '<b>' + esc(f.nome) + '</b>: ' + PE.dataCurta(o[1]) + ' → ' + PE.dataCurta(f.fim) : null; }).filter(Boolean);
-    const resp = x.muda ? 'Feito. ' + esc(x.nota) + ' Vale a partir de hoje, e o que já foi estudado fica. ' + (fim ? fim + '.' : 'O fim do plano continua em ' + PE.dataCurta(PE.P.fim) + '.') + ' O aluno vai ver a nota no plano' + (muda.mudanca ? ' e a marca no Cronograma' : '') + '.'
-      : 'Feito. ' + esc(x.nota) + ' ' + (mud.length ? 'O que andou: ' + mud.slice(0, 3).join('; ') + (fim ? '. ' + fim : '') + '.' : 'Nenhuma data mudou.') + ' O aluno vai ver a nota no plano.';
-    ST.manNota = null;
-    grava(muda).then(function(ok){ if(!ok) return; chat.push({ ia: 1, t: resp }); PE.render(); window.scrollTo(0, y); foca(); });
-    window.scrollTo(0, y);
+    const k = ST.sala, a = PE.A(), chat = S.chat[k]; if(S.indo || S.pensa[k] || !chat) return;
+    const aqui = function(){ return ST.sala === k && S.aberto === k && ST.aba === 'sala' && PE.A() === a; };
+    const corpo = { contexto: contextoDe(a, PE.P), mats: matsTempo(PE.P).flat(), conversa: ditas(chat), mensagem: txt }, y = window.scrollY, minha = { t: paras(txt), txt: txt };
+    if(S.exemplo(k)) corpo.exemplo = true; else corpo.plano_id = k;
+    chat.push(minha); S.pensa[k] = true; S.rasc[k] = ''; PE.render(); window.scrollTo(0, y); foca();
+    ondeCabe(a, aqui).then(function(l){ corpo.contexto += '\n' + l; return S.pergunta(corpo); }).then(async function(r){
+      const sug = r.error ? null : deSugestoes(r);
+      // o ajuste de cada sugestão, uma por vez, para a tela não parar
+      for(const x of sug || []) if(x.s && x.s.quanto && aqui()) await S.local(function(){
+        const y = aqui() ? acerta(a, x.s) : x.s; if(y){ x.s = y; return; }
+        const q = Object.keys(x.s.quanto)[0]; x.preso = x.s.quanto[q] === 'sem_ajuste' ? 'O plano já está assim.' : semFolga(/mais/.test(x.s.quanto[q]), mat(q)).replace(' Nada foi gravado.', '');
+      });
+      S.pensa[k] = false;
+      if(r.error){ chat.splice(chat.indexOf(minha), 1); if(!S.rasc[k]) S.rasc[k] = txt; chat.push({ ia: 1, t: esc(r.mensagem) }); }
+      else chat.push({ ia: 1, t: paras(r.resposta), txt: r.resposta, sug: sug });
+      if(!aqui()) return;
+      const y2 = window.scrollY; PE.render(); window.scrollTo(0, y2); foca();
+    });
   }
-  // quem escreve o pedido continua no campo depois da resposta (o Enter também envia: plano-telas.js)
+  // a conversa dos outros dias, uma vez por pedido; se não vier, a Sala segue sem ela
+  function antigas(id){
+    if(S.exemplo(id) || S.lidas[id]) return; S.lidas[id] = true;
+    S.conversas(id).then(function(l){
+      if(!l.length || !S.chat[id]) return;
+      const v = l.map(function(x){
+        const dia = PE.dataCurta(PE.M.iso(new Date(x.criado_em)));
+        if(x.de === 'equipe') return { t: paras(x.texto), txt: x.texto, quem: (x.por_nome ? primeiro(x.por_nome) + ', ' : '') + dia };
+        return { ia: 1, t: paras(x.texto), txt: x.texto, antiga: true, sug: x.sugestoes ? x.sugestoes.map(function(q){ return { titulo: q.titulo }; }) : null };
+      });
+      S.chat[id].splice(1, 0, ...v); if(ST.sala === id && S.aberto === id) PE.render();
+    }, function(e){ S.lidas[id] = false; console.warn('[sala] conversa', e && e.message); });
+  }
+  // a conversa rola até a última resposta, com o começo dela à vista
+  function mostraFim(){
+    const c = PE.$('#chatB'); if(!c) return;
+    const u = PE.$$('.pe-msg', c).pop(); c.scrollTop = c.scrollHeight;
+    if(u){ const d = u.getBoundingClientRect().top - c.getBoundingClientRect().top; if(d < 8) c.scrollTop += d - 8; }
+  }
+  // quem escreve continua no campo depois da resposta (o Enter envia, com Shift muda de linha: plano-telas.js)
   let escreve = false;
-  function foca(){ const i = PE.$('#chatIn'); if(i && escreve) i.focus({ preventScroll: true }); }
-  PE.ACOES.chatSug = function(b){ escreve = false; conversa(b.dataset.v); };
-  PE.ACOES.chatEnvia = function(){ const i = PE.$('#chatIn'); if(i && i.value.trim()){ const t = i.value.trim(); i.value = ''; escreve = true; conversa(t); foca(); } };
+  function foca(){ const i = PE.$('#chatIn'); if(i && escreve){ i.focus({ preventScroll: true }); i.setSelectionRange(i.value.length, i.value.length); } }
+  PE.ACOES.chatRasc = function(el){ if(ST.sala) S.rasc[ST.sala] = el.value; };
+  PE.ACOES.chatEnvia = function(){ const i = PE.$('#chatIn'), t = i && i.value.trim(); if(t){ escreve = true; conversa(t); } };
 
   // ── "Ver como o aluno vê": as três telas dele, com uma faixa. Nada do que se mexer aqui fica gravado ──
   PE.ACOES.comoAluno = function(){ S.modo('aluno', PE.A().nome); PE.ir('plano'); };

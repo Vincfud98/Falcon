@@ -126,7 +126,7 @@
     if(!window.PlanoPE) return;
     if(ev.key === 'Escape'){ if(noPlano() || document.querySelector('#peModal.active,.pe-drawer.on')) window.PlanoPE.fechaTudo(); }
     else if((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches && ev.target.matches('[role="button"][data-acao]') && meu(ev, '[data-acao]')){ ev.preventDefault(); ev.target.click(); }
-    else if(eq && ev.key === 'Enter' && !ev.isComposing && ev.target.id === 'chatIn'){ ev.preventDefault(); window.PlanoPE.ACOES.chatEnvia(); }
+    else if(eq && ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing && ev.target.id === 'chatIn'){ ev.preventDefault(); window.PlanoPE.ACOES.chatEnvia(); }
   });
   document.addEventListener('mouseup', function(ev){ const PE = window.PlanoPE; if(PE && PE.OUVE.mouseup && (noPlano() || eq)) PE.OUVE.mouseup(ev); });
   const naTela = function(){ return noPlano() || !!document.querySelector('#iniPlano,#rtPlanoDia'); };
