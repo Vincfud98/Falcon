@@ -186,6 +186,7 @@
       ].concat(PE.seloMaterias(a) ? [PE.seloMaterias(a)] : []).map(function(x){ return '<span class="unit-capa-ficha">' + esc(x) + '</span>'; }).join('') + '</div>' +
       '<div class="pe-status"><span class="pe-dot"' + (liberado ? '' : ' style="--c:var(--amber)"') + '></span>' + (liberado ? 'Revisado e liberado ' + (ped.por === 'liberação automática' ? 'automaticamente (7 dias úteis sem revisão)' : 'por ' + esc(ped.por)) + ' em ' + PE.dataCurta(ped.liberadoEm) : rasc ? 'Rascunho: confira as respostas e peça o plano no último passo do formulário. <a class="pe-link" data-acao="irPasso" data-v="pedido">Ir para o último passo</a>' : ped.status === 'reaberto' ? 'A diretora pedagógica, Andrea Marinho, reabriu o seu formulário. <a class="pe-link" data-acao="irPasso" data-v="pedido">Ver o que ela escreveu</a>' : 'Com a diretora pedagógica, Andrea Marinho: liberação até ' + PE.dataCurta(ped.ate || PE.diasUteis(ped.em, 7)) + '. Você já pode ver como ele está ficando.') + '</div>' +
       '<div class="unit-capa-acoes"><div class="unit-actions">' +
+        '<button class="icon-btn" data-acao="pdf">' + ICO.pdf + 'Baixar em PDF</button>' +
         '<button class="icon-btn" data-acao="ajustes">' + ICO.ajustar + 'Ajustar o plano</button>' +
         '<button class="icon-btn" data-acao="mentor">' + ICO.mentor + 'Falar com o mentor</button>' +
         '<a class="icon-btn" href="' + PE.AGENDA + '" target="_blank" rel="noopener">' + ICO.agenda + 'Agendar acompanhamento com Andrea Marinho</a>' +
@@ -651,10 +652,19 @@
       const ab = x.estado !== 'encerrado', c = contaResumo(x.resumo);
       return '<div class="pe-psp-l' + (ab ? ' aberto' : '') + '">' + PE.capinhaPassaporte(x) + '<div class="pe-psp-t"><span class="card-label">' + (ab ? 'Aberto' : 'Encerrado em ' + PE.dataCurta(x.fim)) + (x.exemplo ? ' · (exemplo)' : '') + '</span>' +
         '<h4>' + esc(x.nome) + '</h4>' + (x.rotulo ? '<p class="pe-psp-r">' + esc(x.rotulo) + '</p>' : '') + '<p class="pe-mini">' + PE.dataCurta(x.ini) + ' a ' + PE.dataCurta(x.fim) + '</p>' +
-        (ab ? '<p class="pe-mini">' + (c.length ? 'Já tem ' + esc(listaE(c)) + '. ' : '') + 'Tudo o que você estudar nesta temporada fica registrado nele. Quando ela terminar, ele é carimbado e entra na sua coleção.</p>'
+        (ab ? '<p class="pe-mini">' + (c.length ? 'Já tem ' + esc(listaE(c)) + '. ' : '') + 'Tudo o que você estudar nesta temporada fica registrado nele. Quando ela terminar, ele é carimbado e entra na sua coleção.</p><a class="pe-link" data-acao="pdfPassaporte">abrir o passaporte em PDF</a>'
             : (c.length ? '<p class="pe-mini">' + esc(listaE(c)) + ' nesta temporada.</p>' : '')) + '</div></div>';
     }).join('') + '</div>';
   };
+
+  // ── o plano em PDF (plano/pdf.js): os arquivos só se baixam no clique ──
+  PE.ACOES.pdf = function(b){
+    if(PE.PDF) return PE.PDF.abre();
+    if(b && b.disabled != null) b.disabled = true;
+    const solta = function(){ if(b && b.disabled != null) b.disabled = false; };
+    return window.PlanoEstudos.mais(['pdf-textos', 'pdf']).then(function(){ solta(); PE.PDF_V = window.PlanoEstudos.versao; PE.PDF.abre(); }, function(e){ solta(); console.warn('[plano]', e && e.message); PE.toast('Não consegui abrir o PDF agora. Confira a internet e tente de novo.'); });
+  };
+  PE.ACOES.pdfPassaporte = function(b){ ST.pdfTema = 'passaporte'; PE.ACOES.pdf(b); };
 
   // ── v7 (R7-8): o fim da temporada. Só aqui a pessoa monta a próxima ──
   const estRot = function(tp){ return (tp && (tp.rotulo || (tp.estrategia && PE.rotuloEstrategia(tp.estrategia)))) || ''; };

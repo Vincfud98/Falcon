@@ -260,7 +260,7 @@
     // 2. as matérias
     let mc = '<div class="pe-duas">' + op('matsModo', 'todas', !ms, 'Todas as do CACD', 'as 8 matérias, Português e os idiomas') + op('matsModo', 'algumas', !!ms, 'Só algumas', 'por exemplo, só História do Brasil e História Mundial') + '</div>';
     if(ms) mc += '<div class="pe-ops pe-mats-esc" style="margin-top:.9rem">' + TODAS.map(function(s){ return '<button class="pe-chip' + (ms.indexOf(s) >= 0 ? ' on' : '') + '" data-acao="matPlano" data-v="' + s + '" aria-pressed="' + (ms.indexOf(s) >= 0) + '">' + esc(curto(s)) + '</button>'; }).join('') + '</div>' +
-      '<p class="pe-efeito"><b>No seu plano:</b> ' + esc(ms.map(curto).join(', ')) + ', com todo o seu tempo de estudo. As telas e o Cronograma mostram só essas matérias' + (ms.some(function(s){ return PE.IDIOMAS.indexOf(s) >= 0; }) ? '' : '; sem idioma escolhido, a semana não tem blocos de idioma') + '.</p>';
+      '<p class="pe-efeito"><b>No seu plano:</b> ' + esc(ms.map(curto).join(', ')) + ', com todo o seu tempo de estudo. As telas, o Cronograma e o PDF mostram só essas matérias' + (ms.some(function(s){ return PE.IDIOMAS.indexOf(s) >= 0; }) ? '' : '; sem idioma escolhido, a semana não tem blocos de idioma') + '.</p>';
     h += bloco('Para quais matérias é o plano?', '', mc);
     // 3. por onde estuda cada matéria
     h += bloco('Por onde você estuda cada matéria', 'Sai do que você tem na Falcon e dos cursos e livros que indicar no passo Seus materiais.', PE.FORM_PROFUNDIDADE(a) + '<div class="pe-acts" style="margin-top:.8rem"><button class="btn-ghost btn-sm" data-acao="passo" data-v="' + IDS.indexOf('materiais') + '">Marcar o que você tem</button></div>');
@@ -645,7 +645,7 @@
       '<div class="field"><label class="label">Seu atalho para o curso</label><input class="pe-in" value="' + esc(c.link || '') + '" placeholder="Cole o link da sua área de aluno" data-muda="cursoCampo" data-v="' + i + '|link"><span class="field-help">É o seu link: o cartão do curso no seu plano abre direto ali.</span></div>' +
       '<div class="field"><span class="label">Capa</span><div class="pe-capa-ed">' + (c.capa ? '<span class="pe-capa-prev" style="background-image:url(' + PE.cssUrl(c.capa) + ')" role="img" aria-label="A capa do seu curso"></span>' : '') +
       '<label class="btn-ghost btn-sm">' + (c.capa ? 'Trocar a imagem' : 'Escolher uma imagem') + '<input type="file" accept="image/*" data-muda="cursoCapa" data-v="' + i + '"></label>' + (c.capa ? '<a class="pe-link" data-acao="cursoSemCapa" data-v="' + i + '">Tirar</a>' : '') + '</div>' +
-      '<span class="field-help">Uma foto ou um print da capa do seu curso. Ela aparece no Meu plano e na ficha da matéria.</span></div></div>';
+      '<span class="field-help">Uma foto ou um print da capa do seu curso. Ela aparece no Meu plano, na ficha da matéria e no PDF do seu plano.</span></div></div>';
     return h + '</div><div class="pe-meu-acts"><a class="pe-link" data-acao="cursoEdita" data-v="' + i + '">' + (ed ? 'Pronto' : 'Editar o cartão') + '</a><a class="pe-link" data-acao="tiraCurso" data-v="' + i + '">Remover</a></div></li>';
   }
   ETAPA.materiais = function(a){
@@ -685,7 +685,7 @@
     h += bloco('Livros', 'Para a matéria que não tem curso, o plano indica o livro que você escolher.', lv);
     // v5: sai "Você estuda mais por" (manuais ou bibliografia): não mudava o plano; o tempo de leitura vem do teste de ritmo
     const aq = a.aquisicao || [];
-    h += bloco('Como você pretende conseguir os livros?', 'Marque todos os jeitos que valem para você. A diretora pedagógica leva isso em conta quando sugere um livro.',
+    h += bloco('Como você pretende conseguir os livros?', 'Marque todos os jeitos que valem para você. O PDF do plano sugere a bibliografia que você consegue ter à mão, e a diretora pedagógica leva isso em conta.',
       '<div class="pe-fer">' + Object.keys(ROT.aquisicao).map(function(k){ return caixa('aquisicao', k, aq.indexOf(k) >= 0, ROT.aquisicao[k]); }).join('') + '</div>');
     h += bloco('Para o que não tem curso nem livro, você estuda por', '', '<input class="pe-in" data-muda="material" value="' + esc(a.material) + '">');
     return h;
@@ -741,7 +741,7 @@
       im.onload = function(){
         const k = Math.min(1, 440 / im.width), cv = document.createElement('canvas'); cv.width = Math.round(im.width * k); cv.height = Math.round(im.height * k);
         cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height); c.capa = cv.toDataURL('image/jpeg', 0.74);
-        const y = window.scrollY; PE.render(); window.scrollTo(0, y); PE.toast('Capa salva. Ela aparece na ficha da matéria.');
+        const y = window.scrollY; PE.render(); window.scrollTo(0, y); PE.toast('Capa salva. Ela aparece na ficha da matéria e no PDF.');
       };
       im.onerror = function(){ PE.toast('Não deu para abrir essa imagem. Tente um arquivo JPG ou PNG.'); };
       im.src = fr.result;
@@ -834,7 +834,7 @@
     }).join('') + somaCiclos(a, info);
     const id2 = PE.idiomas2(a), fora = TODAS.filter(function(s){ return (['ESP', 'FRA'].indexOf(s) < 0 || id2.indexOf(s) >= 0) && !L.some(function(c){ return c.mats.indexOf(s) >= 0; }); });
     if(fora.length) h += '<p class="pe-mini" style="margin:.6rem 0 0">Fora de todos os seus ciclos: <b>' + fora.map(curto).join(', ') + '</b>. Essas matérias só aparecem na reta final.</p>';
-    return h + '<p class="pe-mini" style="margin:.4rem 0 0">Os ciclos são seus: tire e ponha matérias à vontade, idiomas inclusive. Começou como uma cópia do Ciclo Ubique, para poupar cliques; se preferir, <a class="pe-link" data-acao="ciclosZero">comece do zero</a>. O nome de cada ciclo aparece no Meu plano e no Cronograma.</p></div>';
+    return h + '<p class="pe-mini" style="margin:.4rem 0 0">Os ciclos são seus: tire e ponha matérias à vontade, idiomas inclusive. Começou como uma cópia do Ciclo Ubique, para poupar cliques; se preferir, <a class="pe-link" data-acao="ciclosZero">comece do zero</a>. O nome de cada ciclo aparece no Meu plano, no Cronograma e no PDF.</p></div>';
   }
   // ── v7 (R7-12): a duração de cada ciclo: a do plano, ou a que a pessoa quiser, em semanas ou meses ──
   const durTxt = function(d){ return d.n + ' ' + (d.n === 1 ? { semanas: 'semana', meses: 'mês' }[d.u] : d.u); };

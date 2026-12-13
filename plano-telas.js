@@ -3,6 +3,7 @@
    dados e carrega as telas, nesta ordem: plano/dados, motor, base, casca, marcas, meu-plano, cronograma, formulario,
    ajustar, rotina. Expõe window.PlanoEstudos: montar(el, onde, ctx) desenha a página; baixar(sb, quem) adianta a rede;
    garante(ctx) deixa o plano pronto para o Início e a Rotina; casas(ctx) enche o que a página aberta tiver dele;
+   mais(nomes) baixa o que só entra no clique (o PDF);
    equipe(ctx) carrega o mesmo cálculo e as mesmas telas no painel (plano-equipe.js), mais a Sala da diretora.
    A cara é a da maquete aprovada (v7). */
 (function(){
@@ -27,6 +28,8 @@
       document.head.appendChild(s);
     });
   }
+  // o que só se baixa no clique (o PDF). Roda de novo se as telas foram refeitas
+  function aMais(nomes){ return Promise.all(nomes.map(script)); }
   async function telas(ctx, mais){
     if(!window.PlanoDados) await script('dados');
     document.querySelectorAll('script[data-plano]').forEach(function(s){ if(s.dataset.plano !== 'dados') s.remove(); });
@@ -146,5 +149,5 @@
   // fora da página do plano ninguém é segurado ao sair: as marcações ficam guardadas no aparelho e vão na próxima visita
   window.addEventListener('beforeunload', function(ev){ if(noPlano() && pronto && window.PlanoPE && window.PlanoPE.porSalvar && window.PlanoPE.porSalvar()) ev.preventDefault(); });
 
-  window.PlanoEstudos = { montar: montar, baixar: baixar, garante: garante, casas: casas, sair: sair, equipe: equipe, pronto: function(quem){ return !!(pronto && window.PlanoPE && pronto.quem === quem && pronto.dia === hoje()); } };
+  window.PlanoEstudos = { versao: V, mais: aMais, montar: montar, baixar: baixar, garante: garante, casas: casas, sair: sair, equipe: equipe, pronto: function(quem){ return !!(pronto && window.PlanoPE && pronto.quem === quem && pronto.dia === hoje()); } };
 })();

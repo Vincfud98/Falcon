@@ -15,10 +15,12 @@
     (cat.materias || []).forEach(function(m){ D.SIG_ID[m.sig] = m.id; if(!IDIOMA[m.sig]) D.MACRO_SIG[+m.raiz] = m.sig; });
 
     // ── os temas do edital (nível 1) e os subtópicos ──
-    const temas = (cat.temas || []).filter(function(t){ return D.MACRO_SIG[t.raiz]; });
+    // o edital termina alguns títulos com ponto final ("Povo."); numa frase do plano ele sobra. "etc." fica
+    const semPonto = function(t){ return String(t == null ? '' : t).replace(/([a-zà-ú]{4,}|\))\s*\.\s*$/, '$1'); };
+    const temas = (cat.temas || []).filter(function(t){ return D.MACRO_SIG[t.raiz]; }).map(function(t){ return Object.assign({}, t, { t: semPonto(t.t) }); });
     D.MACRO_RAW = temas.map(function(t){ return [t.raiz, t.c, String(t.t).replace(/\|/g, '/'), t.nsub, t.itens, Object.keys(t.anos || {}).sort().map(function(a){ return a + ':' + t.anos[a]; }).join(',')].join('|'); });
     D.EDITAL = {}; temas.forEach(function(t){ (D.EDITAL[t.sig] = D.EDITAL[t.sig] || []).push({ c: t.c, n: t.nsub, t: t.t }); });
-    D.EDITAL_SUB = cat.subtopicos || {};
+    D.EDITAL_SUB = {}; Object.keys(cat.subtopicos || {}).forEach(function(c){ D.EDITAL_SUB[c] = semPonto(cat.subtopicos[c]); });
     D.CE_ANO = {}; Object.keys(cat.ce_ano || {}).forEach(function(s){ D.CE_ANO[s] = cat.ce_ano[s]; });
     // as discursivas de prova que entram além das que já estão nas unidades: só nas matérias que a equipe escolheu
     // (conteudo.plano_config, equacao.discursivas_todas). Como na maquete aprovada: DIP, Português e os idiomas
