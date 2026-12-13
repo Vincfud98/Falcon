@@ -47,6 +47,9 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 <!-- Anexos nos comentários (SQL 213, 04/12): só professor e equipe anexam; o aluno baixa. Também os links clicáveis. -->
 <link rel="stylesheet" href="comentario-anexos.css?v=1">
 <script src="comentario-anexos.js?v=1"></script>
+<!-- Correção das discursivas de idiomas pela conta do edital (13/12) -->
+<link rel="stylesheet" href="correcao-idioma.css?v=1">
+<script src="correcao-idioma.js?v=1"></script>
 
 <!-- ═══════════════════════════════════════════════════════════════════
      1 · TOKENS — design system variables (copied from style guide §1)
@@ -29780,6 +29783,10 @@ function _mapClaudeEssayPayload(claude, item, text){
     finalScore = 0;
   }
 
+  // Idiomas: a nota é a da conta do edital (pontos e máximo da prova), não a soma dos quesitos cadastrados.
+  const idioma = (claude.idioma && claude.idioma.cgpl) ? claude.idioma : null;
+  if(idioma){ finalScore = idioma.total; maxTotal = idioma.max; }
+
   var ratio = maxTotal > 0 ? finalScore / maxTotal : 0;
   var wordCount = (text || '').trim().split(/\s+/).filter(Boolean).length;
 
@@ -29818,7 +29825,7 @@ function _mapClaudeEssayPayload(claude, item, text){
     isMocked: false,
     evaluatedAt: Date.now(),
     aiProvider: 'anthropic',
-    aiModel: 'claude-sonnet-4-5'
+    idioma: idioma
   };
 }
 
@@ -30390,8 +30397,12 @@ async function _correctEssayViaAI(item, essayText){
       modelPreview: _modelAnswerClean.slice(0, 100),
       officialPreview: _officialAnswerClean.slice(0, 100)
     });
+    const materia = (function(){ try { if(item && item.__materiaTitle) return item.__materiaTitle; var s = (typeof activeSubject === 'function') ? activeSubject() : null; return (s && s.title) ? s.title : ''; } catch(_){ return ''; } })();
+    // Português, Inglês, Espanhol e Francês têm correção própria: conta erros de língua, como a banca.
+    const CI = window.CorrecaoIdioma;
+    const funcao = (CI && CI.usa(item, materia)) ? CI.FUNCAO : 'correct-essay';
     const racing = await Promise.race([
-      window._sb.functions.invoke('correct-essay', { body: { item: _enrichedItem, essay_text: essayText, materia: (function(){ try { if(item && item.__materiaTitle) return item.__materiaTitle; var s = (typeof activeSubject === 'function') ? activeSubject() : null; return (s && s.title) ? s.title : ''; } catch(_){ return ''; } })() } }),
+      window._sb.functions.invoke(funcao, { body: { item: _enrichedItem, essay_text: essayText, materia: materia } }),
       new Promise(r => setTimeout(() => r({ error: { message: 'timeout 120s' } }), 120000))
     ]);
     // Falcoins — saldo insuficiente: a Edge Function devolve ubt_error (HTTP 200).
@@ -30402,7 +30413,7 @@ async function _correctEssayViaAI(item, essayText){
     if(!racing.error && racing.data && !racing.data.error){
       const mapped = _mapClaudeEssayPayload(racing.data, item, essayText);
       if(mapped){
-        console.log('[essay AI] ✅ corrigido via', mapped.aiProvider, mapped.aiModel, '— score:', mapped.score, '/', mapped.maxScore);
+        console.log('[essay AI] ✅ corrigido via', funcao, '— score:', mapped.score, '/', mapped.maxScore);
         return { payload: mapped, usedAI: true, ubt: racing.data._ubt || null };
       } else {
         console.warn('[essay AI] resposta da Edge Function em formato inesperado. Raw:', racing.data);
@@ -30532,6 +30543,8 @@ function _essayCorrecaoParaMostrar(prior, item){
     overallComment: 'Esta correção foi feita numa versão antiga da plataforma; só a nota pôde ser recuperada.'
   });
 }
+// na correção de idiomas a nota aparece com vírgula, como na tabela do edital
+function _essayPts(n, payload){ return (payload && payload.idioma) ? String(n).replace('.', ',') : n; }
 function renderCriterionEvaluation(crit, fb){
   if(!fb || !fb.criteriaScores) return '';
   const score = fb.criteriaScores[crit.label];
@@ -30539,7 +30552,7 @@ function renderCriterionEvaluation(crit, fb){
   const comment = (fb.criteriaComments && fb.criteriaComments[crit.label]) || '';
   return `<div class="essay-criterion-eval">
     <div class="ecev-label">Sua avaliação</div>
-    <div class="ecev-score">${Util.esc(score)} / ${Util.esc(crit.maxScore||'-')} pts</div>
+    <div class="ecev-score">${Util.esc(_essayPts(score, fb))} / ${Util.esc(crit.maxScore||'-')} pts</div>
     ${comment ? `<div class="ecev-comment">${Util.esc(comment)}</div>` : ''}
   </div>`;
 }
@@ -30566,7 +30579,7 @@ function injectEssayEvaluation(itemEl, item, payload){
   // 3) Score total no header do slider de critérios
   const scoreSpan = itemEl.querySelector('.ecrit-slider:not(.emodel-slider) .ecrit-score');
   if(scoreSpan){
-    scoreSpan.textContent = `${payload.score} / ${payload.maxScore||''} pts`;
+    scoreSpan.textContent = `${_essayPts(payload.score, payload)} / ${payload.maxScore||''} pts`;
     scoreSpan.removeAttribute('hidden');
   }
 
@@ -30633,8 +30646,10 @@ function injectEssayAIFeedback(itemEl, item, payload){
     : '<p class="essay-ai-empty">Nenhum critério ficou notavelmente abaixo do esperado.</p>';
 
   // Trechos do texto do aluno que custaram nota + como reescrever pra nota máxima.
+  // Idiomas: a tabela do edital, os erros e as omissões entram no lugar dos trechos.
   const ex = (payload.excerpts || []).filter(Boolean);
-  const excerptsHtml = ex.length ? `
+  const idiomaHtml = (payload.idioma && window.CorrecaoIdioma) ? CorrecaoIdioma.html(payload.idioma) : '';
+  const excerptsHtml = idiomaHtml ? '' : ex.length ? `
     <div class="essay-ai-excerpts">
       <div class="essay-ai-block-head">Trechos que custaram nota — e o mesmo trecho reescrito</div>
       ${ex.map(e => `
@@ -30679,7 +30694,7 @@ function injectEssayAIFeedback(itemEl, item, payload){
     </div>
     <div class="essay-ai-head-r">
       <div class="essay-ai-score">
-        <span class="essay-ai-score-num">${Util.esc(payload.score)}</span>
+        <span class="essay-ai-score-num">${Util.esc(_essayPts(payload.score, payload))}</span>
         <span class="essay-ai-score-max">/ ${Util.esc(payload.maxScore || '-')} pts</span>
       </div>
       <button type="button" class="essay-ai-toggle" data-essay-fb-toggle aria-expanded="${_fbOpen ? 'true' : 'false'}" aria-label="${_fbOpen ? 'Recolher' : 'Ver desenvolvimento'}" data-tip="${_fbOpen ? 'Recolher' : 'Ver desenvolvimento'}">
@@ -30692,13 +30707,14 @@ function injectEssayAIFeedback(itemEl, item, payload){
     <div class="essay-ai-body">
       <p class="essay-ai-comment">${Util.esc(payload.overallComment || '')}</p>
 
+      ${idiomaHtml}
       <div class="essay-ai-grid">
         <div class="essay-ai-block essay-ai-block-strengths">
           <div class="essay-ai-block-head">Pontos fortes</div>
           ${strengthsHtml}
         </div>
         <div class="essay-ai-block essay-ai-block-weaknesses">
-          <div class="essay-ai-block-head">A melhorar</div>
+          <div class="essay-ai-block-head">${idiomaHtml ? 'O que treinar' : 'A melhorar'}</div>
           ${weaknessesHtml}
         </div>
       </div>
@@ -30804,6 +30820,7 @@ function _resolveEssayItem(item){
     return {
       id: q.id,
       _bank_id: q.id,
+      subject_id: (q.subject_id != null) ? q.subject_id : null,   // qual correção por IA usar (idioma ou conteúdo)
       // Bug 2 fix — agora os 2 campos vivem separados:
       //   statement = q.enunciado  → "Enunciado / Comando do grupo"
       //   command   = q.command    → "Comando da questão" (o que o aluno responde)
