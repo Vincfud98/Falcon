@@ -981,7 +981,7 @@
     ['extra', 'Só as unidades essenciais de cada tema (as extras não entram nesta temporada).'],
     ['ult5', 'Itens de prova das últimas 5 provas (2022 a 2026).'],
     ['sobrevoo', 'Leitura mais rápida que o ritmo da pessoa.']];
-  PE.RITMO_MAX = 25;
+  PE.RITMO_MAX = window.PlanoDados.RITMO_PLANO.ritmo_max || 25;                                     // no painel, aba Prazo
   // trava da conta (não é um ritmo proposto): o sobrevoo nunca recusa o prazo (RETORNO-5, aprovado), então o
   // ritmo sobe o que for preciso; a trava só evita conta sem fim quando o tempo fixo da semana já não cabe
   PE.RITMO_SOBREVOO_MAX = 400;
@@ -1441,7 +1441,7 @@
   // desconhecimento; 2. evocar cada tema sem olhar (o Caderno só confere e completa); 3. questões dos temas da semana,
   // começando pelo que errou; 4. ligar os temas entre si. Revisar não é aprofundar: nada de conteúdo novo. O pior
   // resultado vem primeiro. PROPOSTA minha (no Admin): até 4 temas por revisão, 20 min ou mais por tema, 1 tema antigo.
-  PE.ADM.revisao = { maxTemas: 4, minTema: 20, antigos: 1 };
+  PE.ADM.revisao = Object.assign({ maxTemas: 4, minTema: 20, antigos: 1 }, (window.PlanoDados.catalogo.config || {}).revisao || {});
   const TEMA_TIPO = { leitura: 1, aula: 1, topico: 1, questoes: 1, itens: 1, brainstorm: 1, discursiva: 1 };
   // o tema de uma tarefa: a unidade (com a Falcon), o capítulo (sem a Falcon) ou o tema do edital
   function temaDe(t){
@@ -1831,7 +1831,7 @@
     const pv = PE.editalAtual(), feitas = a.temporadasFeitas || 0, escolha = a.retaFinal || null;
     if(!pv) return { edital: false, podeEntrar: false, escolha: escolha, porque: 'O edital ainda não saiu. Quando sair, a data da prova entra no seu calendário e aparece a contagem regressiva.' };
     const ini = PE.HOJE > pv.edital ? PE.HOJE : pv.edital, fim = pv.fase2[1], dias = PE.difDias(PE.HOJE, pv.fase1);
-    const fase = PE.faseDe ? PE.faseDe(P, PE.HOJE) : null;
+    const fase = P && PE.faseDe ? PE.faseDe(P, PE.HOJE) : null;   // a primeira montagem pergunta antes de haver plano: só o texto usa a fase
     const pode = feitas >= 1;
     return { edital: true, prova: pv, ano: pv.ano, podeEntrar: pode, escolha: escolha, ativa: pode && escolha === 'sim', ini: ini, fim: fim, dias: dias,
       porque: pode ? 'Você já terminou ' + (feitas === 1 ? 'uma passada' : feitas + ' passadas') + ' pelo edital: pode entrar na reta final, se quiser.'

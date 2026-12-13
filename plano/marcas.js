@@ -119,11 +119,13 @@
   PE.marca = function(dia, marcas, opt){
     const a = PE.A(), x = clona(Object.assign({ dia: dia, marcas: marcas || {} }, opt));
     if(!a.comecou) a.comecou = PE.HOJE;
-    aplica(a, x); F.fila.push(x); guarda();
+    aplica(a, x); if(ctx.soLer) return;          // na Sala da diretora a marca fica só na tela
+    F.fila.push(x); guarda();
     clearTimeout(F.t); F.t = setTimeout(PE.enviaMarcas, 500);
   };
   // ao abrir: o que ficou por mandar (nesta aba ou da última vez neste aparelho) entra por cima do que veio do banco
   PE.retomaMarcas = function(){
+    if(ctx.soLer) return;
     if(!F.fila.length){ try { const g = guardado(), v = g && JSON.parse(g.getItem(CHAVE) || 'null'); if(v && v.plano === PE.planoId() && Array.isArray(v.fila)) F.fila = v.fila; } catch(_){} }
     const a = PE.A(); if(!PE.valendo(a)){ F.fila = []; return; }
     F.fila.forEach(function(x){ aplica(a, x); });
@@ -142,6 +144,7 @@
   PE.faltaMarcar = function(){ return F.fila.length + F.fechar.length; };
   PE.enviaMarcas = function(){
     clearTimeout(F.t);
+    if(ctx.soLer){ F.fila = []; F.fechar = []; return Promise.resolve(true); }
     if(F.indo) return F.indo;
     if(!F.fila.length && !F.fechar.length) return Promise.resolve(true);
     const id = PE.planoId(), q = ctx.sb.schema('aluno'); let mudou = false, tempo = false, nao = null;
@@ -191,7 +194,7 @@
   function refaz(motivo){ const y = window.scrollY; PE.recalcular(motivo || null, true); PE.autoHoje(); PE.render(); window.scrollTo(0, y); }
   // pergunta ao servidor o que a pessoa fez hoje (ao voltar de uma unidade, do Banco ou dos flashcards)
   PE.atualiza = function(logo){
-    const a = PE.A(); if(!a || !PE.podeMarcar(a) || (!logo && Date.now() - F.viu < 10000)) return Promise.resolve(false);
+    const a = PE.A(); if(ctx.soLer || !a || !PE.podeMarcar(a) || (!logo && Date.now() - F.viu < 10000)) return Promise.resolve(false);
     const hoje = PE.HOJE; F.viu = Date.now();
     return Promise.resolve(ctx.sb.schema('aluno').rpc('plano_feito', { p_desde: hoje })).then(function(r){
       if(r.error) throw r.error;

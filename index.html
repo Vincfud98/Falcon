@@ -38319,6 +38319,17 @@ function _ubiqueMarkSVG(){
   _ubiqueMarkCache = el ? el.outerHTML : '<svg viewBox="0 0 24 24"><path d="M12 2 22 12 12 22 2 12Z"/></svg>';
   return _ubiqueMarkCache;
 }
+// Os avisos do plano de estudos (SQL 226), para o sino e para o Início: a frase, a nota de quem mexeu e para onde leva
+function _planoNotif(n){
+  const p = n.payload || {}, por = p.por ? ' por <strong>' + Util.esc(p.por) + '</strong>' : '';
+  if(n.type === 'plano_pedido'){
+    const ate = /^\d{4}-\d{2}-\d{2}/.test(p.ate || '') ? p.ate.slice(8, 10) + '/' + p.ate.slice(5, 7) : '';
+    return { line: '<strong>' + Util.esc(p.aluno || 'Um aluno') + '</strong> pediu o plano de estudos.' + (ate ? ' O prazo para revisar é ' + ate + '.' : ''), nota: '', href: 'admin.html#sala-diretora', botao: 'Abrir na Sala da diretora' };
+  }
+  if(n.type === 'plano_reaberto') return { line: 'O formulário do seu plano foi reaberto' + por + '. Reveja as respostas e mande de novo.', nota: String(p.nota || '').slice(0, 300), href: '#/plano/formulario', botao: 'Rever o formulário' };
+  if(n.type === 'plano_ajustado') return { line: 'A diretora pedagógica ajustou o seu plano de estudos.', nota: String(p.text_excerpt || '').replace(/^A diretora pedagógica ajustou o seu plano: /, ''), href: '#/plano', botao: 'Ver o plano' };
+  return { line: 'O seu <strong>plano de estudos</strong> foi ' + (p.por ? 'revisado e liberado' + por : 'liberado') + '. Bons estudos!', nota: p.nota || '', href: '#/plano', botao: 'Abrir o plano' };
+}
 function _notifRenderItem(n){
   const p = Object.assign({}, n.payload || {});
   // Avisos dos Falcoins (SQL 134) guardam a pessoa em 'de' (presente) e 'colega'
@@ -38462,6 +38473,11 @@ function _notifRenderItem(n){
     const _nr = Number(p.numero) || 0;
     line = `O rascunho do <strong>The Peregrine Herald nº ${_nr}</strong> está pronto para revisão.` + (p.manchete ? ` <span class="notif-excerpt">${Util.esc(p.manchete)}</span>` : '');
     actions = `<div class="notif-actions"><a class="btn-ghost" href="#/news/${_nr}" data-notif-id="${Util.attr(n.id)}">Ver o rascunho →</a></div>`;
+  } else if(/^plano_/.test(n.type || '')){
+    // SQL 226 — o plano de estudos: pedido (para a diretora), liberado, ajustado e formulário reaberto (para o aluno)
+    const _pl = _planoNotif(n);
+    line = _pl.line + (_pl.nota ? ` <span class="notif-excerpt">"${Util.esc(_pl.nota)}"</span>` : '');
+    actions = `<div class="notif-actions"><a class="btn-ghost" href="${Util.attr(_pl.href)}" data-notif-id="${Util.attr(n.id)}">${_pl.botao} →</a></div>`;
   } else if(n.type === 'presente_falcoins'){
     // SQL 134 — um colega mandou Falcoins de presente
     const _qp = Number(p.falcoins || 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
@@ -52082,6 +52098,9 @@ function _iniFeedMontar(cru, examId){
       tag = 'Estudo em dupla'; txt = who + (n.type === 'coop_request' ? ' te enviou uma questão para corrigir' : ' corrigiu sua questão');
     } else if(n.type === 'follow_request' || n.type === 'follow_accepted'){
       tag = 'Colegas'; txt = who + (n.type === 'follow_request' ? ' quer te seguir' : ' aceitou seu pedido para seguir');
+    } else if(/^plano_/.test(n.type)){
+      const pl = _planoNotif(n);
+      tag = 'Plano de estudos'; txt = pl.line + (pl.nota ? ' <span class="ini-fchg">"' + Util.esc(pl.nota.slice(0, 120)) + '"</span>' : ''); href = pl.href;
     } else {
       return null;
     }
@@ -79219,7 +79238,7 @@ const RotinaTab = (function(){
     if(txt.indexOf('BEGIN:VEVENT') < 0){
       if(el){
         const t0 = el.textContent;
-        el.textContent = 'Nada planejado pra exportar';
+        el.textContent = 'Nada planejado para levar';
         setTimeout(function(){ if(el.isConnected) el.textContent = t0; }, 2500);
       }
       return;
@@ -79358,7 +79377,7 @@ const RotinaTab = (function(){
     return '<div class="rt-head">' +
         '<div class="perf-chart-title" style="margin-bottom:0">Calendário · ' + _esc((mesNome + ' de ' + _cal.ano)) + '</div>' +
         '<div class="rt-ctrls">' +
-          '<a class="rt-link" data-rt-cal-ics>Exportar agenda (.ics)</a>' +
+          '<a class="rt-link" data-rt-cal-ics>Levar para o Google Agenda</a>' +
           '<span class="rt-nav"><button type="button" class="rt-nav-btn" data-rt-cal-nav="-1">&#8249;</button>' +
           '<button type="button" class="rt-cal-meslbl" data-rt-cal-mespop>' + _esc(rotulo) + '</button>' +
           '<button type="button" class="rt-nav-btn" data-rt-cal-nav="1">&#8250;</button></span>' +
@@ -79369,7 +79388,8 @@ const RotinaTab = (function(){
       '<div class="rt-cal-mespop" id="rtCalMesPop" hidden></div>' +
       (PE ? '<p class="pe-lead">' + PE.rotinaTexto + '</p>' : '') +
       '<div class="rt-cal-grid">' + grid + '</div>' +
-      '<div class="rt-strip-hint">Concluídas em verde (&#10003;) · planos de hoje com fio na cor da matéria · dias futuros em tracejado · ' + (PE ? 'sem marcar, apagadas. Clique num dia para ver as tarefas dele aqui embaixo.' : 'perdidas apagadas. Clique num dia para ver a linha do tempo.') + '</div>';
+      '<div class="rt-strip-hint">Concluídas em verde (&#10003;) · planos de hoje com fio na cor da matéria · dias futuros em tracejado · ' + (PE ? 'sem marcar, apagadas. Clique num dia para ver as tarefas dele aqui embaixo.' : 'perdidas apagadas. Clique num dia para ver a linha do tempo.') + '</div>' +
+      '<div class="rt-strip-hint"><b>Levar para o Google Agenda</b> é opcional: baixa um arquivo (.ics) com os estudos planejados. No computador, abra o Google Agenda, vá em Configurações › Importar e exportar e escolha o arquivo; ele serve também no Calendário da Apple e no Outlook. É uma cópia: se você mudar o que planejou, a agenda de lá não muda sozinha. Por isso, vale importar numa agenda criada só para os estudos, fácil de apagar e trocar.</div>';
   }
   function _htmlCalCard(){ return '<div class="perf-chart-card" id="rtCalCard">' + _calInner() + '</div>'; }
   function _renderCal(){ const c = _host && _host.querySelector('#rtCalCard'); if(c){ c.innerHTML = _calInner(); _bindCal(c); } }
@@ -94826,7 +94846,7 @@ window._newsLinkSync = function(){
    A página (plano-telas.js e plano.css) só é baixada por quem abre #/plano ou já tem um plano pedido: para essas pessoas,
    o plano aparece também no Início (o dia de hoje) e na Rotina (o calendário). */
 const PlanoPorta = (function(){
-  const V = '3';
+  const V = '4';
   let deQuem = null, resposta = null, arquivos = null;      // a resposta do servidor vale para uma conta
   function conta(){ return (window.Auth && Auth.getUser) ? Auth.getUser() : null; }
   function pode(){

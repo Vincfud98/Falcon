@@ -1,4 +1,4 @@
-/* Falcon · Admin · Plano de estudos (SQL 223), etapa 1 (12/12/2026). Super-aba "Plano de estudos", em duas telas:
+/* Falcon · Admin · Plano de estudos (SQL 223), etapa 1 (12/12/2026). Super-aba "Plano de estudos", grupo Plano, em duas telas (o grupo O que a equipe define é do plano-equipe.js):
    · Quem vê: a chave (só a equipe, pessoas escolhidas, quem tem a matéria, todos os alunos). Todos da equipe leem;
      só o superadmin troca, e quem confere é o banco (conteudo.plano_acesso, conteudo.plano_pessoas).
    · O que o plano lê: o retrato das unidades, parágrafos, aulas, itens, discursivas e previstas de cada matéria, do mesmo
@@ -101,7 +101,7 @@
   }
   function htmlChave(){
     var k = S.k, pode = k.pode_trocar, h = '';
-    h += '<div class="pla-aviso at"><b>O plano está em construção (etapa 1 de 8).</b> Por enquanto a página só mostra que está ligada ao conteúdo. Deixe a chave em "Só a equipe" até os testes terminarem.</div>';
+    h += '<div class="pla-aviso at"><b>O plano está em testes (etapa 4 de 8).</b> O formulário, o plano, a Rotina, a Sala da diretora e as regras da equipe já funcionam; faltam o PDF, o Guia dos Aprovados e a conferência final. Deixe a chave em "Só a equipe" até os testes terminarem.</div>';
     h += '<div class="pla-ops" role="radiogroup" aria-label="Quem vê o plano de estudos">' + MODOS.map(function(m){
       var on = S.modo === m[0];
       return '<label class="pla-op' + (on ? ' is-on' : '') + (pode ? '' : ' is-trava') + '"><input type="radio" name="plaModo" value="' + m[0] + '"' + (on ? ' checked' : '') + (pode ? '' : ' disabled') + '><span><b>' + m[1] + (k.modo === m[0] ? '<span class="pla-tag">agora</span>' : '') + '</b><small>' + m[2] + '</small></span></label>';

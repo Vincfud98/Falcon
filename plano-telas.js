@@ -2,12 +2,14 @@
    PlanoPorta). Pede ao servidor o catálogo (aluno.plano_catalogo) e o plano da pessoa (aluno.plano_abrir), prepara os
    dados e carrega as telas, nesta ordem: plano/dados, motor, base, casca, marcas, meu-plano, cronograma, formulario,
    ajustar, rotina. Expõe window.PlanoEstudos: montar(el, onde, ctx) desenha a página; baixar(sb, quem) adianta a rede;
-   garante(ctx) deixa o plano pronto para o Início e a Rotina; casas(ctx) enche o que a página aberta tiver dele.
+   garante(ctx) deixa o plano pronto para o Início e a Rotina; casas(ctx) enche o que a página aberta tiver dele;
+   equipe(ctx) carrega o mesmo cálculo e as mesmas telas no painel (plano-equipe.js), mais a Sala da diretora.
    A cara é a da maquete aprovada (v7). */
 (function(){
   'use strict';
   const V = (String((document.currentScript || {}).src || '').match(/[?&]v=([\w.-]+)/) || [])[1] || '0';
   const TELAS = ['motor', 'base', 'casca', 'marcas', 'meu-plano', 'cronograma', 'formulario', 'ajustar', 'rotina'];
+  const DA_EQUIPE = ['sala', 'painel'];
   const VALE = 120000;                                     // o que foi pedido ao servidor vale por 2 minutos
   let cat = null, pronto = null, ultima = 0, vez = 0;      // pronto = { quem, dia, assinatura } das telas que estão montadas
   let rede = null, indo = null, porta = null;              // porta = o último ctx (para a virada do dia)
@@ -25,11 +27,11 @@
       document.head.appendChild(s);
     });
   }
-  async function telas(ctx){
+  async function telas(ctx, mais){
     if(!window.PlanoDados) await script('dados');
     document.querySelectorAll('script[data-plano]').forEach(function(s){ if(s.dataset.plano !== 'dados') s.remove(); });
     window.PlanoDados.prepara(cat, ctx);
-    await Promise.all(TELAS.map(script));
+    await Promise.all(TELAS.concat(mais || []).map(script));
   }
 
   // só rede, sem precisar das matérias na memória: roda junto com a carga do app
@@ -89,6 +91,14 @@
     else garante(ctx).then(function(PE){ PE.casas(); }, function(e){ console.warn('[plano]', e && e.message); });
     return window.PlanoPE.noDiaADia();
   }
+  // a Sala da diretora e o painel (admin.html): nada disto é da pessoa que está na tela, então nenhum dos ouvintes de baixo
+  // que salvam ou conferem o dia age (pronto fica vazio). Só recarrega se o catálogo mudou ou se o dia virou
+  let eq = null;
+  async function equipe(ctx){
+    await catalogo(ctx.sb);
+    if(!(eq && window.PlanoPE && eq.assinatura === cat.assinatura && eq.dia === hoje())){ const a = cat.assinatura; await telas(ctx, DA_EQUIPE); eq = { assinatura: a, dia: hoje() }; }
+    return window.PlanoPE;
+  }
   function sair(){ if(window.PlanoPE && window.PlanoPE.encerra) window.PlanoPE.encerra(); pronto = null; rede = null; indo = null; porta = null; vez++; }
 
   // ── os ouvintes do documento: uma vez só, e só para o que é do plano ──
@@ -106,8 +116,9 @@
     if(!window.PlanoPE) return;
     if(ev.key === 'Escape'){ if(noPlano() || document.querySelector('#peModal.active,.pe-drawer.on')) window.PlanoPE.fechaTudo(); }
     else if((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches && ev.target.matches('[role="button"][data-acao]') && meu(ev, '[data-acao]')){ ev.preventDefault(); ev.target.click(); }
+    else if(eq && ev.key === 'Enter' && !ev.isComposing && ev.target.id === 'chatIn'){ ev.preventDefault(); window.PlanoPE.ACOES.chatEnvia(); }
   });
-  document.addEventListener('mouseup', function(ev){ const PE = window.PlanoPE; if(PE && PE.OUVE.mouseup && noPlano()) PE.OUVE.mouseup(ev); });
+  document.addEventListener('mouseup', function(ev){ const PE = window.PlanoPE; if(PE && PE.OUVE.mouseup && (noPlano() || eq)) PE.OUVE.mouseup(ev); });
   const naTela = function(){ return noPlano() || !!document.querySelector('#iniPlano,#rtPlanoDia'); };
   // virou o dia com a página aberta: fecha ontem e mostra o dia novo
   let dia0 = hoje();
@@ -133,5 +144,5 @@
   // fora da página do plano ninguém é segurado ao sair: as marcações ficam guardadas no aparelho e vão na próxima visita
   window.addEventListener('beforeunload', function(ev){ if(noPlano() && pronto && window.PlanoPE && window.PlanoPE.porSalvar && window.PlanoPE.porSalvar()) ev.preventDefault(); });
 
-  window.PlanoEstudos = { montar: montar, baixar: baixar, garante: garante, casas: casas, sair: sair, pronto: function(quem){ return !!(pronto && window.PlanoPE && pronto.quem === quem && pronto.dia === hoje()); } };
+  window.PlanoEstudos = { montar: montar, baixar: baixar, garante: garante, casas: casas, sair: sair, equipe: equipe, pronto: function(quem){ return !!(pronto && window.PlanoPE && pronto.quem === quem && pronto.dia === hoje()); } };
 })();

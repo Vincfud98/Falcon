@@ -1,6 +1,7 @@
 /* Falcon · Plano de estudos · a casca (12/12/2026, etapa 2): as abas, a troca de tela, as ações por data-acao, a janela, o
    painel lateral, o aviso curto e o que salva sozinho. Vem depois de base.js e antes das telas; quem chama é plano-telas.js.
-   O que se guarda no banco (aluno.planos) são as respostas; as datas são recalculadas (motor.js). */
+   O que se guarda no banco (aluno.planos) são as respostas; as datas são recalculadas (motor.js).
+   Com ctx.soLer (a Sala da diretora, no painel), o plano é de outra pessoa: calcula e mostra igual, e nada se grava por aqui. */
 (function(){
   'use strict';
   const PE = window.PlanoPE, D = window.PlanoDados, ctx = D.ctx, esc = PE.esc, ST = PE.ST;
@@ -66,11 +67,12 @@
   const clona = function(x){ return x == null ? x : JSON.parse(JSON.stringify(x)); };
   function pedidoDe(p){
     if(!p) return { status: 'rascunho' };
-    const aj = p.ajustes || {}, r = { status: p.situacao === 'rascunho' && aj.reaberto_em ? 'reaberto' : p.situacao, em: p.enviado_em, ate: p.liberar_em, liberadoEm: p.liberado_em, ajustes: aj.textos || [] };
+    const aj = p.ajustes || {}, r = { status: p.situacao === 'rascunho' && aj.reaberto_em ? 'reaberto' : p.situacao, em: p.enviado_em, ate: p.liberar_em, liberadoEm: p.liberado_em, ajustes: (aj.textos || []).map(function(x){ return typeof x === 'string' ? x : x.t; }).filter(Boolean) };
     if(p.liberado_em) r.por = p.liberado_por || 'liberação automática';
     if(r.status === 'reaberto'){ r.reabertoEm = aj.reaberto_em; r.notaReab = aj.nota || ''; }
     return r;
   }
+  PE.pedidoDe = pedidoDe;
   // as notas de prova que a pessoa já lançou na página Provas, no formato do formulário
   function notasDe(notas){
     const sig = {}; (D.catalogo.materias || []).forEach(function(m){ sig[String(m.nome).toLowerCase()] = m.sig; });
@@ -88,7 +90,13 @@
   function monta(r){
     const a = PE.pessoaNova(), p = r.plano, conta = ctx.conta();
     numeros(r.numeros); PE.FEITO = r.feito || {};
+    // os livros escritos à mão pelos alunos: os que a equipe já pôs na Bibliografia viram a obra; os outros aparecem na busca
+    const etq = (r.etiquetas || []).map(function(e){ return { t: e[0], mats: e[1] || [], obra: e[2], n: e[3] || 0 }; }), limpo = PE.chaveLivro;
+    PE.ADM.livrosEtiqueta = etq.filter(function(e){ return !e.obra; });
     if(p){ Object.assign(a, clona(p.respostas)); a._epocas = p.epocas && p.epocas.length ? clona(p.epocas) : null; a.mudancas = clona(p.mudancas || []); }
+    // o que a diretora ajustou na Sala: o peso das matérias na semana e o modo manutenção
+    const aj = (p && p.ajustes) || {}; a.ajusteDir = clona(aj.pesos || {}); a.manutencao = clona(aj.manutencao || {});
+    if(etq.some(function(e){ return e.obra; })) a.livros = (a.livros || []).map(function(l){ const e = l.livre && etq.find(function(x){ return x.obra && limpo(x.t) === limpo(l.livre); }); return e && PE.livroDe(e.obra) ? { id: e.obra } : l; });
     a.nome = conta.nome || ''; a.foto = conta.foto || ''; a.pedido = pedidoDe(p);
     a.naoDeu = {}; a.extras = {}; a.reg = {};
     (r.dias || []).forEach(function(d){ a.reg[d.dia] = { marcas: d.marcas || {}, foto: d.foto || null, obs: d.obs || null, registrado: !!d.registrado, fechado: !!d.fechado }; });
@@ -109,6 +117,8 @@
     PE.PERSONAS = { eu: a }; ST.persona = 'eu'; ST.rasc = {};
     return a;
   }
+  // o título sem acento nem pontuação, como no banco (aluno._plano_chave_livro)
+  PE.chaveLivro = function(t){ return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); };
   PE.novoComeco = function(a){ a.inicio = PE.HOJE; a._epocas = null; a._vigente = null; a.fotos = {}; a.mudancas = []; };
   // o tempo dos flashcards segue a pilha da pessoa: uma média que anda um pouco por dia, e o plano só muda quando ela
   // passa para outra faixa de 5 minutos (senão as datas dançariam todo dia com a pilha)
@@ -129,12 +139,13 @@
     const a = PE.A(), P = PE.P; if(!P || !PE.temHoras(a)) return {};
     return { inicio: a.inicio, fim: P.fim, horas: PE.horasSemana(a), modo: a.planoModo, duracao: a.duracao || null, materias: a.materias || null, fases: P.fases.map(function(f){ return [f.nome, f.ini, f.fim]; }) };
   }
+  PE.resumoPlano = resumo;
   function tudo(){ const a = PE.A(); return { respostas: respostas(), epocas: a._epocas || [], mudancas: a.mudancas || [], resumo: resumo(), passo: G.passo }; }
   // o banco devolve as chaves de um objeto noutra ordem: a comparação é sempre com elas em ordem (PE.canon, base.js)
   function fotoDe(t){ const r = {}; Object.keys(t.respostas).forEach(function(k){ r[k] = PE.canon(t.respostas[k]); }); const f = { respostas: r }; CAMPOS.forEach(function(c){ f[c] = PE.canon(t[c]); }); return f; }
   function chavesMudadas(f, b){ return Array.from(new Set(Object.keys(f.respostas).concat(Object.keys(b.respostas)))).filter(function(k){ return f.respostas[k] !== b.respostas[k]; }); }
   function mudou(){
-    if(!G.base) return null;
+    if(!G.base || ctx.soLer) return null;
     const t = tudo(), f = fotoDe(t), r = chavesMudadas(f, G.base).length > 0, c = CAMPOS.filter(function(x){ return f[x] !== G.base[x]; });
     // sem linha no banco ainda, ela nasce na primeira resposta (olhar os passos não cria nada)
     return (G.id ? r || c.length : r) ? { t: t, f: f, r: r, c: c } : null;
@@ -142,7 +153,7 @@
   PE.salvoTxt = function(){ return { salvo: G.id ? 'Salvo' : 'Tudo se salva sozinho', salvando: 'Salvando…', erro: 'Ainda não salvou: confira a internet. Vou tentar de novo.' }[G.estado]; };
   function estado(e){ G.estado = e; const s = PE.$('#peSalvo'); if(s){ s.textContent = PE.salvoTxt(); s.classList.toggle('erro', e === 'erro'); } }
   PE.porSalvar = function(){ return !!(G.indo || mudou()); };
-  PE.gravaDepois = function(ms){ clearTimeout(G.t); G.t = setTimeout(PE.grava, ms || 800); };
+  PE.gravaDepois = function(ms){ clearTimeout(G.t); if(ctx.soLer) return; G.t = setTimeout(PE.grava, ms || 800); };
   PE.grava = function(){
     clearTimeout(G.t);
     if(G.indo) return G.indo.then(function(ok){ return ok ? PE.grava() : ok; });
@@ -171,10 +182,11 @@
       if(!r.plano) throw new Error('o plano não está mais aberto');
       const f = fotoDe({ respostas: r.plano.respostas, epocas: r.plano.epocas, mudancas: r.plano.mudancas, resumo: r.plano.resumo || {}, passo: r.plano.passo });
       mudei.forEach(function(k){ if(meu.respostas[k] === undefined) delete r.plano.respostas[k]; else r.plano.respostas[k] = meu.respostas[k]; });
-      G.id = r.plano.id; G.versao = r.plano.versao; G.base = f;
+      const sala = PE.canon([r.plano.situacao, r.plano.ajustes]) !== G.sala;
+      G.id = r.plano.id; G.versao = r.plano.versao; G.base = f; G.sala = PE.canon([r.plano.situacao, r.plano.ajustes]);
       poe(r);
       const y = window.scrollY; PE.render(); window.scrollTo(0, y);
-      PE.toast('O seu plano também foi mudado em outro aparelho. Juntei as duas mudanças.');
+      PE.toast(sala ? 'A diretora pedagógica mexeu no seu plano agora há pouco. Está tudo junto: o ajuste dela e o que você mudou.' : 'O seu plano também foi mudado em outro aparelho. Juntei as duas mudanças.');
       return true;
     });
   }
@@ -187,7 +199,7 @@
       if(!ok || !G.id) return falhou();
       return ctx.sb.schema('aluno').rpc('plano_pedir', { p_plano: G.id }).then(function(r){
         if(r.error) return falhou(r.error);
-        G.pedindo = false; G.versao = r.data.versao; PE.A().pedido = pedidoDe(r.data); if(ctx.mudou) ctx.mudou();
+        G.pedindo = false; G.versao = r.data.versao; G.sala = PE.canon([r.data.situacao, r.data.ajustes]); PE.A().pedido = pedidoDe(r.data); if(ctx.mudou) ctx.mudou();
         PE.render(); PE.toast('Pedido enviado para a diretora pedagógica.');
       });
     }).catch(falhou);
@@ -199,7 +211,7 @@
   // ── abrir: r = aluno.plano_abrir(); depois, PE.vai(onde) desenha ({ aba, passo } do endereço) ──
   PE.abre = function(r){
     const p = r.plano;
-    G.id = p ? p.id : null; G.versao = p ? p.versao : 0; G.passo = p ? p.passo : null;
+    G.id = p ? p.id : null; G.versao = p ? p.versao : 0; G.passo = p ? p.passo : null; G.sala = PE.canon(p ? [p.situacao, p.ajustes] : null);
     poe(r);
     // sem plano no banco, o ponto de partida é a pessoa nova já com o que a plataforma sabe dela
     G.base = p ? fotoDe({ respostas: p.respostas, epocas: p.epocas, mudancas: p.mudancas, resumo: p.resumo || {}, passo: p.passo }) : fotoDe(tudo());

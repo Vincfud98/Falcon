@@ -1,0 +1,453 @@
+/* Falcon · Plano de estudos · o painel da equipe (12/12/2026, etapa 4). Só no painel (admin.html › Plano de estudos › O que a
+   equipe define): as 12 abas da maquete aprovada. Vem depois de sala.js, que dá a conta do prazo (PE.planoHtml, PE.AJUSTES).
+   Cada mudança vale na tela na hora e vai para o banco (D.ctx.painel: conteudo.plano_config, plano_previstas,
+   plano_estrutura_edital, plano_etiquetas); o plano de cada aluno se refaz quando ele abrir a Falcon. O "Efeito em" usa o
+   plano de uma pessoa de verdade, só para ver. A aba Edital é a chave real: ela só vai para os alunos no botão Publicar. */
+(function(){
+  'use strict';
+  const PE = window.PlanoPE, D = window.PlanoDados, B = D.ctx.painel, S = D.ctx.sala, esc = PE.esc, ST = PE.ST, hm = PE.hm, dec = PE.dec;
+  const clona = function(x){ return x == null ? x : JSON.parse(JSON.stringify(x)); };
+  const primeiro = function(n){ return String(n || '').trim().split(/\s+/)[0]; };
+  const alunos = function(n){ return n + (n === 1 ? ' aluno' : ' alunos'); };
+  const ADM = {};
+  PE.TELAS.painel = function(el){
+    const ab = ADM[ST.adm] ? ST.adm : 'unidades';
+    // o que está sendo digitado e ainda não foi confirmado não se perde quando a tela se redesenha (fica)
+    el.oninput = function(ev){ ev.target._digitando = true; }; el.onchange = function(ev){ ev.target._digitando = false; };
+    el.innerHTML = '<div class="pe-page pe-painel">' + (B.ultimo && B.ultimo.aba === ab ? '<p class="pe-mini pe-desfaz" role="status">Última mudança: ' + esc(B.ultimo.msg) + ' <a class="pe-link" role="button" tabindex="0" data-acao="admDesfaz">desfazer</a></p>' : '') + ADM[ab]() + '</div>';
+  };
+  ST.admMat = ST.admMat || 'HB';
+  const matSeg = function(){ return '<div class="seg" style="margin-bottom:1rem;flex-wrap:wrap">' + PE.MATS.map(function(s){ return '<button class="seg-btn' + (ST.admMat === s ? ' is-active' : '') + '" data-acao="admMat" data-v="' + s + '">' + s + '</button>'; }).join('') + '</div>'; };
+  PE.ACOES.admMat = function(b){ ST.admMat = b.dataset.v; PE.render(); };
+  // a mudança aparece na hora; se o banco não aceitar, a tela volta ao que está gravado
+  // redesenhar não tira a pessoa do lugar: volta a altura da página e o campo em que ela estava
+  const fica = function(f){
+    const y = window.scrollY, at = document.activeElement, d = at && at.closest && at.closest('#peTela') ? at : null, m = d && d.dataset.muda, v = d && d.dataset.v, txt = d && d.value;
+    f(); window.scrollTo(0, y);
+    const n = d && !d.isConnected && (d.id ? PE.$('#' + d.id) : m ? PE.$$('[data-muda="' + m + '"]').find(function(x){ return x.dataset.v === v; }) : null);
+    if(n){ if(d._digitando){ n.value = txt; n._digitando = true; } n.focus({ preventScroll: true }); }
+  };
+  function mudou(msg, chave, valor){
+    fica(function(){ PE.limpaCache(); PE.recalcular(null, true); PE.render(); });
+    if(chave) salva(chave, valor, msg); else if(msg) PE.toast(msg);
+  }
+  function salva(chave, valor, msg){
+    const antes = clona(B.cfg[chave] === undefined ? null : B.cfg[chave]);      // null = ainda não havia linha no banco
+    return B.salva(chave, clona(valor)).then(function(){ B.ultimo = { aba: ST.adm, chave: chave, antes: antes, msg: msg }; fica(PE.render); PE.toast(msg); return true; }, falhou);
+  }
+  function falhou(e){
+    console.warn('[painel do plano]', e && e.message);
+    PE.toast(e && e.velho ? 'Outra pessoa da equipe mudou isto agora há pouco. Trouxe o que está valendo: confira e faça a mudança de novo.' : 'Não salvou: ' + (e && e.code === '42501' ? 'a sua conta não muda isto.' : 'confira a internet e tente de novo.') + ' Voltei ao que está valendo.');
+    return B.refaz().then(function(){ return false; });
+  }
+  PE.ACOES.admDesfaz = function(){
+    const u = B.ultimo; if(!u) return; B.ultimo = null;
+    B.salva(u.chave, u.antes).then(function(){ return B.refaz(); }).then(function(){ window.PlanoPE.toast('Desfeito: voltou ao que era antes.'); }, falhou);
+  };
+  // o que é da chave "equacao" e da chave "ritmo_do_plano", inteiro, como o banco guarda
+  const equacao = function(m){ return Object.assign({}, B.cfg.equacao || D.EQUACAO, m); }, ritmo = function(m){ return Object.assign({}, B.cfg.ritmo_do_plano || D.RITMO_PLANO, m); };
+
+  // ── "Efeito em": o plano de uma pessoa que já pediu, escolhida aqui. Só para ver: nada muda no plano dela ──
+  const pessoas = function(){ return (S.lista || []).slice().sort(function(x, y){ return x.nome.localeCompare(y.nome, 'pt'); }); };
+  const temPessoa = function(){ return !!(B.quem && B.aberto === B.quem); };
+  function efeito(txt, corpo, titulo){
+    const L = pessoas();
+    const n = temPessoa() && primeiro(PE.A().nome), tit = titulo || ['Efeito num plano', 'Efeito em %'];
+    let h = PE.sec(n ? tit[1].replace('%', n) : tit[0], n ? txt : '');
+    if(!L.length) return h + '<div class="ini-card"><p class="pe-mini" style="margin:0">O efeito aparece com o plano de um aluno de verdade. Quando alguém pedir o plano, escolha a pessoa aqui.</p></div>';
+    h += '<div class="pe-campo pe-quem"><label for="admQuem">Ver no plano de</label><select class="pe-in" id="admQuem" data-muda="admQuem"><option value="">escolha um aluno</option>' + L.map(function(p){ return '<option value="' + p.id + '"' + (p.id === B.quem ? ' selected' : '') + '>' + esc(p.nome) + '</option>'; }).join('') + '</select></div>';
+    return h + (temPessoa() ? corpo() : B.quem ? '<p class="pe-mini">Abrindo o plano…</p>' : '<div class="ini-card"><p class="pe-mini" style="margin:0">Escolha um aluno para ver o que a regra faz no plano dele.</p></div>');
+  }
+  PE.ACOES.admQuem = function(b){
+    const id = b.value || null; B.quem = id; B.aberto = null; fica(PE.render); if(!id) return;
+    S.abrir(id).then(function(r){ if(B.quem !== id) return; S.conta = r.conta; const ed = PE.ADM.edital; PE.abre(r); PE.ADM.edital = ed; B.aberto = id; fica(PE.render); },
+      function(e){ console.warn('[painel do plano]', e && e.message); if(B.quem === id){ B.quem = null; fica(PE.render); PE.toast('Não consegui abrir o plano desta pessoa.'); } });
+  };
+
+  ADM.unidades = function(){
+    const s = ST.admMat, mapa = D.UNID_MACRO[s] || {};
+    const lista = (D.UNIDADES[s] || []).concat(PE.ADM.previstas.filter(function(p){ return p.sig === s; }).map(function(p){ return Object.assign({ prevista: true }, p); }));
+    return '<p class="pe-lead">Pétrea: entra no plano de todo aluno, no lugar dela. Extra: entra também, mas o aluno pode mudar de lugar ou tirar. <b>O aluno nunca vê a etiqueta</b>; a numeração e a vitrine das unidades não mudam.</p>' + matSeg() +
+      '<div class="pe-tabwrap"><table class="pe-tab"><thead><tr><th>Unidade</th><th>Título</th><th>Tema do edital</th><th>Situação</th><th>Etiqueta</th></tr></thead><tbody>' +
+      lista.map(function(u){
+        const k = PE.chaveUn(s, u.n), m = PE.macroDe(u.macro || mapa[u.n]);
+        return '<tr><td class="pe-num">' + s + ' ' + esc(u.n) + '</td><td>' + esc(u.t) + '</td><td class="dim">' + (m ? m.c + ' ' + esc(m.t) : '—') + '</td><td>' + (u.prevista ? '<span class="pe-tag ex">prevista</span>' : u.pub ? '<span class="pe-tag ok">publicada</span>' : '<span class="pe-tag">não publicada</span>') + '</td>' +
+          '<td>' + (u.prevista ? '<span class="pe-mute" title="A etiqueta se escolhe quando a unidade de verdade entrar na plataforma">pétrea</span>' : '<select class="pe-in" style="width:auto;padding:.3rem 1.8rem .3rem .5rem;font-size:.74rem" aria-label="Etiqueta de ' + s + ' ' + esc(u.n) + '" data-muda="admTag" data-v="' + k + '"><option value="petrea">pétrea</option><option value="extra"' + (PE.ehExtra(s, u.n) ? ' selected' : '') + '>extra</option></select>') + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+  };
+  PE.ACOES.admTag = function(b){
+    if(b.value === 'extra') PE.ADM.tags[b.dataset.v] = 'extra'; else delete PE.ADM.tags[b.dataset.v];
+    const ids = Object.keys(PE.ADM.tags).filter(function(k){ return PE.ADM.tags[k] === 'extra'; }).map(function(k){ return D.UN_ID[k.replace(':', ' ')]; }).filter(Boolean).sort(function(x, y){ return x - y; });
+    // a unidade marcada que ainda não tem texto não está no catálogo: continua na lista
+    const doCat = {}; Object.keys(D.UN_ID).forEach(function(k){ doCat[D.UN_ID[k]] = 1; });
+    (B.cfg.unidades_extra || []).forEach(function(id){ if(!doCat[id]) ids.push(id); });
+    mudou('Etiqueta salva. Os planos se refazem sozinhos.', 'unidades_extra', ids);
+  };
+  const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  const quandoTxt = function(q){ const m = String(q || '').match(/^(\d{4})-(\d{2})/); return m ? MES[+m[2] - 1] + '/' + m[1] : ''; };
+  const idPrev = function(p){ const m = String(p.id).match(/^pv-(\d+)$/); return m ? +m[1] : null; };   // pv-u123 = unidade que já existe na plataforma, sem texto
+
+  ADM.previstas = function(){
+    const s = ST.admMat;
+    return chaveHM() + '<p class="pe-lead" style="margin-top:1.4rem">Unidades que ainda vão sair. Entram nos planos com o tamanho previsto; quando a unidade de verdade, com o mesmo número ou título, ganha texto na plataforma, os parágrafos e as questões reais tomam o lugar e as datas se ajustam.</p>' +
+      (PE.ADM.previstas.length ? '<div class="pe-tabwrap"><table class="pe-tab"><thead><tr><th>Matéria</th><th>Nº</th><th>Título</th><th>Tema ou módulo</th><th class="n">Parágrafos</th><th class="n">Itens</th><th>Previsão</th><th></th></tr></thead><tbody>' +
+      PE.ADM.previstas.map(function(p){ const m = PE.macroDe(p.macro); return '<tr><td>' + p.sig + '</td><td class="pe-num">' + p.n + '</td><td>' + esc(p.t) + (idPrev(p) ? '' : ' <span class="pe-tag">unidade sem texto</span>') + '</td><td class="dim">' + (m ? m.c + ' ' + esc(m.t) : esc(p.era || '')) + '</td><td class="n">' + (p.parFixo || (!p.hmEmenta && p.par) || '<span class="pe-mute" title="Sem número cadastrado: vale a chave do alto">pela chave</span>') + '</td><td class="n">' + (p.it || '—') + '</td><td>' + esc(quandoTxt(p.quando) || '—') + '</td><td>' + (idPrev(p) ? '<a class="pe-link" role="button" tabindex="0" data-acao="tiraPrev" data-v="' + idPrev(p) + '">tirar</a>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<div class="ini-card"><p class="pe-mini" style="margin:0">Nenhuma prevista cadastrada.</p></div>') +
+      '<div class="ini-card" style="margin-top:1.2rem"><div class="ini-card-h">Cadastrar uma prevista</div>' + matSeg() +
+      '<div class="pe-tres"><div class="pe-campo"><label for="pvTema">Tema do edital</label><select class="pe-in" id="pvTema">' + PE.MAC[s].map(function(m){ return '<option value="' + m.c + '">' + m.c + ' ' + esc(m.t) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="pe-campo"><label for="pvTit">Título</label><input class="pe-in" id="pvTit" maxlength="240"></div><div class="pe-campo"><label for="pvQuando">Previsão (mês)</label><input class="pe-in" type="month" id="pvQuando"></div>' +
+      '<div class="pe-campo"><label for="pvPar">Parágrafos (estimativa)</label><input class="pe-in" type="number" min="1" max="1000" id="pvPar" value="60"></div><div class="pe-campo"><label for="pvIt">Itens de prova (estimativa)</label><input class="pe-in" type="number" min="0" max="1000" id="pvIt" value="40"></div>' +
+      '<div class="pe-campo"><label>&nbsp;</label><button class="btn-primary" data-acao="poePrev">Cadastrar</button></div></div></div>';
+  };
+  PE.ACOES.tiraPrev = function(b){
+    const p = PE.ADM.previstas.find(function(x){ return idPrev(x) === +b.dataset.v; }); if(!p) return;
+    PE.modal(['Próximas unidades', 'Tirar a prevista'], '<p class="pe-lead">"' + esc(p.t) + '" (' + p.sig + ' ' + esc(p.n) + ') sai da lista e de todos os planos. Para voltar atrás, é preciso cadastrar de novo.</p><div class="pe-acts"><button class="btn-primary" data-acao="tiraPrevOk" data-v="' + b.dataset.v + '">Tirar</button><button class="btn-ghost" data-acao="fecharModal">Cancelar</button></div>');
+  };
+  PE.ACOES.tiraPrevOk = function(b){ b.disabled = true; B.tiraPrevista(+b.dataset.v).then(function(){ PE.ACOES.fecharModal(); return B.refaz(); }).then(function(){ window.PlanoPE.toast('Prevista tirada.'); }, function(e){ PE.ACOES.fecharModal(); falhou(e); }); };
+  PE.ACOES.poePrev = function(b){
+    const s = ST.admMat, t = PE.$('#pvTit').value.trim(); if(!t){ PE.toast('Ponha o título.'); PE.$('#pvTit').focus(); return; }
+    const ns = (D.UNIDADES[s] || []).concat(PE.ADM.previstas.filter(function(p){ return p.sig === s; })).map(function(u){ return parseInt(u.n, 10) || 0; });
+    const lim = function(id, min, max, pad){ const v = Math.round(+PE.$(id).value); return isFinite(v) && PE.$(id).value !== '' ? Math.max(min, Math.min(max, v)) : pad; }, q = PE.$('#pvQuando').value;
+    b.disabled = true;
+    B.poePrevista({ subject_id: D.SIG_ID[s], numero: String(Math.max.apply(null, ns.concat([0])) + 1).padStart(2, '0'), titulo: t, tema: PE.$('#pvTema').value, paragrafos: lim('#pvPar', 1, 1000, null), itens: lim('#pvIt', 0, 1000, 0), quando: /^\d{4}-\d{2}$/.test(q) ? q + '-01' : null, ordem: Math.max.apply(null, ns.concat([0])) + 1, origem: 'painel' })
+      .then(function(){ return B.refaz(); }).then(function(){ window.PlanoPE.toast('Prevista cadastrada: já entra nos planos de quem tem ' + PE.NOME[s] + '.'); }, falhou);
+  };
+
+  ADM.tamanho = function(){
+    const s = ST.admMat, x = PE.analise(s, null);
+    return '<p class="pe-lead">Marque "completo" quando as unidades da Falcon já cobrem o tema inteiro: o tamanho passa a ser o das unidades. Nos outros, o tamanho é estimado pelos itens de prova e pelo edital, e o que falta vira o bloco "Completar". A âncora de tudo é História do Brasil: os temas completos dela (' + Math.round(PE.ancora().parComp) + ' parágrafos) valem ' + dec(PE.ancora().pComp * 100) + '% do peso da matéria, o que dá ' + PE.ancora().par + ' parágrafos para HB inteira.</p>' + matSeg() +
+      '<div class="pe-tabwrap"><table class="pe-tab"><thead><tr><th>Tema</th><th>Completo</th><th class="n">Unidades</th><th class="n">Parágrafos das unidades</th><th class="n">Estimativa</th><th class="n">Usado</th></tr></thead><tbody>' +
+      x.macros.map(function(m){ const v = x.vol[m.c]; return '<tr><td><span class="pe-sig" style="--c:var(--text-mute)">' + m.c + '</span> ' + esc(m.t) + '</td><td><input type="checkbox" aria-label="Tema completo" data-muda="admComp" data-v="' + m.c + '"' + (PE.ADM.completos[m.c] ? ' checked' : '') + (v.n ? '' : ' disabled') + '></td><td class="n">' + (v.n || '—') + (v.previstas ? ' <span class="pe-mini">(' + v.previstas + ' prev.)</span>' : '') + '</td><td class="n">' + (v.un || '—') + '</td><td class="n">' + v.est + '</td><td class="n">' + v.par + '</td></tr>'; }).join('') + '</tbody></table></div>';
+  };
+  PE.ACOES.admComp = function(b){
+    if(b.checked) PE.ADM.completos[b.dataset.v] = true; else delete PE.ADM.completos[b.dataset.v];
+    mudou('Tamanho atualizado nos planos.', 'equacao', equacao({ temas_completos: Object.keys(PE.ADM.completos).sort(function(x, y){ return x.localeCompare(y, 'pt', { numeric: true }); }) }));
+  };
+
+  ADM.cursos = function(){
+    const uso = {}, livres = {};
+    (S.lista || []).forEach(function(p){ ((p.r || {}).cursos || []).forEach(function(c){ if(c.ref) uso[c.ref] = (uso[c.ref] || 0) + 1; else if(c.livre) livres[c.livre] = (livres[c.livre] || 0) + 1; }); });
+    const g = {}; PE.ADM.cursos.forEach(function(c, i){ (g[c.empresa] = g[c.empresa] || []).push(i); });
+    const parc = function(n){ return g[n].some(function(i){ return PE.ADM.cursos[i].parceiro; }); };
+    const emps = Object.keys(g).sort(function(x, y){ return (parc(y) - parc(x)) || x.localeCompare(y, 'pt'); });
+    const TIPO = { combo: 'Combo', materia: 'Matéria', plataforma: 'Plataforma (sem aulas)' };
+    const cel = 'padding:.35rem .5rem';
+    let h = '<p class="pe-lead">A lista que aparece no formulário, por empresa, levantada nos sites das próprias empresas e dos professores em 11/12/2026. O aluno marca a empresa (o combo principal) ou só as matérias que tem. <b>Parceiro</b> vale para a empresa inteira: ela sobe para o topo da lista do aluno, com o selo. Não há link para o site de ninguém; o link que aparece no plano é o atalho que o próprio aluno cola. "A confirmar": a equipe confere antes do lançamento e clica na etiqueta. A coluna "alunos" vira a estatística da concorrência.</p>';
+    h += emps.map(function(n){
+      const L = g[n], p = parc(n);
+      return '<div class="ini-card pe-adm-emp"><div class="ini-card-h"><span>' + esc(n) + ' <span class="pe-mini">· ' + L.length + (L.length === 1 ? ' curso' : ' cursos') + '</span></span>' +
+        '<label class="pe-caixa" style="margin-left:auto"><input type="checkbox" data-muda="admParceiro" data-v="' + esc(n) + '"' + (p ? ' checked' : '') + '><span>Parceiro</span></label></div>' +
+        '<div class="pe-tabwrap"><table class="pe-tab"><thead><tr><th>Tipo</th><th>Curso</th><th>Professores</th><th>Matérias</th><th>Principal</th><th class="n">Alunos</th><th></th></tr></thead><tbody>' +
+        L.map(function(i){
+          const c = PE.ADM.cursos[i];
+          return '<tr><td><select class="pe-in" style="width:auto;' + cel + ';font-size:.74rem" data-muda="admCurso" data-v="' + i + '|tipo">' + Object.keys(TIPO).map(function(t){ return '<option value="' + t + '"' + (c.tipo === t ? ' selected' : '') + '>' + TIPO[t] + '</option>'; }).join('') + '</select></td>' +
+            '<td><input class="pe-in" style="' + cel + '" value="' + esc(c.curso) + '" aria-label="Nome do curso" maxlength="120" data-muda="admCurso" data-v="' + i + '|curso">' + (c.nota ? '<span class="pe-mini" style="display:block;margin-top:.2rem">' + esc(c.nota) + '</span>' : '') + '</td>' +
+            '<td class="dim" style="max-width:220px;font-size:.72rem">' + esc(c.prof || '') + '</td><td><input class="pe-in" style="' + cel + ';width:150px" value="' + esc(c.mats.join(' ')) + '" aria-label="Matérias" data-muda="admCurso" data-v="' + i + '|mats"></td>' +
+            '<td>' + (c.tipo === 'materia' ? '' : '<input type="checkbox" data-muda="admPrincipal" data-v="' + i + '"' + (c.principal ? ' checked' : '') + ' aria-label="Combo principal da empresa">') + (c.ok === false ? ' <button class="pe-tag at pe-tag-b" data-acao="admOkCurso" data-v="' + i + '" title="Já conferi este curso">a confirmar</button>' : '') + '</td>' +
+            '<td class="n">' + (uso[c.id] || 0) + '</td><td><a class="pe-link" role="button" tabindex="0" data-acao="admTiraCurso" data-v="' + i + '">tirar</a></td></tr>';
+        }).join('') + '</tbody></table></div><div class="pe-acts" style="margin-top:.6rem"><button class="btn-ghost pe-sm" data-acao="admPoeCurso" data-v="' + esc(n) + '">Pôr um curso em ' + esc(n) + '</button></div></div>';
+    }).join('');
+    h += '<div class="ini-card" style="margin-top:1rem"><div class="ini-card-h">Empresa nova</div><div class="pe-duas"><input class="pe-in" id="admEmpNova" aria-label="Nome da empresa" placeholder="Nome da empresa ou do professor"><button class="btn-secondary btn-sm" data-acao="admPoeCurso">Pôr a empresa</button></div></div>';
+    if(Object.keys(livres).length) h += '<div class="ini-card" style="margin-top:1.2rem"><div class="ini-card-h">Escritos pelos alunos, fora da lista<span class="ini-hint">a equipe decide se entra</span></div><ul class="pe-lista">' + Object.keys(livres).map(function(n){ return '<li><span class="pe-grow">' + esc(n) + '</span><span class="m">' + alunos(livres[n]) + '</span></li>'; }).join('') + '</ul></div>';
+    return h;
+  };
+  const cursos = function(msg){ mudou(msg, 'cursos', PE.ADM.cursos); };
+  PE.ACOES.admCurso = function(b){
+    const p = b.dataset.v.split('|'), c = PE.ADM.cursos[+p[0]]; if(!c) return;
+    if(p[1] === 'mats'){
+      const l = b.value.toUpperCase().split(/[\s,;]+/).filter(Boolean), fora = l.filter(function(s){ return !D.SIG_ID[s]; });
+      if(fora.length || (!l.length && c.tipo !== 'plataforma')){ PE.toast(fora.length ? 'Não conheço ' + fora.join(', ') + '. Use as siglas: ' + Object.keys(D.SIG_ID).join(', ') + '.' : 'Ponha ao menos uma matéria.'); fica(PE.render); return; }
+      c.mats = l;
+    } else { const v = b.value.trim(); if(!v){ PE.toast('O nome não pode ficar vazio.'); fica(PE.render); return; } c[p[1]] = v; }
+    cursos('Curso salvo.');
+  };
+  // parceiro é da empresa: marca ou desmarca todas as linhas dela
+  PE.ACOES.admParceiro = function(b){ PE.ADM.cursos.forEach(function(c){ if(c.empresa === b.dataset.v) c.parceiro = b.checked; }); cursos(b.checked ? b.dataset.v + ' agora aparece no topo da lista do aluno, com o selo Parceiro.' : b.dataset.v + ' volta para a ordem alfabética.'); };
+  // um combo principal por empresa: é o que a caixa da empresa marca no formulário
+  PE.ACOES.admPrincipal = function(b){ const c = PE.ADM.cursos[+b.dataset.v]; PE.ADM.cursos.forEach(function(x){ if(x.empresa === c.empresa) x.principal = false; }); c.principal = b.checked; cursos('Combo principal salvo.'); };
+  PE.ACOES.admOkCurso = function(b){ PE.ADM.cursos[+b.dataset.v].ok = true; cursos('Curso conferido.'); };
+  PE.ACOES.admTiraCurso = function(b){ const c = PE.ADM.cursos.splice(+b.dataset.v, 1)[0]; cursos('"' + c.curso + '", de ' + c.empresa + ', saiu da lista.'); };
+  PE.ACOES.admPoeCurso = function(b){
+    const n = String(b.dataset.v || (PE.$('#admEmpNova') || {}).value || '').trim(); if(!n){ PE.toast('Escreva o nome da empresa.'); return; }
+    const irm = PE.ADM.cursos.find(function(x){ return x.empresa.toLowerCase() === n.toLowerCase(); });
+    PE.ADM.cursos.push({ id: 'c' + Date.now(), empresa: irm ? irm.empresa : n, quem: irm ? irm.quem : 'empresa', parceiro: irm ? !!irm.parceiro : false, ok: false, prof: '', nota: '', tipo: 'materia', curso: 'Novo curso', mats: ['HB'] });
+    cursos('Curso novo em ' + n + ': escreva o nome e as matérias na linha dele.');
+  };
+
+  // o vídeo de boas-vindas da Andrea, que aparece no Meu plano de todo aluno
+  ADM.boasvindas = function(){
+    const v = PE.ADM.videoAndrea || '', prev = v ? PE.vimeoIframe(v, 'Boas-vindas da Andrea Marinho') : '';
+    return '<p class="pe-lead">O vídeo em que a diretora pedagógica dá as boas-vindas aparece no alto do Meu plano de todos os alunos. Cole o link do Vimeo, como nos blocos de aula das unidades.</p>' +
+      '<div class="ini-card" style="max-width:720px"><div class="pe-campo"><label for="admVidAndrea">Vídeo de boas-vindas da Andrea (link do Vimeo)</label>' +
+      '<input class="pe-in" id="admVidAndrea" value="' + esc(v) + '" placeholder="https://vimeo.com/123456789" data-muda="admVideoAndrea">' +
+      '<span class="field-help">' + (v && !prev ? 'Esse link não é do Vimeo: confira o endereço.' : v ? 'Prévia abaixo. O aluno vê o mesmo vídeo no Meu plano.' : 'Sem vídeo, o Meu plano mostra só o texto de boas-vindas.') + '</span></div>' +
+      (prev ? '<div style="margin-top:1rem">' + prev + '</div>' : '') + (v ? '<div class="pe-acts"><button class="btn-ghost pe-sm" data-acao="admVideoTira">Tirar o vídeo</button></div>' : '') + '</div>';
+  };
+  PE.ACOES.admVideoAndrea = function(b){
+    const v = b.value.trim(); if(v && !PE.vimeoIframe(v, '')){ PE.ADM.videoAndrea = v; fica(PE.render); PE.toast('Esse link não é do Vimeo: não salvei.'); return; }
+    PE.ADM.videoAndrea = v; mudou(v ? 'Vídeo salvo. Já aparece no Meu plano.' : 'Vídeo tirado.', 'video_andrea', v);
+  };
+  PE.ACOES.admVideoTira = function(){ PE.ADM.videoAndrea = ''; mudou('Vídeo tirado.', 'video_andrea', ''); };
+
+  // livros: as etiquetas que os alunos criaram, para virar obra com capa, e os mais lidos (da bibliografia)
+  ADM.livros = function(){
+    const lidos = {}, E = (B.etiquetas || []).slice().sort(function(x, y){ return (!!x.source_id - !!y.source_id) || (x.oculta - y.oculta) || y.usos - x.usos || x.titulo.localeCompare(y.titulo, 'pt'); });
+    (S.lista || []).forEach(function(p){ const vi = {}; ((p.r || {}).livros || []).forEach(function(l){ if(l.id && !vi[l.id]){ vi[l.id] = 1; lidos[l.id] = (lidos[l.id] || 0) + 1; } }); });
+    const ids = Object.keys(lidos).sort(function(p, q){ return lidos[q] - lidos[p]; });
+    let h = '<p class="pe-lead">Quando o aluno não acha o livro na bibliografia, ele escreve o nome e o livro vira uma <b>etiqueta</b>: os outros alunos já encontram na busca. Aqui a equipe transforma a etiqueta em obra, com autor e capa, e ela passa a aparecer na Bibliografia como as outras.</p>';
+    h += '<div class="pe-duas"><div class="ini-card"><div class="ini-card-h">Etiquetas criadas pelos alunos<span class="ini-hint">viram obra com capa</span></div>' + (E.length ? '<ul class="pe-lista">' +
+      E.map(function(e){ const o = e.source_id ? PE.livroDe(e.source_id) : null; return '<li style="flex-wrap:wrap">' + (o ? PE.capaLivro(o, 26) : '<span class="pe-capa pe-capa-vazia" style="width:26px;height:38px"></span>') + '<span class="pe-grow">' + esc(e.titulo) + '<span class="pe-mini" style="display:block">' + esc([(e.materias || []).join(', '), alunos(e.usos)].filter(Boolean).join(' · ')) + (o && o.t !== e.titulo ? ' · na Bibliografia: ' + esc(o.t) : '') + '</span></span>' +
+        (e.source_id ? '<span class="pe-tag ok">virou obra</span>' : e.oculta ? '<span class="pe-tag">fora da busca</span><button class="btn-ghost pe-sm" data-acao="admEtqVolta" data-v="' + e.id + '">Voltar</button>' : '<button class="btn-ghost pe-sm" data-acao="admObra" data-v="' + e.id + '">Transformar em obra</button>') + '</li>'; }).join('') + '</ul>' : '<p class="pe-mini" style="margin:0">Nenhuma etiqueta ainda.</p>') + '</div>';
+    h += '<div class="ini-card"><div class="ini-card-h">Mais lidos<span class="ini-hint">da bibliografia, pelos planos</span></div>' + (ids.length ? '<ul class="pe-livros">' +
+      ids.slice(0, 10).map(function(id){ const o = PE.livroDe(id); return o ? '<li>' + PE.capaLivro(o, 26) + '<span class="pe-grow">' + esc(o.t) + '<span class="pe-mini" style="display:block">' + esc([o.a, o.m.join(', ')].filter(Boolean).join(' · ')) + '</span></span><span class="pe-mini">' + alunos(lidos[id]) + '</span></li>' : ''; }).join('') + '</ul>' : '<p class="pe-mini" style="margin:0">Os livros aparecem com o primeiro pedido de plano.</p>') +
+      '<p class="pe-mini" style="margin:.8rem 0 0">A conta é de todos os planos pedidos.</p></div></div>';
+    return h;
+  };
+  // a etiqueta vira obra de dois jeitos: ligar a uma que já está na Bibliografia (o aluno só não achou) ou cadastrar a nova
+  const etq = function(id){ return (B.etiquetas || []).find(function(e){ return e.id === +id; }); };
+  function parecidas(txt){
+    const q = PE.chaveLivro(txt).split(' ').filter(function(p){ return p.length > 2; }); if(!q.length) return [];
+    return D.BIBLIO.obras.map(function(o){ const t = PE.chaveLivro(o.t + ' ' + o.st + ' ' + o.a); return { o: o, n: q.filter(function(p){ return t.indexOf(p) >= 0; }).length / q.length }; })
+      .filter(function(x){ return x.n >= 0.5; }).sort(function(x, y){ return y.n - x.n || x.o.t.length - y.o.t.length; }).slice(0, 6).map(function(x){ return x.o; });
+  }
+  const listaObras = function(id, txt){ const L = parecidas(txt); return L.length ? '<ul class="pe-livros">' + L.map(function(o){ return '<li>' + PE.capaLivro(o, 26) + '<span class="pe-grow">' + esc(o.t) + '<span class="pe-mini" style="display:block">' + esc([o.a, o.y].filter(Boolean).join(' · ')) + '</span></span><button class="btn-ghost pe-sm" data-acao="admObraLiga" data-v="' + id + '|' + o.id + '">É este</button></li>'; }).join('') + '</ul>' : '<p class="pe-mini" style="margin:.6rem 0 0">Nada parecido na Bibliografia.</p>'; };
+  PE.ACOES.admObra = function(b){
+    const e = etq(b.dataset.v); if(!e) return;
+    PE.modal(['Livros e etiquetas', 'Transformar em obra'], '<p class="pe-lead">"' + esc(e.titulo) + '" entra na Bibliografia. Os alunos que usam a etiqueta passam a ver a obra, com a capa.</p>' +
+      '<div class="pe-campo"><label for="admObraQ">Ela já está na Bibliografia?</label><input class="pe-in" id="admObraQ" value="' + esc(e.titulo) + '" data-escreve="admObraBusca" data-v="' + e.id + '"><div id="admObraL">' + listaObras(e.id, e.titulo) + '</div></div>' +
+      '<div class="pe-acts"><button class="btn-primary" data-acao="admObraNova" data-v="' + e.id + '">Cadastrar a obra</button><button class="btn-ghost" data-acao="admEtqTira" data-v="' + e.id + '">Tirar da busca dos alunos</button><button class="btn-ghost" data-acao="fecharModal">Cancelar</button></div>');
+  };
+  PE.ACOES.admObraBusca = function(b){ PE.$('#admObraL').innerHTML = listaObras(b.dataset.v, b.value); };
+  const mudaEtq = function(id, m, msg){ PE.ACOES.fecharModal(); return B.etiqueta(+id, m).then(function(){ return B.refaz(); }).then(function(){ window.PlanoPE.toast(msg); }, falhou); };
+  PE.ACOES.admObraLiga = function(b){ const p = b.dataset.v.split('|'); mudaEtq(p[0], { source_id: +p[1] }, 'Etiqueta ligada à obra. Os alunos passam a ver a capa.'); };
+  PE.ACOES.admObraNova = function(b){ const e = etq(b.dataset.v); PE.ACOES.fecharModal(); B.novaObra(e, function(obra){ if(obra && obra.id) mudaEtq(e.id, { source_id: obra.id }, 'Obra criada e ligada à etiqueta.'); }); };
+  PE.ACOES.admEtqTira = function(b){ mudaEtq(b.dataset.v, { oculta: true }, 'A etiqueta saiu da busca. Ela continua no plano de quem escreveu.'); };
+  PE.ACOES.admEtqVolta = function(b){ mudaEtq(b.dataset.v, { oculta: false }, 'A etiqueta voltou para a busca.'); };
+
+  // ── a chave do tamanho das previstas de HM: as duas opções, com o fim do plano de uma pessoa em cada uma ──
+  function chaveHM(){
+    const v = PE.ADM.hmTamanho || 'tamanho', nHM = PE.ADM.hmEmenta.length, med = PE.hmMediana(), tem = temPessoa() && PE.temHoras(PE.A()), fim = function(op){ return PE.fimCom(PE.A(), { hmTamanho: op }); };
+    const OP = [
+      ['peso', 'A · Pelo peso', 'Cada era da ementa de HM que ainda não tem unidade recebe a parte dela pelo peso do tema no edital, dividida pelas unidades da ementa daquela era.', ''],
+      ['tamanho', 'B · Pelo tamanho das atuais: ' + med + ' §', 'Cada unidade prevista vale uma unidade média de HM: ' + med + ' parágrafos, a mediana medida nas unidades de HM que já existem.', 'padrão']
+    ];
+    return '<div class="ini-card pe-chave"><div class="ini-card-h">Tamanho das unidades previstas de HM<span class="ini-hint">o aluno não vê esta chave</span></div>' +
+      '<p class="pe-mini" style="margin:0 0 .9rem">' + (nHM ? 'A ementa de HM tem ' + nHM + ' unidades que ainda vão sair.' : 'As unidades da ementa de HM que ainda vão sair entram nos planos como previstas.') + ' O tamanho delas muda as datas de quem estuda HM; quando cada unidade de verdade é publicada, o tamanho real toma o lugar.</p>' +
+      '<div class="pe-duas">' + OP.map(function(o){
+        return '<button class="pe-chave-op' + (v === o[0] ? ' on' : '') + '" data-acao="admHM" data-v="' + o[0] + '" aria-pressed="' + (v === o[0]) + '"><b>' + o[1] + '</b>' + (o[3] ? '<span class="pe-tag ex">' + o[3] + '</span>' : '') + '<span class="pe-mini">' + o[2] + '</span>' +
+          (tem ? '<span class="pe-rot" style="margin:.7rem 0 .3rem">Fim do plano</span><span class="pe-chave-fims"><span>' + esc(primeiro(PE.A().nome)) + ': <b>' + PE.dataCurta(fim(o[0])) + '</b></span></span>' : '') + '</button>';
+      }).join('') + '</div></div>' + efeito('as duas datas aparecem nos cartões de cima', function(){ return ''; });
+  }
+  PE.ACOES.admHM = function(b){ PE.ADM.hmTamanho = b.dataset.v; mudou(b.dataset.v === 'peso' ? 'HM previstas pelo peso. Os planos se refazem.' : 'HM previstas com ' + PE.hmMediana() + ' parágrafos cada. Os planos se refazem.', 'equacao', equacao({ hm_tamanho: b.dataset.v })); };
+
+  // ── v6/v7: o plano com prazo: a ordem dos ajustes, o limite da leitura e os limites de "aprofundar pelos resultados" ──
+  ADM.prazo = function(){
+    const lim = PE.ADM.t2Limites = PE.ADM.t2Limites || { calma: 60, questoes: 80 }, rm = PE.RITMO_MAX || 25;
+    let h = '<p class="pe-lead">Com prazo definido, o plano distribui o edital inteiro até a data escolhida. Quando as horas da pessoa pedem, ele faz ajustes nesta ordem, só os necessários. <b>O aluno não vê esta conta</b>: ele vê a promessa do plano. Mudou aqui, todos os planos se refazem.</p>';
+    h += '<div class="ini-card"><div class="ini-card-h">A ordem dos ajustes<span class="ini-hint">só os necessários, nesta ordem</span></div><ol class="pe-degraus">' +
+      PE.AJUSTES.map(function(c, i){ return '<li><span class="pe-degrau-n">' + (i + 1) + '</span><div><b>' + esc(c[1].charAt(0).toUpperCase() + c[1].slice(1)) + '</b><p class="pe-mini">' + esc(c[2]) + '</p></div></li>'; }).join('') + '</ol></div>';
+    h += '<div class="pe-duas" style="margin-top:1rem"><div class="ini-card"><div class="ini-card-h">Ritmo de leitura: o limite antes dos ajustes<span class="pe-tag ex">proposta</span></div>' +
+      '<div class="pe-campo" style="margin-top:.5rem"><label for="admRm">Até (parágrafos por hora)</label><input class="pe-in" id="admRm" type="number" min="15" max="60" step="1" value="' + rm + '" data-muda="admRitmoMax" style="max-width:120px"></div>' +
+      '<p class="pe-mini" style="margin:.7rem 0 0">Quem estuda bem lê de 15 a 25 parágrafos por hora com notas. Até este limite, o plano só acelera a leitura; depois dele, entram os ajustes acima. Se ainda assim faltar tempo, a ficha do pedido avisa que o plano lê mais rápido que a pessoa.</p></div>' +
+      '<div class="ini-card"><div class="ini-card-h">Aprofundar pelos resultados<span class="pe-tag ex">proposta</span></div><div class="pe-duas">' +
+      '<div class="pe-campo" style="margin-top:.5rem"><label>Ler com calma: acerto abaixo de (%)</label><input class="pe-in" type="number" min="10" max="95" step="5" value="' + lim.calma + '" data-muda="admT2" data-v="calma"></div>' +
+      '<div class="pe-campo" style="margin-top:.5rem"><label>Só questões: acerto a partir de (%)</label><input class="pe-in" type="number" min="15" max="100" step="5" value="' + lim.questoes + '" data-muda="admT2" data-v="questoes"></div></div>' +
+      '<p class="pe-mini" style="margin:.7rem 0 0">Entre os dois: reler tranquilo e fazer as questões. Vale quando uma temporada termina e a pessoa escolhe montar a próxima pelos resultados. Uma temporada por vez: ninguém vê a próxima antes de terminar a atual.</p></div></div>';
+    h += efeito('a conta do prazo, como na ficha do pedido', function(){
+      const a = PE.A();
+      return '<div class="ini-card">' + (PE.FORM_MODO(a) !== 'prazo' ? '<p class="pe-mini" style="margin:0">' + esc(primeiro(a.nome)) + ' escolheu o plano sob medida: nenhum ajuste de prazo. Para ver a conta, escolha alguém com prazo definido.</p>' : PE.planoHtml(a, false)) + '</div>';
+    });
+    return h;
+  };
+  PE.ACOES.admRitmoMax = function(b){ PE.RITMO_MAX = Math.max(15, Math.min(60, Math.round(+b.value || 25))); mudou('Limite da leitura: ' + PE.RITMO_MAX + ' parágrafos por hora. Os planos se refazem.', 'ritmo_do_plano', ritmo({ ritmo_max: PE.RITMO_MAX })); };
+  PE.ACOES.admT2 = function(b){ const l = PE.ADM.t2Limites = Object.assign({}, PE.ADM.t2Limites); l[b.dataset.v] = Math.max(0, Math.min(100, Math.round(+b.value || 0))); if(l.questoes <= l.calma) l.questoes = Math.min(100, l.calma + 5); mudou('Limites salvos.', 'ritmo_do_plano', ritmo({ t2_limites: l })); };
+
+
+  // ── v7 (R7-14): a revisão com roteiro: quantos temas por sessão, o tempo de cada um e os temas antigos ──
+  const REV0 = { maxTemas: 4, minTema: 20, antigos: 1 };
+  ADM.revisao = function(){
+    const R = PE.ADM.revisao = Object.assign({}, REV0, PE.ADM.revisao);
+    const campo = function(k, rot, min, max, step, txt){ return '<div class="ini-card"><div class="ini-card-h">' + rot + '<span class="pe-tag ex">proposta</span></div><div class="pe-campo" style="margin-top:.5rem"><input class="pe-in" type="number" min="' + min + '" max="' + max + '" step="' + step + '" value="' + R[k] + '" data-muda="admRev" data-v="' + k + '" aria-label="' + rot + '" style="max-width:120px"></div><p class="pe-mini" style="margin:.7rem 0 0">' + txt + '</p></div>'; };
+    let h = '<p class="pe-lead">A revisão diz exatamente o que fazer: os temas pelo nome, em passos, com o tempo de cada um. A ordem segue o método do Marcílio Falcão: lembrar sem olhar, conferir no Caderno, refazer o que errou e ligar com o que já estudou. Estes números decidem quanto cabe numa sessão; mudou aqui, todos os planos se refazem.</p>';
+    h += '<div class="pe-tres">' + campo('maxTemas', 'Temas por sessão, no máximo', 1, 8, 1, 'Poucos temas por vez: a pessoa sabe por onde começar e termina o que começou. O que passar do limite vai para a próxima revisão.') +
+      campo('minTema', 'Minutos por tema', 10, 60, 5, 'Para lembrar sem olhar e conferir no Caderno, em cada tema.') +
+      campo('antigos', 'Temas antigos por sessão', 0, 4, 1, 'De ciclos e semanas anteriores: os que a pessoa não vê há mais tempo.') + '</div>';
+    // o efeito: a próxima revisão da pessoa, com os passos que ela vê
+    h += efeito('a próxima revisão desta pessoa', function(){ const px = proximaRevisao(); return px ? '<div class="ini-card"><div class="ini-card-h">' + esc(px.titulo) + '<span class="ini-hint">' + PE.SEMANA[PE.M.D(px.dia).getDay()] + ', ' + PE.dataCurta(px.dia) + (px.min ? ' · ' + hm(px.min) : '') + '</span></div><ol class="pe-rev-passos">' +
+        px.linhas.map(function(l){ return '<li><span class="pe-rev-min">' + (l.min ? hm(l.min) : '') + '</span><div><b>' + esc(l.txt) + '</b>' + (l.det ? '<span class="pe-mini">' + esc(l.det) + '</span>' : '') + '</div></li>'; }).join('') + '</ol></div>'
+      : '<div class="ini-card"><p class="pe-mini" style="margin:0">Nenhuma revisão com roteiro nos próximos 8 meses desta pessoa.</p></div>'; });
+    return h;
+  };
+  // a próxima revisão com roteiro, de hoje em diante: a da semana ou a do bloco; a do dia fica de reserva
+  const GRUPO_REV = { revisao: 1, revbloco: 1, final: 1 };
+  function proximaRevisao(){
+    const dias = PE.P.dias.filter(function(d){ return d.data >= PE.HOJE; }).slice(0, 240); let curta = null;
+    for(let i = 0; i < dias.length; i++){
+      const ss = PE.tarefasDoDia(PE.P, dias[i].data) || [];
+      for(let k = 0; k < ss.length; k++){
+        const s = ss[k], g = (s.grupos || []).find(function(x){ return (x.linhas || []).length && (s.sig === 'REV' || s.sig === 'EVO' || GRUPO_REV[x.tipo]); });
+        if(!g) continue;
+        const x = { dia: dias[i].data, titulo: g.titulo || 'Revisão', min: g.min || s.min, linhas: g.linhas };
+        if(s.sig !== 'EVO') return x;
+        curta = curta || x;
+      }
+    }
+    return curta;
+  }
+  PE.ACOES.admRev = function(b){
+    const R = PE.ADM.revisao = Object.assign({}, REV0, PE.ADM.revisao), k = b.dataset.v, lim = { maxTemas: [1, 8], minTema: [10, 60], antigos: [0, 4] }[k];
+    R[k] = Math.max(lim[0], Math.min(lim[1], Math.round(+b.value || 0))); mudou('Revisão: números salvos. Os planos se refazem.', 'revisao', R);
+  };
+
+
+  // ── a estrutura curricular e o edital: por matéria, cada capítulo com os tópicos do edital ligados.
+  // "banco" = ligação real das unidades; "equipe" = conferida aqui; "proposta" = pelo título do capítulo, à espera da equipe ──
+  const titEdital = function(sig, c){
+    if((D.EDITAL_SUB || {})[c]) return D.EDITAL_SUB[c];
+    const l = ((D.EDITAL || {})[sig] || []).find(function(x){ return x.c === c; }); if(l) return l.t;
+    const m = (D.MACRO_RAW || []).find(function(x){ return x.split('|')[1] === c; }); return m ? m.split('|')[2] : '';
+  };
+  const FONTE = { banco: ['ok', 'banco'], equipe: ['ok', 'conferida'], proposta: ['ex', 'proposta'] };
+  const capDe = function(id){ let r = null; Object.keys(D.ESTRUTURA).some(function(s){ return D.ESTRUTURA[s].some(function(m){ return m.caps.some(function(c){ if(c.id === +id){ r = { sig: s, mod: m.mod, c: c }; return true; } return false; }); }); }); return r; };
+  ADM.estrutura = function(){
+    const sig = ST.admMat, E = (D.ESTRUTURA || {})[sig] || [], caps = [].concat.apply([], E.map(function(m){ return m.caps; })), n = function(f){ return caps.filter(function(c){ return c.fonte === f; }).length; };
+    const falta = Object.keys(D.ESTRUTURA).filter(function(s){ return PE.MATS.indexOf(s) >= 0; }).map(function(s){ return [s, [].concat.apply([], D.ESTRUTURA[s].map(function(m){ return m.caps; })).filter(function(c){ return c.fonte === 'proposta'; }).length]; }).filter(function(x){ return x[1]; });
+    let h = '<p class="pe-lead">Quem não tem a Falcon numa matéria estuda pela estrutura curricular da Falcon, até os capítulos (nunca as unidades), no curso ou livro escolhido. Cada capítulo mostra os tópicos do edital ligados a ele: o edital de HM, por exemplo, é por tema, e a estrutura é por época.</p>' +
+      '<div class="pe-aviso" style="margin-bottom:1rem"><div><b>A equipe confirma a ligação aqui.</b> "Banco" é a ligação que já existe nas unidades do capítulo (Editar unidade › Vínculos com edital) e vale mais que esta. "Proposta" foi feita pelo título do capítulo: confira e clique em Confirmar, ou em Mudar para escolher outros tópicos.' + (falta.length ? ' Faltam conferir: ' + falta.map(function(x){ return x[0] + ' ' + x[1]; }).join(', ') + '.' : '') + '</div></div>';
+    h += matSeg();
+    h += '<p class="pe-mini" style="margin:-.3rem 0 .8rem">' + esc(PE.NOME[sig]) + ': ' + E.length + (E.length === 1 ? ' módulo, ' : ' módulos, ') + caps.length + ' capítulos; ' + n('banco') + ' com ligação do banco, ' + n('equipe') + ' conferidos pela equipe, ' + n('proposta') + ' com proposta.</p>';
+    h += '<div class="pe-tabwrap"><table class="pe-tab pe-adm-estr"><thead><tr><th>Módulo e capítulo</th><th>Unidades</th><th>Tópicos do edital</th><th>Ligação</th><th></th></tr></thead><tbody>' +
+      E.map(function(m){
+        return '<tr class="pe-adm-estr-mod"><td colspan="5">' + esc(m.mod) + '</td></tr>' + m.caps.map(function(c){
+          const f = FONTE[c.fonte];
+          return '<tr><td>' + esc(c.t) + '</td><td class="dim">' + (c.un.length ? esc(sig + ' ' + c.un.join(', ')) : '<span class="pe-mute">nenhuma ainda</span>') + '</td>' +
+            '<td>' + (c.ed.length ? '<ul class="pe-adm-estr-ed">' + c.ed.map(function(x){ return '<li><span class="pe-adm-estr-cod">' + esc(x) + '</span>' + esc(titEdital(sig, x)) + '</li>'; }).join('') + '</ul>' : '<span class="pe-mute">sem tópico no edital</span>') + '</td>' +
+            '<td>' + (f ? '<span class="pe-tag ' + f[0] + '">' + f[1] + '</span>' : '<span class="pe-mute">—</span>') + '</td>' +
+            '<td class="pe-adm-estr-b">' + (c.fonte === 'proposta' ? '<button class="btn-ghost pe-sm" data-acao="admCapOk" data-v="' + c.id + '">Confirmar</button> ' : '') + (c.fonte === 'banco' ? '' : '<button class="btn-ghost pe-sm" data-acao="admCapMuda" data-v="' + c.id + '">Mudar</button>') + '</td></tr>';
+        }).join('');
+      }).join('') + '</tbody></table></div>';
+    return h;
+  };
+  function gravaCap(x, topicos, msg){
+    const de = { ed: x.c.ed, fonte: x.c.fonte }; x.c.ed = topicos; x.c.fonte = 'equipe'; fica(PE.render);
+    B.estrutura(x.c.id, topicos).then(function(){ PE.toast(msg); }, function(e){ x.c.ed = de.ed; x.c.fonte = de.fonte; falhou(e); });
+  }
+  PE.ACOES.admCapOk = function(b){ const x = capDe(b.dataset.v); if(x) gravaCap(x, x.c.ed, 'Ligação confirmada: ' + x.c.t + '.'); };
+  PE.ACOES.admCapMuda = function(b){
+    const x = capDe(b.dataset.v); if(!x) return;
+    const raiz = function(c){ return c.split('.').map(Number); }, ord = function(p, q){ const a = raiz(p), z = raiz(q); for(let i = 0; i < Math.max(a.length, z.length); i++) if((a[i] || 0) !== (z[i] || 0)) return (a[i] || 0) - (z[i] || 0); return 0; };
+    const temas = (D.EDITAL[x.sig] || []).map(function(t){ return t.c; }), subs = Object.keys(D.EDITAL_SUB).filter(function(c){ return temas.some(function(t){ return c.indexOf(t + '.') === 0; }); });
+    const todos = Array.from(new Set(temas.concat(subs, x.c.ed))).sort(ord);
+    PE.modal([x.sig + ' · ' + x.mod, x.c.t], '<p class="pe-lead">Marque os tópicos do edital que este capítulo cobre. Quem estuda esta matéria fora da Falcon recebe estes tópicos na tarefa do capítulo.</p><div class="pe-cap-ed">' +
+      todos.map(function(c){ return '<label class="pe-caixa' + (c.split('.').length > 2 ? ' sub' : '') + '"><input type="checkbox" value="' + esc(c) + '"' + (x.c.ed.indexOf(c) >= 0 ? ' checked' : '') + '><span><b class="pe-adm-estr-cod">' + esc(c) + '</b> ' + esc(titEdital(x.sig, c)) + '</span></label>'; }).join('') + '</div>' +
+      '<div class="pe-acts"><button class="btn-primary" data-acao="admCapSalva" data-v="' + x.c.id + '">Salvar e confirmar</button><button class="btn-ghost" data-acao="fecharModal">Cancelar</button></div>', true);
+  };
+  PE.ACOES.admCapSalva = function(b){ const x = capDe(b.dataset.v), l = PE.$$('#peModal .pe-cap-ed input:checked').map(function(i){ return i.value; }); PE.ACOES.fecharModal(); if(x) gravaCap(x, l, 'Ligação salva: ' + x.c.t + '.'); };
+
+
+  // ── v5: os idiomas na semana (ponto 1): blocos por nível, teto e tamanho do bloco. PROPOSTAS minhas ──
+  ADM.idiomas = function(){
+    const BL = PE.ADM.idiomaBlocos = PE.ADM.idiomaBlocos || { basico: 4, intermediario: 3, avancado: 2, fluente: 1 };
+    const teto = PE.ADM.tetoIdiomas != null ? PE.ADM.tetoIdiomas : 0.4, bm = PE.ADM.blocoMin || 60;
+    const NIV = [['basico', 'Básico'], ['intermediario', 'Intermediário'], ['avancado', 'Avançado'], ['fluente', 'Fluente']];
+    let h = '<p class="pe-lead">A semana do aluno é feita de blocos de cerca de 1 hora, e os idiomas também vão em blocos (25 minutos passam rápido demais); o contato de todo dia com o idioma fica nos flashcards. Mudou aqui, todos os planos se refazem.</p>';
+    h += '<div class="pe-tres pe-adm-id"><div class="ini-card"><div class="ini-card-h">Blocos de idioma por semana<span class="pe-tag ex">proposta</span></div>' +
+      NIV.map(function(n){ return '<div class="pe-campo" style="margin-top:.5rem"><label>' + n[1] + '</label><input class="pe-in" type="number" min="0" max="10" step="1" value="' + (BL[n[0]] != null ? BL[n[0]] : '') + '" data-muda="admIdBloco" data-v="' + n[0] + '"></div>'; }).join('') +
+      '<p class="pe-mini" style="margin:.7rem 0 0">Pelo nível que vale (o do exercício, ou o que a pessoa marcou). "Não sei" conta como básico. Com espanhol e francês, os dois dividem os blocos do idioma adicional, pelo nível do mais fraco.</p></div>' +
+      '<div class="ini-card"><div class="ini-card-h">Teto dos idiomas<span class="pe-tag ex">proposta</span></div><div class="pe-campo" style="margin-top:.5rem"><label>Até esta parte dos blocos da semana (%)</label><input class="pe-in" type="number" min="10" max="80" step="1" value="' + Math.round(teto * 100) + '" data-muda="admIdTeto"></div>' +
+      '<p class="pe-mini" style="margin:.7rem 0 0">Se a soma passar do teto, o plano corta pelo maior resto, com pelo menos 1 bloco por idioma.</p></div>' +
+      '<div class="ini-card"><div class="ini-card-h">Tamanho do bloco</div><div class="seg" style="margin-top:.5rem">' + [45, 60, 90].map(function(m){ return '<button class="seg-btn' + (bm === m ? ' is-active' : '') + '" data-acao="admBlocoMin" data-v="' + m + '">' + m + ' min</button>'; }).join('') + '</div>' +
+      '<p class="pe-mini" style="margin:.7rem 0 0">Vale para todos os blocos do dia, de matéria e de idioma (60 é a proposta). O dia tem blocos do mesmo tamanho; a soma do dia fica exata.</p></div></div>';
+    // o efeito: o nível que vale e o que a regra dá
+    const ef = function(){
+    const a = PE.A(), id2 = PE.idiomas2(a), nv = function(s){ return PE.FORM_NIVEL(a, s); };
+    const blocos = function(s){ const n = nv(s).nivel; return BL[n === 'nenhum' ? 'basico' : n] || 0; };
+    const N = PE.NIVEL_N || { nenhum: 0, basico: 1, intermediario: 2, avancado: 3, fluente: 4 };
+    const fraco = id2.slice().sort(function(x, y){ return (N[nv(x).nivel] || 0) - (N[nv(y).nivel] || 0); })[0];
+    const linhas = [['ING', blocos('ING')]].concat(id2.length > 1 ? [[id2.join(' + '), blocos(fraco), 'divididos entre os dois, alternando (pelo ' + PE.NOME[fraco].toLowerCase() + ')']] : id2.map(function(s){ return [s, blocos(s)]; }));
+    const tot = Math.round(PE.horasSemana(a) * 60 / bm), soma = linhas.reduce(function(t, l){ return t + l[1]; }, 0), max = Math.floor(tot * teto);
+    // o que o motor pôs de idioma na semana de agora (para conferir a regra)
+    const sem = ((PE.P && PE.P.semanas && PE.P.semanas[0]) || {}).sem || [], noPlano = {};
+    sem.forEach(function(d){ (d || []).forEach(function(x){ if(x && x.idioma) noPlano[x.sig] = (noPlano[x.sig] || 0) + (x.min || 0); }); });
+    return '<div class="pe-tabwrap"><table class="pe-tab"><thead><tr><th>Idioma</th><th>Nível que vale</th><th class="n">Blocos por semana (regra)</th><th class="n">No plano de agora</th></tr></thead><tbody>' +
+      linhas.map(function(l){
+        const ss = String(l[0]).split(' + '), minP = ss.reduce(function(t, s){ return t + (noPlano[s] || 0); }, 0);
+        return '<tr><td>' + esc(ss.map(function(s){ return PE.NOME[s]; }).join(' e ')) + (l[2] ? '<div class="pe-mini">' + esc(l[2]) + '</div>' : '') + '</td><td>' + ss.map(function(s){ const v = nv(s); return esc(PE.NIVEL_IDIOMA[v.nivel] || v.nivel) + ' <span class="pe-mini">(' + (v.fonte === 'teste' ? 'exercício' : v.fonte === 'declarado' ? 'marcou' : 'padrão') + ')</span>'; }).join('<br>') + '</td>' +
+          '<td class="n">' + l[1] + ' × ' + bm + ' min = ' + hm(l[1] * bm) + '</td><td class="n">' + (minP ? hm(minP) : '<span class="pe-mute">—</span>') + '</td></tr>';
+      }).join('') + '</tbody><tfoot><tr><td colspan="2">Idiomas na semana</td><td class="n">' + soma + ' de ' + tot + ' blocos' + (soma > max ? ' <span class="pe-tag at">passa do teto (' + max + ')</span>' : ' <span class="pe-mini">(teto: ' + max + ')</span>') + '</td><td class="n">' + hm(Object.keys(noPlano).reduce(function(t, s){ return t + noPlano[s]; }, 0)) + '</td></tr></tfoot></table></div>' +
+      '<p class="pe-mini" style="margin-top:.6rem">"No plano de agora" é o que o motor pôs na primeira semana do plano, para conferir a regra. Português continua como matéria dos ciclos, em dias fixos.</p>';
+    };
+    return h + efeito('o nível que vale e o que a regra dá', ef);
+  };
+  PE.ACOES.admIdBloco = function(b){ PE.ADM.idiomaBlocos = Object.assign({}, PE.ADM.idiomaBlocos); PE.ADM.idiomaBlocos[b.dataset.v] = Math.max(0, Math.min(10, Math.round(+b.value || 0))); mudou('Blocos de idioma salvos. Os planos se refazem.', 'ritmo_do_plano', ritmo({ idioma_blocos: PE.ADM.idiomaBlocos })); };
+  PE.ACOES.admIdTeto = function(b){ PE.ADM.tetoIdiomas = Math.max(0.1, Math.min(0.8, Math.round(+b.value || 40) / 100)); mudou('Teto dos idiomas salvo.', 'ritmo_do_plano', ritmo({ teto_idiomas: PE.ADM.tetoIdiomas })); };
+  PE.ACOES.admBlocoMin = function(b){ PE.ADM.blocoMin = +b.dataset.v; mudou('Blocos de ' + b.dataset.v + ' minutos. Os planos se refazem.', 'ritmo_do_plano', ritmo({ bloco_min: PE.ADM.blocoMin })); };
+
+
+  // ── o edital em vigor: a chave REAL. O que se mexe aqui fica só nesta tela até o botão Publicar ──
+  const ED0 = { saiu: false, ano: 2027, publicado: null, fase1: null, fase2: null };
+  const salvo = function(){ return Object.assign({}, ED0, B.cfg.edital_aberto || {}); };
+  const difere = function(){ return PE.canon(Object.assign({}, ED0, PE.ADM.edital)) !== PE.canon(salvo()); };
+  // ao sair da aba (ou ir para a Sala), o rascunho não vai junto
+  PE.largaEdital = function(){ if(!difere()) return; PE.ADM.edital = salvo(); PE.limpaCache(); if(PE.P) PE.recalcular(null, true); };
+  const estDe = function(ano){ return (PE.CACD || []).find(function(x){ return x.ano === ano; }) || {}; };
+  function datasDe(ed){ const e = estDe(ed.ano), f = ed.fase2 || e.fase2 || []; return { publicado: ed.publicado || e.edital, fase1: ed.fase1 || e.fase1, f2a: f[0], f2b: f[1] }; }
+  ADM.edital = function(){
+    const ed = PE.ADM.edital, est = estDe(ed.ano), dt = datasDe(ed), no = salvo(), mud = difere();
+    const data = function(id, rot){ return '<div class="pe-campo"><label for="ed-' + id + '">' + rot + '</label><input class="pe-in" type="date" id="ed-' + id + '" value="' + (dt[id] || '') + '" data-muda="admEdData" data-v="' + id + '"' + (ed.saiu ? '' : ' disabled') + '></div>'; };
+    let h = '<p class="pe-lead">Para o dia em que o edital sair: a contagem regressiva no Início, a prova no calendário e no Cronograma, a dica de reta final do dia e a escolha de entrar na reta final. Ligue a chave, confira as datas pelo Diário Oficial e veja o efeito no plano de um aluno. <b>Os alunos só veem depois do botão Publicar.</b></p>';
+    h += '<div class="pe-aviso' + (no.saiu ? '' : ' at') + '" style="margin-bottom:1rem"><div><b>Para os alunos, agora:</b> ' + (no.saiu ? 'o edital do CACD ' + no.ano + ' saiu, e a 1ª fase é em ' + PE.dataCurta(datasDe(no).fase1) + '.' : 'o edital ainda não saiu. As datas das provas aparecem como estimadas.') + '</div></div>';
+    h += '<div class="ini-card" style="max-width:760px"><div class="ini-card-h">O edital</div>' +
+      '<label class="toggle" style="margin:.3rem 0 1rem"><input type="checkbox" data-muda="admEdSaiu"' + (ed.saiu ? ' checked' : '') + '><span class="toggle-track"><span class="toggle-thumb"></span></span><span>O edital do CACD ' + ed.ano + ' saiu</span></label>' +
+      '<div class="pe-duas"><div class="pe-campo"><label for="ed-ano">Ano do concurso</label><input class="pe-in" type="number" min="2027" max="2045" id="ed-ano" value="' + ed.ano + '" data-muda="admEdAno"></div>' +
+      data('publicado', 'Publicação do edital') + data('fase1', '1ª fase (TPS)') + data('f2a', '2ª fase: começa') + data('f2b', '2ª fase: termina') + '</div>' +
+      '<p class="pe-mini" style="margin:.8rem 0 0">' + (est.oficial ? 'As datas de ' + ed.ano + ' são as oficiais.' : 'As datas que já vêm preenchidas são ESTIMADAS pelo calendário de 2026 (a mesma semana do ano). Com a chave ligada, troque cada uma pela do edital.') + '</p>' +
+      (mud ? '<div class="pe-acts"><button class="btn-primary" data-acao="admEdPublica">Publicar para os alunos</button><button class="btn-ghost" data-acao="admEdLarga">Descartar a mudança</button><span class="pe-mini">Por enquanto, só você vê esta mudança.</span></div>' : '') + '</div>';
+    // o que a pessoa vê
+    h += efeito('no Início, no Cronograma e no calendário', function(){
+      const a = PE.A(), pv = PE.provaDe(ed.ano), rf = PE.retaFinal(a, PE.P), ts = PE.temporadas(a, PE.P).filter(function(t){ return t.tipo !== 'previa' && t.tipo !== 'plano'; }).length, feitas = Math.max(a.temporadasFeitas || 0, ts);
+      const tem = '<p class="pe-mini">' + esc(primeiro(a.nome)) + (feitas ? ' já terminou ' + feitas + (feitas === 1 ? ' temporada' : ' temporadas') : ' ainda não terminou uma temporada') + '. Uma temporada é uma passada inteira pelo edital: a reta final só aparece como escolha para quem já terminou pelo menos uma; na primeira passada, o plano segue.</p>';
+      if(!ed.saiu || !pv) return '<div class="ini-card"><p class="pe-mini" style="margin-top:0">Sem o edital, o Início não mostra contagem regressiva, e o Cronograma mostra só a próxima prova, com "data estimada". Ligue a chave acima para ver o resto.</p>' + tem + '</div>';
+      const dias = PE.difDias(PE.HOJE, pv.fase1);
+      return '<div class="ini-card pe-ed-prev"><div class="pe-ed-cont"><span class="pe-ed-n">' + Math.max(0, dias) + '</span><span>' + (dias > 0 ? 'dias para a 1ª fase do CACD ' + pv.ano + ' · ' + PE.dataCurta(pv.fase1) : dias === 0 ? 'Hoje é a 1ª fase do CACD ' + pv.ano : 'A 1ª fase do CACD ' + pv.ano + ' já passou') + (mud ? ' <span class="pe-tag ex">ainda não publicado</span>' : '') + '</span></div>' +
+        '<p class="pe-mini">2ª fase: ' + PE.dataCurta(pv.fase2[0]) + ' a ' + PE.dataCurta(pv.fase2[1]) + '. Edital publicado em ' + PE.dataCurta(pv.edital) + '.</p>' + tem +
+        (rf ? '<div class="pe-aviso' + (rf.podeEntrar ? '' : ' at') + '" style="margin-top:.8rem"><div><b>' + esc(rf.porque) + '</b>' +
+          (rf.podeEntrar && rf.oQueMuda ? '<ul class="pe-ed-muda">' + rf.oQueMuda.map(function(x){ return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '') + '</div></div>' : '') + '</div>';
+    }, ['O que o aluno vê', 'O que % vê']);
+    return h;
+  };
+  const poeEd = function(m){ PE.ADM.edital = Object.assign({}, ED0, PE.ADM.edital, m); mudou(); };
+  PE.ACOES.admEdSaiu = function(b){ poeEd({ saiu: b.checked }); };
+  PE.ACOES.admEdAno = function(b){ poeEd({ ano: Math.max(2027, Math.min(2045, Math.round(+b.value || 2027))), publicado: null, fase1: null, fase2: null }); };
+  PE.ACOES.admEdData = function(b){
+    const v = b.value || null, k = b.dataset.v, dt = datasDe(PE.ADM.edital);
+    if(k === 'f2a' || k === 'f2b') poeEd({ fase2: [k === 'f2a' ? v || dt.f2a : dt.f2a, k === 'f2b' ? v || dt.f2b : dt.f2b] }); else { const m = {}; m[k] = v; poeEd(m); }
+  };
+  PE.ACOES.admEdLarga = function(){ PE.ADM.edital = salvo(); mudou('Mudança descartada.'); };
+  PE.ACOES.admEdPublica = function(){
+    const ed = PE.ADM.edital, dt = datasDe(ed);
+    if(ed.saiu && !(dt.publicado <= dt.fase1 && dt.fase1 < dt.f2a && dt.f2a <= dt.f2b)){ PE.toast('Confira as datas: edital, 1ª fase e 2ª fase precisam estar nesta ordem.'); return; }
+    PE.modal(['Edital', ed.saiu ? 'Publicar o edital do CACD ' + ed.ano : 'Voltar para "ainda não saiu"'], '<p class="pe-lead">' + (ed.saiu ? 'Todo aluno com plano passa a ver a contagem regressiva, a prova no calendário e a escolha da reta final, com estas datas: edital em ' + PE.dataCurta(dt.publicado) + ', 1ª fase em ' + PE.dataCurta(dt.fase1) + ' e 2ª fase de ' + PE.dataCurta(dt.f2a) + ' a ' + PE.dataCurta(dt.f2b) + '. Confira pelo Diário Oficial antes.' : 'A contagem regressiva some do Início de todos os alunos, e as provas voltam a aparecer com data estimada.') + '</p>' +
+      '<div class="pe-acts"><button class="btn-primary" data-acao="admEdPublicaOk">Publicar para todos</button><button class="btn-ghost" data-acao="fecharModal">Cancelar</button></div>');
+  };
+  PE.ACOES.admEdPublicaOk = function(){
+    const ed = PE.ADM.edital, dt = datasDe(ed); PE.ACOES.fecharModal();
+    // com o edital na rua, as datas vão escritas: uma estimativa que mudasse depois não mexe no que foi publicado
+    const v = ed.saiu ? { saiu: true, ano: ed.ano, publicado: dt.publicado, fase1: dt.fase1, fase2: [dt.f2a, dt.f2b] } : Object.assign({}, ED0, { ano: ed.ano });
+    PE.ADM.edital = v; mudou(ed.saiu ? 'Publicado: o edital do CACD ' + ed.ano + ' vale para todos os planos.' : 'Publicado: o edital ainda não saiu.', 'edital_aberto', v);
+  };
+
+
+  ADM.equacao = function(){
+    const k = PE.ADM.coef, w = PE.ADM.pesoProva;
+    const soma = function(l){ const t = Math.round(l.reduce(function(x, i){ return x + (k[i] || 0); }, 0) * 100); return '<p class="pe-mini" style="margin:.7rem 0 0">Soma: ' + t + '%' + (t === 100 ? '.' : '. O certo é 100%.') + '</p>'; };
+    const campo = function(id, rot){ return '<div class="pe-campo" style="margin-top:.6rem"><label>' + rot + '</label><input class="pe-in" type="number" step="1" min="0" max="100" value="' + Math.round(k[id] * 100) + '" data-muda="admCoef" data-v="' + id + '"></div>'; };
+    return '<p class="pe-lead">Os números da equação, em %. Cobrança e tamanho somam cada um 100% por dentro; o peso final mistura os dois. Mudou aqui, todos os planos se refazem. Embaixo, o efeito numa matéria, no plano de um aluno.</p>' +
+      '<div class="pe-duas"><div class="ini-card"><div class="ini-card-h">Cobrança</div><div class="pe-duas">' + campo('h', 'Todas as provas') + campo('r10', 'Últimas 10') + campo('r5', 'Últimas 5') + campo('f', 'Constância') + '</div>' + soma(['h', 'r10', 'r5', 'f']) + '</div>' +
+      '<div class="ini-card"><div class="ini-card-h">Tamanho e peso</div><div class="pe-duas">' + campo('v', 'Volume do conteúdo') + campo('e', 'Tamanho no edital') + campo('c', 'Peso: cobrança') + campo('s', 'Peso: tamanho') + '</div>' + soma(['v', 'e']).replace('Soma:', 'Volume e edital:') + soma(['c', 's']).replace('Soma:', 'Cobrança e tamanho:') + '</div></div>' +
+      '<div class="ini-card" style="margin-top:1rem"><div class="ini-card-h">Peso de cada matéria na 1ª fase<span class="ini-hint">média das duas fases de 2026</span></div><div class="pe-tres">' +
+      Object.keys(w).map(function(s){ return '<div class="pe-campo" style="margin-top:.4rem"><label>' + esc(s === 'LP' ? 'Português' : PE.NOME[s] || s) + '</label><input class="pe-in" type="number" step="0.1" value="' + dec(w[s] * 100).replace(',', '.') + '" data-muda="admPeso" data-v="' + s + '"></div>'; }).join('') + '</div></div>' +
+      efeito('o peso de cada tema, numa matéria', function(){ const a = PE.A(), v = ST.macroVer && PE.P.filas[ST.macroVer] ? ST.macroVer : PE.MATS.find(function(s){ return PE.P.filas[s]; }); return v ? PE.equacaoHtml(a, PE.P, v, true) : '<p class="pe-mini">Este plano ainda não tem horas na semana.</p>'; });
+  };
+  PE.ACOES.admCoef = function(b){ PE.ADM.coef[b.dataset.v] = Math.max(0, Math.min(100, +b.value || 0)) / 100; const c = {}; ['h', 'r10', 'r5', 'f', 'v', 'e', 'c', 's'].forEach(function(k){ if(PE.ADM.coef[k] != null) c[k] = PE.ADM.coef[k]; }); mudou('Equação salva. Os planos se refazem.', 'equacao', equacao({ coef: c })); };
+  PE.ACOES.admPeso = function(b){ PE.ADM.pesoProva = Object.assign({}, PE.ADM.pesoProva); PE.ADM.pesoProva[b.dataset.v] = Math.max(0, Math.round((+b.value || 0) * 100) / 10000); mudou('Peso salvo. Os planos se refazem.', 'equacao', equacao({ peso_prova: PE.ADM.pesoProva })); };
+})();

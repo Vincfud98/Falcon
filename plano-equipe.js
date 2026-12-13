@@ -1,0 +1,135 @@
+/* Falcon · Admin · a Sala da diretora pedagógica e o painel do plano de estudos (12/12/2026, etapa 4, SQL 226).
+   Abre no admin.html: Pedagógico › Sala da diretora e Plano de estudos › O que a equipe define. O cálculo e as telas são os
+   mesmos do aluno (plano-telas.js e plano/*.js), mais plano/sala.js e plano/painel.js; aqui ficam a rede e a casa delas.
+   Quem entra: superadmins e admins de todo o Pedagógico; quem confere é o banco (aluno._plano_so_a_sala e as regras das
+   tabelas). Expõe window.PlanoEquipe: abrir(el, tela, aba, app) e contar(). app = o que só o painel sabe (admin.html). */
+(function(){
+  'use strict';
+  const V = (String((document.currentScript || {}).src || '').match(/[?&]v=([\w.-]+)/) || [])[1] || '0';
+  const ANDREA = { nome: 'Andrea Marinho', cargo: 'Diretora pedagógica · Ubique CACD', foto: 'img/andrea-marinho.jpg' };
+  let app = null, ctx = null, vez = 0, casa = null, arquivos = null;
+  const sb = function(){ return window._sb; };
+  async function aluno(nome, args){ const r = await sb().schema('aluno').rpc(nome, args); if(r.error) throw r.error; return r.data; }
+  const tab = function(t){ return sb().schema('conteudo').from(t); };
+  const ok = async function(q){ const r = await q; if(r.error) throw r.error; return r.data; };
+  const esc = function(s){ return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
+
+  function carregar(){
+    if(arquivos) return arquivos;
+    const pega = function(tag, attrs){ return new Promise(function(sim, nao){ const el = document.createElement(tag); Object.assign(el, attrs); el.onload = function(){ sim(); }; el.onerror = function(){ el.remove(); nao(new Error('não baixou ' + (attrs.src || attrs.href))); }; document.head.appendChild(el); }); };
+    arquivos = Promise.all([pega('link', { rel: 'stylesheet', href: 'plano-equipe.css?v=' + V }), pega('script', { src: 'plano-telas.js?v=' + V })]).catch(function(e){ arquivos = null; throw e; });
+    return arquivos;
+  }
+
+  // ── a Sala: o que as telas pedem (plano/sala.js) ──
+  const S = {
+    lista: [], registros: [], visita: false, sou: false, diretora: ANDREA, chat: {}, profs: null, erroProfs: '', erro: '', aberto: null, versao: 0, conta: null, indo: false, ajustes: {}, em: 0,
+    async carrega(){
+      const r = await aluno('plano_sala_lista'); S.lista = r.planos || []; S.registros = r.registros || []; S.visita = !!r.visita; S.sou = !!r.sou; S.em = Date.now(); conta(S.lista); return r;
+    },
+    // confere a lista de novo, sem esperar, e só redesenha se a pessoa continua numa tela de lista
+    atualiza(sempre){
+      if(!sempre && Date.now() - S.em < 15000) return profs();
+      profs();
+      return S.carrega().then(function(){ const PE = window.PlanoPE; if(PE && casa && casa.tela === 'sala' && PE.ST.aba === 'sala' && !PE.ST.sala) PE.render(); }, function(e){ console.warn('[sala]', e && e.message); });
+    },
+    abrir(id){ return aluno('plano_sala_abrir', { p_plano: id }).then(function(r){ S.guarda(r.plano); return r; }); },
+    guarda(p){ S.ajustes = (p && p.ajustes) || {}; },
+    notas(){ return (S.ajustes.textos || []).map(function(x){ return typeof x === 'string' ? { t: x } : x; }); },
+    ajustar(id, versao, muda){ return aluno('plano_sala_ajustar', { p_plano: id, p_versao: versao, p_muda: muda }); },
+    liberar(id, nota){ return aluno('plano_sala_liberar', { p_plano: id, p_nota: nota }); },
+    reabrir(id, nota){ return aluno('plano_sala_reabrir', { p_plano: id, p_nota: nota }); },
+    // os e-mails da fila saem agora; se não der, a tarefa diária manda
+    emails(){ try{ sb().functions.invoke('plano-avisos', { body: {} }).then(function(r){ if(r && r.error) console.warn('[sala] e-mail', r.error.message); }, function(){}); }catch(_){ } },
+    visitar(id){ app.visitar(id); },
+    // "Ver como o aluno vê": a faixa e as três abas dele; de volta, só a Sala
+    modo(m, nome){
+      if(!casa) return; const f = casa.el.querySelector('#peFaixa'), a = casa.el.querySelector('#peAbas');
+      a.hidden = m !== 'aluno'; f.hidden = m !== 'aluno';
+      f.innerHTML = m === 'aluno' ? '<div class="pe-aviso pe-sala-visita"><div><b>Você está vendo o plano como ' + esc(nome) + ' vê.</b> Nada do que mexer aqui fica gravado.</div><button class="btn-ghost pe-sm" data-acao="voltaFicha">Voltar à ficha</button></div>' : '';
+    }
+  };
+  function profs(){
+    if(S.profs) return Promise.resolve();
+    return aluno('equipe_professores').then(function(l){ S.profs = (l || []).map(function(p){ return Object.assign({}, p, { foto: p.foto ? app.imagem(p.foto) : '' }); }); S.erroProfs = ''; }, function(e){ S.erroProfs = 'Não consegui carregar os professores. Confira a internet e abra a aba de novo.'; console.warn('[sala]', e && e.message); })
+      .then(function(){ const PE = window.PlanoPE; if(PE && casa && casa.tela === 'sala' && PE.ST.aba === 'sala' && !PE.ST.sala && PE.ST.salaAba === 'profs') PE.render(); });
+  }
+
+  // ── o painel: as tabelas que a equipe edita (plano/painel.js) ──
+  const B = {
+    cfg: {}, em: {}, etiquetas: [], quem: null, aberto: null, ultimo: null, fila: Promise.resolve(),
+    async carrega(){
+      const r = await Promise.all([ok(tab('plano_config').select('chave,valor,atualizado_em')), ok(tab('plano_etiquetas').select('id,titulo,materias,usos,source_id,oculta').order('id').limit(1000)), S.carrega()]);
+      B.cfg = {}; B.em = {}; r[0].forEach(function(x){ B.cfg[x.chave] = x.valor; B.em[x.chave] = x.atualizado_em; }); B.etiquetas = r[1];
+    },
+    // uma gravação por vez, e só por cima da versão que esta tela leu. valor nulo = a chave volta a não existir
+    salva(chave, valor){
+      const vai = async function(){
+        const q = tab('plano_config'), em = B.em[chave]; let l;
+        if(valor == null) l = em ? await ok(q.delete().eq('chave', chave).eq('atualizado_em', em).select('chave')) : [{}];
+        else if(em) l = await ok(q.update({ valor: valor }).eq('chave', chave).eq('atualizado_em', em).select('chave,atualizado_em'));
+        else l = await ok(q.insert({ chave: chave, valor: valor, nota: 'Escrita pelo painel do plano (aba da equipe).' }).select('chave,atualizado_em')).catch(function(e){ if(e.code === '23505') return []; throw e; });
+        if(!l.length){ const e = new Error('mudou no meio'); e.velho = true; throw e; }
+        if(valor == null){ delete B.cfg[chave]; delete B.em[chave]; } else { B.cfg[chave] = valor; B.em[chave] = l[0].atualizado_em; }
+      };
+      const p = B.fila.then(vai, vai); B.fila = p.catch(function(){}); return p;
+    },
+    poePrevista(p){ return ok(tab('plano_previstas').insert(p).select('id')); },
+    async tiraPrevista(id){ const l = await ok(tab('plano_previstas').delete().eq('id', id).select('id')); if(!l.length) throw new Error('não achei a prevista'); },
+    async etiqueta(id, m){ const l = await ok(tab('plano_etiquetas').update(m).eq('id', id).select('id')); if(!l.length) throw new Error('não achei a etiqueta'); },
+    // id negativo = o módulo inteiro (módulo sem capítulos)
+    estrutura(id, topicos){ return ok(tab('plano_estrutura_edital').upsert({ alvo: id < 0 ? 'modulo' : 'capitulo', alvo_id: Math.abs(id), topicos: topicos, confirmado: true }, { onConflict: 'alvo,alvo_id' }).select('alvo_id')); },
+    novaObra(e, feito){ app.novaObra(e.titulo, e.materias || [], feito); },
+    // lê tudo de novo e refaz a tela aberta (as regras podem ter mudado em qualquer parte do cálculo)
+    refaz(){ return casa ? abrir(casa.el, casa.tela, casa.aba, app, true) : Promise.resolve(); }
+  };
+
+  function contexto(){
+    ctx = {
+      sb: sb(), soLer: true, sala: S, painel: B, materias: app.materias(), unidade: app.unidade,
+      conta: function(){ return S.conta || { nome: '', foto: '' }; },
+      temMateria: function(){ return true; }, banco: function(){ return false; }, flash: function(){ return null; },
+      abreMateria: function(id){ window.open('index.html#/course?c=' + encodeURIComponent(app.curso(id)), '_blank', 'noopener'); }
+    };
+    return ctx;
+  }
+  // a quantidade de pedidos esperando, no menu (o painel mostra; antes de a Sala abrir, vem de um pedido pequeno)
+  const conta = function(lista){ app.contagem(lista.filter(function(p){ return p.situacao === 'revisao'; }).length); };
+  function contar(poe){ return sb().schema('aluno').from('planos').select('id', { count: 'exact', head: true }).eq('situacao', 'revisao').then(function(r){ if(!r.error) poe(r.count || 0); }, function(){}); }
+
+  // tela = 'sala' ou 'painel'; aba = a do painel. fica = a pessoa já estava aqui: a tela antiga espera a nova
+  async function abrir(el, tela, aba, ap, fica){
+    if(!el) return; app = ap; const eu = ++vez, y = window.scrollY, velha = casa;
+    if(velha && velha.el !== el) velha.el.innerHTML = '';                       // uma casa só: as telas têm ids
+    const PE0 = window.PlanoPE, naFicha = fica && tela === 'sala' && PE0 && PE0.ST.sala ? PE0.ST.sala : null;      // pelo menu, a Sala abre na lista
+    if(window.PlanoPE && window.PlanoPE.fechaTudo) window.PlanoPE.fechaTudo();
+    casa = { el: el, tela: tela, aba: aba };
+    if(!fica || !el.querySelector('#peTela')){ el.className = 'pe-raiz pe-equipe'; el.innerHTML = '<div class="pe-abrindo">Abrindo…</div>'; }
+    try{
+      await Promise.all([carregar(), tela === 'painel' ? B.carrega() : S.carrega()]);
+      if(eu !== vez) return;
+      const PE = await window.PlanoEstudos.equipe(contexto());
+      if(eu !== vez) return;
+      window.PlanoDados.ctx = Object.assign(window.PlanoDados.ctx, { sala: S, painel: B });
+      el.className = 'pe-raiz pe-equipe'; el.innerHTML = '<div id="peFaixa" hidden></div><nav class="prov-tabs pe-abas" id="peAbas" aria-label="O plano do aluno" hidden></nav><div id="peTela"></div>';
+      PE.ST.aba = tela; PE.ST.adm = aba; S.aberto = null; PE.largaEdital();
+      if(tela === 'sala'){ PE.ST.sala = null; profs(); if(naFicha) PE.abrePedido(naFicha); else PE.render(); }
+      else {
+        // o "Efeito em" continua na mesma pessoa de uma aba para a outra
+        B.aberto = null; if(B.quem && !S.lista.some(function(p){ return p.id === B.quem; })) B.quem = null;
+        PE.render(); if(B.quem) PE.ACOES.admQuem({ value: B.quem });
+      }
+      window.scrollTo(0, fica ? y : 0);
+    }catch(e){
+      if(eu !== vez) return; console.warn('[plano da equipe]', e && e.message);
+      const m = (e && e.message) || '', falta = /plano_(sala|etiquetas)/.test(m) && /exist|schema cache|not find/i.test(m);
+      el.innerHTML = '<p class="pe-lead">' + (falta ? 'Falta rodar o SQL 226 no banco.' : e && e.code === '42501' ? 'Esta tela é da diretora pedagógica, dos superadmins e dos admins de todo o Pedagógico.' : 'Não consegui abrir agora. Confira a internet e abra de novo.') + '</p>';
+    }
+  }
+  // um link do app dentro da tela do aluno abre o app numa aba nova (o painel é outra página)
+  document.addEventListener('click', function(ev){
+    const a = ev.target && ev.target.closest ? ev.target.closest('.pe-equipe a[href^="#/"],.pe-drawer a[href^="#/"]') : null;
+    if(a && !a.dataset.acao){ ev.preventDefault(); window.open('index.html' + a.getAttribute('href'), '_blank', 'noopener'); }
+  });
+  window.PlanoEquipe = { abrir: abrir, contar: contar, fechar: function(){ vez++; if(casa){ casa.el.innerHTML = ''; casa = null; } } };
+})();

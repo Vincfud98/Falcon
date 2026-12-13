@@ -194,7 +194,7 @@
     // v7 (R7-8): uma temporada por vez. A próxima só aparece no fim desta
     if(PE.HOJE > P.fim){ el.innerHTML = h + PE.fimTemporadaHtml(a, P) + '</div>'; return; }
     if(PE.aviso) h += '<div class="pe-aviso"><div><b>O plano se refez.</b> ' + esc(PE.aviso) + '</div></div>';
-    if(ped.ajustes && ped.ajustes.length) h += '<div class="pe-aviso"><div><b>Nota da diretora pedagógica:</b> ' + ped.ajustes.map(esc).join(' ') + '</div></div>';
+    if(ped.ajustes && ped.ajustes.length) h += '<div class="pe-aviso"><div><b>Nota da diretora pedagógica:</b> ' + ped.ajustes.slice(-5).map(esc).join(' ') + '</div></div>';
     h += boasVindasHtml(a, P);
     h += diagHtml(a, P);
     h += PE.planoCardHtml(a, P);
