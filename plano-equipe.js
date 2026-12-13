@@ -60,10 +60,11 @@
 
   // ── o painel: as tabelas que a equipe edita (plano/painel.js) ──
   const B = {
-    cfg: {}, em: {}, etiquetas: [], quem: null, aberto: null, ultimo: null, fila: Promise.resolve(),
+    cfg: {}, em: {}, etiquetas: [], ementa: [], quem: null, aberto: null, ultimo: null, fila: Promise.resolve(),
     async carrega(){
-      const r = await Promise.all([ok(tab('plano_config').select('chave,valor,atualizado_em')), ok(tab('plano_etiquetas').select('id,titulo,materias,usos,source_id,oculta').order('id').limit(1000)), S.carrega()]);
-      B.cfg = {}; B.em = {}; r[0].forEach(function(x){ B.cfg[x.chave] = x.valor; B.em[x.chave] = x.atualizado_em; }); B.etiquetas = r[1];
+      const r = await Promise.all([ok(tab('plano_config').select('chave,valor,atualizado_em')), ok(tab('plano_etiquetas').select('id,titulo,materias,usos,source_id,oculta').order('id').limit(1000)), S.carrega(),
+        ok(tab('plano_previstas').select('id,subject_id,module_id,capitulo_id,numero,titulo,tema,paragrafos,itens,aulas_min,quando,ordem,unit_id,numero_certo').order('ordem').order('id').limit(1000))]);
+      B.cfg = {}; B.em = {}; r[0].forEach(function(x){ B.cfg[x.chave] = x.valor; B.em[x.chave] = x.atualizado_em; }); B.etiquetas = r[1]; B.ementa = r[3];
     },
     // uma gravação por vez, e só por cima da versão que esta tela leu. valor nulo = a chave volta a não existir
     salva(chave, valor){
@@ -78,6 +79,7 @@
       const p = B.fila.then(vai, vai); B.fila = p.catch(function(){}); return p;
     },
     poePrevista(p){ return ok(tab('plano_previstas').insert(p).select('id')); },
+    async mudaPrevista(id, m){ const l = await ok(tab('plano_previstas').update(m).eq('id', id).select('id')); if(!l.length) throw new Error('não achei a prevista'); },
     async tiraPrevista(id){ const l = await ok(tab('plano_previstas').delete().eq('id', id).select('id')); if(!l.length) throw new Error('não achei a prevista'); },
     async etiqueta(id, m){ const l = await ok(tab('plano_etiquetas').update(m).eq('id', id).select('id')); if(!l.length) throw new Error('não achei a etiqueta'); },
     // id negativo = o módulo inteiro (módulo sem capítulos)

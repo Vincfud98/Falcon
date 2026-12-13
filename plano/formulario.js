@@ -326,8 +326,8 @@
     jaCaps(s).forEach(function(c){
       let m = g[g.length - 1]; if(!m || m.id !== c.mod) g.push(m = { id: c.mod, t: c.mod, l: [] });
       // com a Falcon, o capítulo abre nas unidades dele; sem ela, para no capítulo
-      const us = a.falcon[s] ? c.un : [];
-      m.l.push({ id: 'c' + c.id, t: c.t, k: us.length ? null : ['c' + c.id], cap: c, l: us.map(function(n){ const u = PE.unReal(s, n); return { id: 'u' + n, t: u ? u.t : '', cod: s + ' ' + n, k: ['u' + n] }; }) });
+      const us = a.falcon[s] ? c.todas : [];
+      m.l.push({ id: 'c' + c.id, t: c.t, k: us.length ? null : ['c' + c.id], cap: c, l: us.map(function(n){ const u = PE.unReal(s, n), p = u ? null : PE.prevUn(s, n), k = PE.chaveJa(s, n); return { id: k, t: u ? u.t : p ? p.t : '', cod: s + ' ' + n, k: [k], prev: !u }; }) });
     });
     return g;
   }
@@ -342,8 +342,8 @@
   function jaLigadas(a, s){
     const m = jaMarcas(a, s), V = {}; m.forEach(function(k){ V[k] = true; });
     if(a.estudado.jeito !== 'edital') jaCaps(s).forEach(function(c){
-      if(V['c' + c.id]) c.un.forEach(function(u){ V['u' + u] = true; });
-      else if(c.un.length && c.un.every(function(u){ return V['u' + u]; })) V['c' + c.id] = true;
+      c.todas.forEach(function(u){ if(V['c' + c.id] || PE.chavesJa(s, u).some(function(k){ return V[k]; })) V[PE.chaveJa(s, u)] = true; });
+      if(c.todas.length && c.todas.every(function(u){ return V[PE.chaveJa(s, u)]; })) V['c' + c.id] = true;
     });
     return V;
   }
@@ -365,7 +365,7 @@
         const l = [];
         if(novo === 'edital'){ jaCaps(s).forEach(function(c){ if(V.cap(s, c.id) > 0.98) c.ed.forEach(function(x){ const f = PE.subtopicos(x); if(x.split('.').length === 2 && f.length) return; if(l.indexOf(x) < 0) l.push(x); }); });
           (window.PlanoDados.EDITAL[s] || []).forEach(function(m){ if(V.tema(s, m.c) > 0.98) (PE.subtopicos(m.c).length ? PE.subtopicos(m.c) : [m.c]).forEach(function(x){ if(l.indexOf(x) < 0) l.push(x); }); }); }
-        else jaCaps(s).forEach(function(c){ if(V.cap(s, c.id) > 0.98){ if(c.un.length) c.un.forEach(function(u){ l.push('u' + u); }); else l.push('c' + c.id); } });
+        else jaCaps(s).forEach(function(c){ if(V.cap(s, c.id) > 0.98){ if(c.todas.length) c.todas.forEach(function(u){ l.push(PE.chaveJa(s, u)); }); else l.push('c' + c.id); } });
         if(l.length) o[s] = l;
       });
       e[de] = o;
@@ -398,14 +398,14 @@
       const f = jaFolhas(no).map(function(x){ return x.k[0]; }), lig = f.filter(function(k){ return V[k]; }).length, fs = no.l || [], ch = s + ':' + no.id;
       const ab = fs.length && (nivel === 0 && !ed ? true : (ST.jaAberto || {})[ch] != null ? ST.jaAberto[ch] : lig > 0 && lig < f.length);
       const rec = fs.length && !(nivel === 0 && !ed);
-      let r = '<div class="pe-ja-l n' + nivel + (lig === f.length ? ' foi' : '') + '"><label class="pe-caixa"><input type="checkbox" data-muda="jaMarca" data-v="' + s + '|' + f.join(',') + '"' + (lig === f.length ? ' checked' : '') + (lig > 0 && lig < f.length ? ' data-meio="1"' : '') + '><span>' + (no.cod ? '<i>' + esc(no.cod) + '</i>' : '') + esc(no.t) + '</span></label>' +
+      let r = '<div class="pe-ja-l n' + nivel + (lig === f.length ? ' foi' : '') + '"><label class="pe-caixa"><input type="checkbox" data-muda="jaMarca" data-v="' + s + '|' + f.join(',') + '"' + (lig === f.length ? ' checked' : '') + (lig > 0 && lig < f.length ? ' data-meio="1"' : '') + '><span>' + (no.cod ? '<i>' + esc(no.cod) + '</i>' : '') + esc(no.t) + (no.prev ? ' <em class="pe-mini">ainda vai sair</em>' : '') + '</span></label>' +
         (rec ? '<button class="pe-ja-ab" data-acao="jaAbre" data-v="' + esc(ch) + '" aria-expanded="' + !!ab + '"><span class="pe-g-ab' + (ab ? ' on' : '') + '"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 6 15 12 9 18"/></svg></span>' + (ed ? fs.length + (fs.length === 1 ? ' tópico' : ' tópicos') : fs.length + (fs.length === 1 ? ' unidade' : ' unidades')) + '</button>' : '') +
         (nivel === 0 && !ed ? '' : '<button class="pe-ja-ate pe-link" data-acao="jaAte" data-v="' + s + '|' + f[f.length - 1] + '">estudei até aqui</button>') + '</div>';
       if(ab) r += fs.map(function(x){ return linha(x, nivel + 1); }).join('');
       return r;
     };
     h += jaArvore(a, s).map(function(x){ return linha(x, 0); }).join('') + '</div>';
-    if(ed){ const V2 = PE.jaVisto(a), meio = V2 && a.falcon[s] ? jaCaps(s).filter(function(c){ const f = V2.cap(s, c.id); return c.un.length && f > 0 && f <= 0.98; }) : [];
+    if(ed){ const V2 = PE.jaVisto(a), meio = V2 && a.falcon[s] ? jaCaps(s).filter(function(c){ const f = V2.cap(s, c.id); return c.todas.length && f > 0 && f <= 0.98; }) : [];
       if(meio.length) h += '<p class="pe-mini" style="margin:.6rem 0 0">' + (meio.length === 1 ? 'Em "' + esc(meio[0].t) + '", falta marcar algum tópico: as unidades desse capítulo ficam no plano.' : 'Em ' + meio.length + ' capítulos, falta marcar algum tópico: as unidades deles ficam no plano.') + ' Para marcar unidade por unidade, use "Pela estrutura curricular".</p>'; }
     return h;
   }

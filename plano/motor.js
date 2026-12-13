@@ -79,13 +79,14 @@
   // a duração real. Aula sem duração cadastrada (-1) conta a média das aulas da plataforma.
   const AULA_MEDIA_MIN = 41;
   function trechosUnidade(f, base, nome, u, r, opt){
+    const sig = base.sig;
     let p = 1, nA = 0, kL = 0, kA = 0, i = 0;
     const totA = u.v.filter(function(x){ return x < 0; }).length;
     while(i < u.v.length){
       const x = u.v[i];
       if(x > 0){
         kL++;
-        f.push(Object.assign({ id: nome + '-L' + (kL > 1 ? kL : ''), tipo: 'leitura', par: x, p0: p, parTot: u.par, txt: 'Ler ' + nome + ' · ' + u.t, min: minLeitura(x, r), divide: true,
+        f.push(Object.assign({ id: nome + '-L' + (kL > 1 ? kL : ''), tipo: 'leitura', par: x, p0: p, parTot: u.par, txt: 'Ler ' + sig + ' ' + u.n + ' · ' + u.t, min: minLeitura(x, r), divide: true,
           lembrete: opt.qAntes && kL === 1 ? 'qAntes' : null }, base));
         p += x; i++;
       } else {
@@ -93,7 +94,7 @@
         while(i < u.v.length && u.v[i] < 0){ nA++; aulas.push({ n: nA, seg: u.v[i] === -1 ? null : -u.v[i] }); i++; }
         kA++;
         const min = aulas.reduce(function(s, a){ return s + (a.seg ? a.seg / 60 : AULA_MEDIA_MIN); }, 0);
-        f.push(Object.assign({ id: nome + '-A' + kA, tipo: 'aula', aulas: aulas, totAulas: totA, depoisDe: p - 1, txt: 'Aula de ' + nome + ' · ' + u.t, min: Math.max(1, Math.round(min)), divide: true }, base));
+        f.push(Object.assign({ id: nome + '-A' + kA, tipo: 'aula', aulas: aulas, totAulas: totA, depoisDe: p - 1, txt: 'Aula de ' + sig + ' ' + u.n + ' · ' + u.t, min: Math.max(1, Math.round(min)), divide: true }, base));
       }
     }
   }
@@ -101,11 +102,13 @@
     opt = opt || {};
     const f = [];
     unidades.forEach(function(u, i){
-      const nome = sig + ' ' + u.n, base = { sig: sig, un: u.n, mod: u.mod, titulo: u.t, macro: u.macro || opt.macro, prevista: !!u.prevista, extra: !!u.extra };
+      // a prevista da ementa tem o id da linha dela (HB p57), que não muda com o número: o que for marcado nela é dela
+      const nome = sig + ' ' + (u.prevista && u.pv ? 'p' + u.pv : u.n), base = { sig: sig, un: u.n, mod: u.mod, titulo: u.t, macro: u.macro || opt.macro, prevista: !!u.prevista, extra: !!u.extra };
+      if(u.pv) base.pv = u.pv;                        // e a unidade que saiu lembra a linha dela: PE traduz o que foi marcado antes
       if(u.v && u.v.some(function(x){ return x < 0; })) trechosUnidade(f, base, nome, u, r, opt);
-      else if(u.par > 0) f.push(Object.assign({ id: nome + '-L', tipo: 'leitura', par: u.par, p0: 1, parTot: u.par, txt: 'Ler ' + nome + ' · ' + u.t, min: minLeitura(u.par, r), divide: true, lembrete: opt.qAntes ? 'qAntes' : null }, base));
+      else if(u.par > 0) f.push(Object.assign({ id: nome + '-L', tipo: 'leitura', par: u.par, p0: 1, parTot: u.par, txt: 'Ler ' + sig + ' ' + u.n + ' · ' + u.t, min: minLeitura(u.par, r), divide: true, lembrete: opt.qAntes ? 'qAntes' : null }, base));
       const it = Math.round(u.it * (opt.fracItens != null ? opt.fracItens : 1));
-      if(it > 0) f.push(Object.assign({ id: nome + '-Q', tipo: 'questoes', itens: it, q: u.q, txt: 'Resolver as questões de ' + nome + ' (' + it + ' itens)', min: minItens(it, r), divide: true }, base));
+      if(it > 0) f.push(Object.assign({ id: nome + '-Q', tipo: 'questoes', itens: it, q: u.q, txt: 'Resolver as questões de ' + sig + ' ' + u.n + ' (' + it + ' itens)', min: minItens(it, r), divide: true }, base));
       (u.disc || []).forEach(function(cod){ discUnidade(f, base, sig, cod, r, opt.discModo); });
       const prox = unidades[i + 1];
       if(!prox || prox.mod !== u.mod) f.push({ id: sig + '-' + u.mod + '-fim', sig: sig, un: u.n, mod: u.mod, macro: u.macro || opt.macro, tipo: 'marco', txt: 'Fim do bloco ' + u.mod, min: 0, divide: false });
@@ -785,11 +788,15 @@
       return x.t;
     };
     const limite = opt.ate ? D(opt.ate) : null, corte = opt.corte ? D(opt.corte) : null;
-    while(guarda < 2000){
+    // o plano vai até a última tarefa, por mais longo que seja (quem tem poucas horas passa de 6 anos por ciclo). Só para antes
+    // se uma matéria não tem sessão em nenhum dia da semana e nada mais anda
+    let falta0 = Infinity, parado = 0;
+    while(guarda < 20000){
       guarda++;
       if(limite && d > limite) break;
       if(corte && d > corte) break;
       if(!limite && vazio()) break;
+      if(!limite && guarda % 50 === 0){ const f = principais.reduce(function(t, s){ return t + sobra(s); }, 0); parado = f < falta0 ? 0 : parado + 1; falta0 = f; if(parado >= 16) break; }
       const k = iso(d), fg = folga(cfg, d), modelo = semana[d.getDay()] || [];
       const dia = { data: k, dow: d.getDay(), folga: fg, sessoes: [] };
       const bloq = (opt.bloqueios || {})[k] || [], ev = (opt.eventos || {})[k];
@@ -951,7 +958,11 @@
     dias.forEach(function(d){ d.sessoes.forEach(function(s){ s.itens.forEach(function(i){ if(i.parte) nPartes[i.t.id] = Math.max(nPartes[i.t.id] || 0, i.parte); }); }); });
     dias.forEach(function(d){ d.sessoes.forEach(function(s){ s.itens.forEach(function(i){ if(i.parte) i.partes = nPartes[i.t.id]; }); }); });
     const parcialFim = {};
-    const frFim = {}, sesFim = {};
+    const frFim = {}, sesFim = {}, naFila = {};
+    // a tarefa pela metade que não está nesta fila (a de estudo, durante a revisão do ciclo) continua pela metade
+    Object.keys(filas).forEach(function(s){ if(Array.isArray(filas[s])) filas[s].forEach(function(t){ naFila[t.id] = true; }); });
+    Object.keys(parFr).forEach(function(id){ if(!naFila[id] && !feitas[id]) frFim[id] = parFr[id]; });
+    Object.keys(sesF).forEach(function(id){ if(!naFila[id] && !feitas[id]) sesFim[id] = sesF[id]; });
     Object.keys(restam).forEach(function(s){ restam[s].forEach(function(x){
       if(x.feito > 0){ parcialFim[x.t.id] = x.feito; frFim[x.t.id] = x.feito / (x.t.min || 1); }
       if(x.feitoS > 0) sesFim[x.t.id] = x.feitoS;

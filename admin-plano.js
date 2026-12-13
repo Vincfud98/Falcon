@@ -188,7 +188,7 @@
     }).join('') + '</tbody></table>';
   }
   function htmlPrevistas(l){
-    return l.length ? '<p class="pla-nota" style="margin:1rem 0 .5rem .7rem">Previstas: entram no plano com tamanho estimado e saem daqui sozinhas quando a unidade de mesmo número ou título ganhar conteúdo.</p><table><thead><tr><th>Nº</th><th>Unidade prevista</th><th>Módulo</th></tr></thead><tbody>' + l.map(function(p){
+    return l.length ? '<p class="pla-nota" style="margin:1rem 0 .5rem .7rem">Previstas: entram no plano com o tamanho estimado e saem daqui sozinhas quando a unidade de verdade ganha conteúdo. Para corrigir uma delas: O que a equipe define › Próximas unidades.</p><table><thead><tr><th>Nº</th><th>Unidade prevista</th><th>Módulo</th></tr></thead><tbody>' + l.map(function(p){
       return '<tr><td class="n">' + esc(p.n || '') + '</td><td>' + esc(p.t) + (p.unidade ? '<span class="pla-tag">rascunho sem texto</span>' : '') + '</td><td>' + esc(p.mod || '') + '</td></tr>';
     }).join('') + '</tbody></table>' : '';
   }

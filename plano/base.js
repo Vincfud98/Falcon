@@ -88,12 +88,21 @@
   PE.chaveUn = function(sig, n){ return sig + ':' + n; };
   PE.ehExtra = function(sig, n){ return PE.ADM.tags[PE.chaveUn(sig, n)] === 'extra'; };
 
+  // a posição de uma unidade na matéria: o módulo e, nele, o capítulo. A pronta sem capítulo abre o módulo; a prevista sem
+  // capítulo (os estudos de caso de PI, uma cadastrada só com o tema) fecha
+  function lugarNoCurso(sig){
+    const est = window.PlanoDados.ESTRUTURA[sig] || [], cap = {}, mod = {};
+    est.forEach(function(m, i){ const n = PE.modNome(sig, m.mod); if(mod[n] == null) mod[n] = i * 1000; m.caps.forEach(function(c, j){ cap[c.id] = i * 1000 + j + 1; }); });
+    return function(u){ return u.cap != null && cap[u.cap] ? cap[u.cap] : (mod[u.mod] != null ? mod[u.mod] : 1e6) + (/^pv-/.test(u.id) ? 999 : 0); };
+  }
   // as unidades de uma matéria no plano de uma pessoa: publicadas, ainda não publicadas (entram com o
   // tamanho real) e previstas pela equipe; a pessoa pode mudar de lugar ou tirar só as opcionais (extra)
   PE.unidadesDe = function(sig, a){
     const mapa = window.PlanoDados.UNID_MACRO[sig] || {};
-    const lista = (U[sig] || []).map(function(u){ return Object.assign({}, u, { mod: PE.modNome(sig, u.mod), macro: mapa[u.n], prevista: !u.pub, publicada: !!u.pub, provas: ((window.PlanoDados.AULAS_UN || {})[sig + ' ' + u.n] || { it: [0] }).it[0] }); })
-      .concat(PE.ADM.previstas.filter(function(p){ return p.sig === sig && !p.hmEmenta; }).map(function(p){ return Object.assign({ disc: [], pr: 0, in: 0 }, p, { mod: PE.modDoTema(p.macro) || 'Previstas', prevista: true, publicada: false }); }));
+    const prontas = (U[sig] || []).map(function(u){ return Object.assign({}, u, { mod: PE.modNome(sig, u.mod), macro: mapa[u.n], prevista: !u.pub, publicada: !!u.pub, provas: ((window.PlanoDados.AULAS_UN || {})[sig + ' ' + u.n] || { it: [0] }).it[0] }); });
+    const onde = lugarNoCurso(sig), lista = window.PlanoDados.naOrdem(prontas, PE.ADM.previstas.filter(function(p){ return p.sig === sig && !p.hmEmenta; }).map(function(p){
+      return Object.assign({ disc: [], pr: 0, in: 0 }, p, { mod: (p.mod && PE.modNome(sig, p.mod)) || PE.modDoTema(p.macro) || 'Previstas', prevista: true, publicada: false, provas: (p.itens || [0])[0] });
+    }), onde);
     const semExtra = a && (a._cortes || []).indexOf('extra') >= 0;
     const mov = (a && a.moverExtra) || {};
     return lista.map(function(u){
@@ -367,6 +376,11 @@
   const FILHOS = {}, filhos = function(c){ if(!FILHOS._ok){ Object.keys(window.PlanoDados.EDITAL_SUB || {}).forEach(function(x){ const p = x.split('.').slice(0, -1).join('.'); (FILHOS[p] = FILHOS[p] || []).push(x); }); FILHOS._ok = true; } return FILHOS[c] || []; };
   PE.subtopicos = filhos;
   const media = function(l){ return l.length ? l.reduce(function(x, y){ return x + y; }, 0) / l.length : 0; };
+  // a marca de uma unidade: a pronta, pelo número (u21); a prevista, pela linha dela na ementa (p57), que não muda quando a
+  // unidade de verdade sai com outro número
+  PE.chavesJa = function(sg, n){ const u = PE.unReal(sg, n), p = u ? null : PE.prevUn(sg, n); return p && p.pv ? ['p' + p.pv] : ['u' + n].concat(u && u.pv ? ['p' + u.pv] : []); };
+  const marcada = function(m, sg, n){ return PE.chavesJa(sg, n).some(function(k){ return m[k]; }); };
+  PE.chaveJa = function(sg, n){ return PE.chavesJa(sg, n)[0]; };
   // quanto de cada capítulo, unidade e tema do edital a pessoa já viu (0 a 1)
   PE.jaVisto = function(a){
     const volta = a.ponto === 'volta' && a.voltaModo !== 'tudo' && !!a.banco, e = volta ? { como: 'diag' } : a.estudado;
@@ -377,7 +391,7 @@
       if(cx[sg]) return cx[sg];
       const m = {}; (marca[sg] || []).forEach(function(k){ m[k] = true; });
       const cob = function(c){ if(volta || m[c] || (c.split('.').length > 2 && m[c.split('.').slice(0, -1).join('.')])) return 1; return media(filhos(c).map(cob)); };
-      const caps = PE.capsDe(sg).map(function(c){ return { c: c, fr: volta ? 1 : ed ? media(c.ed.map(cob)) : m['c' + c.id] ? 1 : media(c.un.map(function(u){ return m['u' + u] ? 1 : 0; })) }; });
+      const caps = PE.capsDe(sg).map(function(c){ return { c: c, fr: volta ? 1 : ed ? media(c.ed.map(cob)) : m['c' + c.id] ? 1 : media(c.todas.map(function(u){ return marcada(m, sg, u) ? 1 : 0; })) }; });
       return (cx[sg] = { m: m, cob: cob, caps: caps });
     };
     // o diagnóstico mostrou que o tema não ficou (menos de 60%, o mesmo corte da Temporada 2): ele volta a ser estudado
@@ -388,12 +402,12 @@
       cap: function(sg, id){ const x = dados(sg).caps.find(function(y){ return String(y.c.id) === String(id); }); return x ? x.fr : 0; },
       // a unidade: marcada, ou o capítulo dela inteiro (pelo edital, todos os tópicos do capítulo)
       // a que não está em capítulo nenhum vai com o módulo dela
-      un: function(sg, n, macro, mod){ const d = dados(sg), x = d.caps.find(function(y){ return y.c.un.indexOf(n) >= 0; }); return volta || !!d.m['u' + n] || (x ? x.fr > 0.98 : (ed && !!macro && d.cob(macro) > 0.98) || (!!mod && media(V.mod(sg, mod)) > 0.98)); },
+      un: function(sg, n, macro, mod){ const d = dados(sg), x = d.caps.find(function(y){ return y.c.todas.indexOf(n) >= 0; }); return volta || marcada(d.m, sg, n) || (x ? x.fr > 0.98 : (ed && !!macro && d.cob(macro) > 0.98) || (!!mod && media(V.mod(sg, mod)) > 0.98)); },
       mod: function(sg, mod){ return dados(sg).caps.filter(function(x){ return x.c.mod === mod; }).map(function(x){ return x.fr; }); },
       // o tema do edital. semUn: só a parte dele que as unidades da Falcon ainda não cobrem
       tema: function(sg, c, semUn){
         const d = dados(sg); if(volta) return 1; if(ed && !semUn) return d.cob(c);
-        const l = []; d.caps.forEach(function(x){ if(!semUn || !x.c.un.length) x.c.ed.forEach(function(y){ if(raiz(y) === c) l.push(ed ? d.cob(y) : x.fr); }); });
+        const l = []; d.caps.forEach(function(x){ if(!semUn || !x.c.todas.length) x.c.ed.forEach(function(y){ if(raiz(y) === c) l.push(ed ? d.cob(y) : x.fr); }); });
         return l.length ? media(l) : semUn ? V.tema(sg, c) : 0;
       } };
     return V;
@@ -449,7 +463,7 @@
     const V = PE.jaVisto(a); if(!V) return [];
     return PE.MATS.filter(function(s){ return PE.noPlano0(a, s) && V.tem(s); }).map(function(s){
       const l = PE.capsDe(s).filter(function(c){ return c.ed.length; }), fr = l.map(function(c){ return V.cap(s, c.id); }), i = fr.findIndex(function(x){ return x <= 0.98; }), c = l[i];
-      let segue = c ? c.t : null; const us = c && a.falcon[s] ? c.un.filter(function(u){ return !V.un(s, u); }) : [], u = us.length && us.length < c.un.length ? PE.unReal(s, us[0]) : null;
+      let segue = c ? c.t : null; const us = c && a.falcon[s] ? c.todas.filter(function(u){ return !V.un(s, u); }) : [], u = us.length && us.length < c.todas.length ? PE.unReal(s, us[0]) || PE.prevUn(s, us[0]) : null;
       if(u) segue = s + ' ' + us[0] + ' · ' + u.t;
       return { sig: s, n: fr.filter(function(x){ return x > 0.98; }).length, de: l.length, tudo: i < 0, segue: segue };
     });
@@ -459,7 +473,7 @@
   // v6 (D5): os capítulos da estrutura da Falcon de uma matéria, na ordem, com o módulo
   PE.capsDe = function(sg){
     const out = [];
-    ((window.PlanoDados.ESTRUTURA || {})[sg] || []).forEach(function(m){ m.caps.forEach(function(c){ out.push({ id: c.id, t: c.t, mod: m.mod, ed: (c.ed || []).slice(), fonte: c.fonte, un: (c.un || []).slice() }); }); });
+    ((window.PlanoDados.ESTRUTURA || {})[sg] || []).forEach(function(m){ m.caps.forEach(function(c){ out.push({ id: c.id, t: c.t, mod: m.mod, ed: (c.ed || []).slice(), fonte: c.fonte, un: (c.un || []).slice(), pv: (c.pv || []).slice(), todas: (c.todas || c.un || []).slice() }); }); });
     return out;
   };
   function filas(a){
@@ -796,7 +810,7 @@
         if(it.adiantou || !t.min || (t.sessoes ? est.sessoesFeitas[id] >= t.sessoes : fr * t.min >= t.min - 2)){ est.feitas[id] = true; delete est.parcialFr[id]; } else if(!est.feitas[id]) est.parcialFr[id] = fr;
         // o que foi lido e assistido de cada unidade, pela posição no texto e pelo título da aula: se a equipe puser uma aula
         // nova na unidade, as partes mudam de número, e o que a pessoa já fez continua valendo
-        if(t.un && (t.tipo === 'leitura' || t.tipo === 'aula')){ const x = est.uns[t.sig + '|' + t.un] = est.uns[t.sig + '|' + t.un] || {}; x[id] = t; }
+        if(t.un && (t.tipo === 'leitura' || t.tipo === 'aula')){ const ch = t.sig + '|' + (t.prevista && t.pv ? 'p' + t.pv : t.un), x = est.uns[ch] = est.uns[ch] || {}; x[id] = t; }
         if(t.cap != null) est.caps[t.sig] = true;
       }); });
     });
@@ -825,9 +839,17 @@
   };
   // o passado foi medido noutras tarefas: traduz para as da fila de agora
   function traduzPassado(a, est, fl){
+    // a prevista marcada antes de sair (chave p57, a linha dela na ementa) vale para a unidade que tomou o lugar dela
+    const uns = Object.assign({}, est.uns);
+    Object.keys(uns).forEach(function(ch){
+      const p = ch.split('|'); if(p[1][0] !== 'p') return;
+      const t = (fl[p[0]] || []).find(function(y){ return !y.prevista && 'p' + y.pv === p[1]; }); if(!t) return;
+      uns[p[0] + '|' + t.un] = Object.assign({}, uns[ch], uns[p[0] + '|' + t.un]); delete uns[ch];
+      const q = p[0] + ' ' + p[1] + '-Q', r = p[0] + ' ' + t.un + '-Q'; if(est.feitas[q]) est.feitas[r] = true; else if(est.parcialFr[q] && !est.feitas[r]) est.parcialFr[r] = Math.min(1, est.parcialFr[q] + (est.parcialFr[r] || 0));
+    });
     // a unidade mudou de partes (aula nova, parágrafo novo)
-    Object.keys(est.uns).forEach(function(ch){
-      const x = est.uns[ch], p = ch.split('|'), agora = (fl[p[0]] || []).filter(function(t){ return t.un === p[1] && (t.tipo === 'leitura' || t.tipo === 'aula'); });
+    Object.keys(uns).forEach(function(ch){
+      const x = uns[ch], p = ch.split('|'), agora = (fl[p[0]] || []).filter(function(t){ return (p[1][0] === 'p' ? 'p' + t.pv === p[1] : t.un === p[1] && !(t.prevista && t.pv)) && (t.tipo === 'leitura' || t.tipo === 'aula'); });
       if(!agora.length) return;
       const por = {}; agora.forEach(function(t){ por[t.id] = t; });
       const igual = Object.keys(x).every(function(id){ const v = x[id], t = por[id]; return t && t.tipo === v.tipo && (v.tipo === 'leitura' ? (t.p0 || 1) === (v.p0 || 1) && t.par === v.par : t.aulas.length === v.aulas.length && t.aulas.every(function(y, i){ return !v.aulas[i].t || PE.aulaUn(t.sig, t.un, y.n).titulo.slice(0, 120) === v.aulas[i].t; })); });
@@ -835,7 +857,7 @@
       let previa = 0; const lido = [], viu = {}, fr = function(id){ return est.feitas[id] ? 1 : est.parcialFr[id] || 0; };
       Object.keys(x).forEach(function(id){
         const v = x[id], f = fr(id);
-        if(v.prevista && !agora[0].prevista){ lido.push([1, 1 + f * (agora[0].parTot || 1e4)]); previa = Math.max(previa, f); return; }
+        if(v.prevista && !agora[0].prevista){ lido.push([1, 1 + f * ((agora.find(function(t){ return t.parTot; }) || {}).parTot || 1e4)]); previa = Math.max(previa, f); return; }
         if(v.tipo === 'leitura') lido.push([v.p0 || 1, (v.p0 || 1) + f * v.par]);
         else { const tot = v.aulas.reduce(function(s, y){ return s + (y.seg ? y.seg / 60 : M.AULA_MEDIA_MIN); }, 0); let resta = f * tot; v.aulas.forEach(function(y){ const m = y.seg ? y.seg / 60 : M.AULA_MEDIA_MIN, g = Math.max(0, Math.min(1, resta / m)); viu[y.t || 'n' + y.n] = Math.max(viu[y.t || 'n' + y.n] || 0, g); resta -= m; }); }
       });
@@ -860,9 +882,9 @@
     PE.MATS.forEach(function(sg){
       const A = {}, D = {}; (flA[sg] || []).forEach(function(t){ A[t.id] = t; }); (flD[sg] || []).forEach(function(t){ D[t.id] = t; });
       PE.capsDe(sg).forEach(function(c){
-        if(!c.un.length) return;
+        if(!c.todas.length) return;
         [['K', { leitura: 1, aula: 1 }], ['KI', { questoes: 1 }]].forEach(function(x){
-          const k = sg + '-' + x[0] + c.id, das = function(m){ return Object.keys(m).filter(function(id){ return c.un.indexOf(m[id].un) >= 0 && x[1][m[id].tipo]; }); };
+          const k = sg + '-' + x[0] + c.id, das = function(m){ return Object.keys(m).filter(function(id){ return c.todas.indexOf(m[id].un) >= 0 && x[1][m[id].tipo]; }); };
           if(A[k] && !D[k]){ const q = est.feitas[k] ? 1 : est.parcialFr[k] || 0, l = das(D); let resta = q * l.reduce(function(s, id){ return s + D[id].min; }, 0);
             if(q) l.forEach(function(id){ if(resta >= D[id].min - 0.5) est.feitas[id] = true; else if(resta > 0) est.parcialFr[id] = resta / D[id].min; resta -= D[id].min; }); }
           else if(D[k] && !A[k]){ const l = das(A), tot = l.reduce(function(s, id){ return s + A[id].min; }, 0), f = l.reduce(function(s, id){ return s + (est.feitas[id] ? A[id].min : (est.parcialFr[id] || 0) * A[id].min); }, 0);
@@ -1414,8 +1436,8 @@
     const t = it.t, a = PE.A(), r = a.ritmo;
     let titulo = '', det = '';
     const faixa = function(tot){ const i0 = Math.min(tot, Math.floor(it.de / (t.min || 1) * tot + 1e-6) + 1), i1 = it.ate >= t.min ? tot : Math.max(i0, Math.min(tot, Math.floor(it.ate / (t.min || 1) * tot + 1e-6))); return i0 === 1 && i1 >= tot ? (tot === 1 ? 'o único item' : 'todos os ' + tot + ' itens') : i0 === i1 ? 'item ' + i0 + ' de ' + tot : 'itens ' + i0 + ' a ' + i1 + ' de ' + tot; };
-    if(t.tipo === 'leitura'){ titulo = 'Ler ' + t.sig + ' ' + t.un + ' · ' + t.titulo; det = M.trechoLeitura(it, r, PE.rotLeitura(t)) + ', com notas no Caderno' + (t.prevista && !PE.dadosUn(t.sig, t.un) ? ' (unidade prevista: entra no plano quando sair)' : ''); }
-    else if(t.tipo === 'questoes'){ titulo = 'Questões de ' + t.sig + ' ' + t.un + ' · ' + t.titulo; det = faixa(t.itens) + (t.soProvas ? ' de provas anteriores (os inéditos entram na próxima temporada)' : '') + '; ler o comentário de cada erro'; }
+    if(t.tipo === 'leitura'){ titulo = 'Ler ' + t.sig + ' ' + t.un + ' · ' + t.titulo; det = M.trechoLeitura(it, r, PE.rotLeitura(t)) + ', com notas no Caderno' + (PE.ehPrevista(t) ? ' (' + PE.avisoPrevista(t) + ')' : ''); }
+    else if(t.tipo === 'questoes'){ titulo = 'Questões de ' + t.sig + ' ' + t.un + ' · ' + t.titulo; det = faixa(t.itens) + (PE.ehPrevista(t) ? ' (' + PE.avisoPrevista(t) + ')' : '') + (t.soProvas ? ' de provas anteriores (os inéditos entram na próxima temporada)' : '') + '; ler o comentário de cada erro'; }
     else if(t.tipo === 'brainstorm'){ titulo = 'Brainstorm da discursiva ' + t.cod + ' de ' + (t.sig === 'RED' ? 'Português' : t.sig); det = 'em ' + hm(t.min) + ': ler o comando e listar argumentos, exemplos e a ordem do texto, sem escrever; ' + ((a.discModo || 'brainstorm') === 'redigir' && (a._cortes || []).indexOf('brainstorm') < 0 ? 'o texto vem logo depois' : (a._cortes || []).indexOf('brainstorm') >= 0 ? 'depois, compare com o padrão de resposta da prova' : 'o texto inteiro fica para a revisão'); }
     else if(t.tipo === 'discursiva'){ titulo = 'Discursiva ' + t.cod + ' de ' + t.sig + (t.revisao ? ' · texto inteiro' : ''); det = 'sem consulta, em ' + hm(t.min) + ', o tempo da prova; depois ' + PE.textoCorrecao(a) + (t.revisao ? ', e com o seu brainstorm' : ''); }
     else if(t.tipo === 'diag'){ titulo = 'Diagnóstico · ' + t.titulo; det = faixa(t.itens) + ' de provas passadas, sem estudar antes' + (a.banco ? ', no Banco de questões (filtro do edital ' + t.cod + ')' : ', pelos cadernos de prova') + ((a.feitos || {})[t.cod] ? '; os ' + a.feitos[t.cod] + ' que você já fez na Falcon contam' : '') + '. Errar faz parte: mostra onde pôr mais tempo'; }
@@ -1450,7 +1472,7 @@
     else if(t.tipo === 'marco' && t.diagFim){ titulo = t.txt; det = 'com tudo feito, aperte "Atualizar o plano com os meus dados" no Meu plano'; }
     else if(t.tipo === 'marco'){ titulo = t.txt; det = 'a seguir, a revisão do fim do bloco'; }
     if(it.partes > 1 && !t.sessoes) det += ' · dia ' + it.parte + ' de ' + it.partes;
-    if(t.lembrete === 'qAntes' && (!it.parte || it.parte === 1)) det += '. Lembrete: antes de começar, passe os olhos nas questões da unidade, sem responder';
+    if(t.lembrete === 'qAntes' && !PE.ehPrevista(t) && (!it.parte || it.parte === 1)) det += '. Lembrete: antes de começar, passe os olhos nas questões da unidade, sem responder';
     return { titulo: titulo, det: det };
   };
   // os itens de uma sessão, para mostrar (telas antigas): v5 monta o texto a partir de itensSessaoV5 (a unidade
@@ -1484,7 +1506,9 @@
   PE.unReal = function(sig, n){ return (U[PE.SIG[sig] || sig] || []).find(function(u){ return u.n === n; }) || null; };
   PE.urlUn = function(sig, n){ const x = PE.dadosUn(sig, n); return x && x.url ? x.url : null; };
   // itens de prova ligados à unidade: todas as provas, últimas 10, últimas 5 e os inéditos da Ubique
-  PE.itensUn = function(sig, n){ const x = PE.dadosUn(sig, n); return x ? { provas: x.it[0], ult10: x.it[1], ult5: x.it[2], ineditos: x.it[3] } : null; };
+  // (na prevista, a estimativa: os do tema no edital que as unidades prontas não têm, divididos entre as previstas dele)
+  PE.prevUn = function(sig, n){ return (window.PlanoDados.PREV_UN || {})[PE.chaveAula(sig, n)] || null; };
+  PE.itensUn = function(sig, n){ const d = PE.dadosUn(sig, n), p = d ? null : PE.prevUn(sig, n), x = d || (p && p.itens ? { it: p.itens } : null); return x ? { provas: x.it[0], ult10: x.it[1], ult5: x.it[2], ineditos: x.it[3] } : null; };
   // a aula k da unidade (a mesma numeração de t.aulas[].n): título e professor, como estão no banco
   PE.aulaUn = function(sig, n, k){ const x = PE.dadosUn(sig, n), l = x && x.aulas[k - 1]; return { n: k, titulo: (l && l[0]) || '', prof: (l && l[1]) || '' }; };
   PE.nomeAula = function(sig, n, k){ const x = PE.aulaUn(sig, n, k); return (x.titulo ? '"' + x.titulo + '"' : 'a aula ' + k) + (x.prof ? ', com ' + x.prof : ''); };
@@ -1517,6 +1541,13 @@
     if(i0 <= 1 && i1 >= tot) return 'a unidade inteira (§1 a §' + x.parRot + ')';
     return a === b ? 'o §' + a + ' de ' + x.parRot : 'os §' + a + ' a §' + b + ' de ' + x.parRot;
   };
+  // a unidade que ainda vai sair: o que fazer se o dia dela chegar antes
+  PE.ehPrevista = function(t){ return !!t.prevista && !PE.dadosUn(t.sig, t.un); };
+  PE.avisoPrevista = function(t){
+    const onde = t.macro && !t.ementa ? t.macro : '', banco = PE.A().banco;
+    if(t.tipo === 'questoes') return 'a unidade ainda vai sair; se o dia chegar antes dela, resolva as questões de prova do tema ' + (banco ? 'no Banco de questões' + (onde ? ' (filtro do edital ' + onde + ')' : '') : 'nos cadernos de prova' + (onde ? ' (edital ' + onde + ')' : ''));
+    return 'a unidade ainda vai sair; se o dia chegar antes dela, estude o tema pelo seu material' + (onde ? ', no edital ' + onde : '');
+  };
   PE.rotLeitura = function(t){ return function(i0, i1, tot){ return PE.faixaPar(t.sig, t.un, i0, i1, tot); }; };
 
   // ── a tarefa com a unidade como "pai" (item 8): grupos na ordem; linhas recuadas, cada uma com o tipo ──
@@ -1540,19 +1571,20 @@
     const t = it.t, a = PE.A(), r = a.ritmo, out = [];
     const dia = it.partes > 1 ? 'dia ' + it.parte + ' de ' + it.partes : '';
     if(t.tipo === 'leitura'){
-      const det = [dia, t.lembrete === 'qAntes' && (!it.parte || it.parte === 1) ? 'antes de começar, passe os olhos nas questões da unidade, sem responder' : '',
-        t.prevista && !PE.dadosUn(t.sig, t.un) ? 'unidade prevista: entra no plano quando sair' : ''].filter(Boolean).join('; ');
+      const det = [dia, t.lembrete === 'qAntes' && !PE.ehPrevista(t) && (!it.parte || it.parte === 1) ? 'antes de começar, passe os olhos nas questões da unidade, sem responder' : '',
+        PE.ehPrevista(t) ? PE.avisoPrevista(t) : ''].filter(Boolean).join('; ');
       out.push({ tipo: 'leitura', txt: 'Ler ' + M.trechoLeitura(it, r, PE.rotLeitura(t)) + ', com notas no Caderno', det: det, min: it.min });
     } else if(t.tipo === 'aula'){
       const lista = aulasDoPedaco(it);
-      lista.forEach(function(x, i){
+      if(PE.ehPrevista(t)) out.push({ tipo: 'aula', txt: 'Assistir às aulas da unidade', det: [dia, 'cerca de ' + hm(t.min) + ', a média das aulas de ' + PE.NOME[t.sig], 'a unidade ainda vai sair'].filter(Boolean).join('; '), min: it.min });
+      else lista.forEach(function(x, i){
         const onde = i === 0 && x.de < 0.5 ? (t.depoisDe ? 'depois do §' + (PE.rotAte(t.sig, t.un, t.depoisDe) || t.depoisDe) : 'antes do texto') : i > 0 ? 'logo depois' : '';
         const tempo = x.inteira ? hm(x.min) : 'de ' + hm(x.de) + ' a ' + hm(x.ate) + ' de ' + hm(x.min);
         out.push({ tipo: 'aula', txt: 'Assistir ' + PE.nomeAula(t.sig, t.un, x.n), det: [onde, tempo, x.seg ? '' : 'sem duração cadastrada: conta ' + M.AULA_MEDIA_MIN + ' min, a média das aulas'].filter(Boolean).join(' · '), min: x.ate - x.de, aula: PE.aulaUn(t.sig, t.un, x.n) });
       });
     } else if(t.tipo === 'questoes'){
       const x = PE.textoItem(it), fx = x.det.split(';')[0].replace(/ de provas anteriores.*$/, '');
-      out.push({ tipo: 'questoes', txt: 'Resolver ' + (fx.indexOf('todos') === 0 ? fx : 'os ' + fx) + (t.soProvas ? ' de provas anteriores' : ''), det: [dia, 'ler o comentário de cada erro', t.soProvas ? 'só os itens de provas anteriores: os inéditos entram na próxima temporada' : ''].filter(Boolean).join('; '), min: it.min });
+      out.push({ tipo: 'questoes', txt: 'Resolver ' + (fx.indexOf('todos') === 0 ? fx : 'os ' + fx) + (t.soProvas ? ' de provas anteriores' : ''), det: [dia, 'ler o comentário de cada erro', PE.ehPrevista(t) ? PE.avisoPrevista(t) : '', t.soProvas ? 'só os itens de provas anteriores: os inéditos entram na próxima temporada' : ''].filter(Boolean).join('; '), min: it.min });
     } else {
       const x = PE.textoItem(it);
       out.push({ tipo: t.tipo, txt: x.titulo, det: x.det, min: it.min });
@@ -1905,12 +1937,12 @@
       };
       const comF = !!a.falcon[sg], rows = [], V = PE.jaVisto(a);
       // v7 (R7-15): com a Falcon, as unidades do capítulo, cada uma com as datas dela
-      const unsDe = function(us){ return us.map(function(n){ const l = ts.filter(function(x){ return x.t.un === n; }), u = PE.unReal(sg, n); return Object.assign({ un: n, titulo: u ? u.t : (l[0] ? l[0].t.titulo : ''), publicada: !!(u && u.pub) }, span(l), !l.length && V && V.un(sg, n) ? { ja: true } : {}); }).filter(function(x){ return x.ini || x.ja; }); };
+      const unsDe = function(us){ return us.map(function(n){ const l = ts.filter(function(x){ return x.t.un === n; }), u = PE.unReal(sg, n), pv = u ? null : PE.prevUn(sg, n); return Object.assign({ un: n, titulo: u ? u.t : pv ? pv.t : (l[0] ? l[0].t.titulo : ''), publicada: !!(u && u.pub) }, span(l), !l.length && V && V.un(sg, n) ? { ja: true } : {}); }).filter(function(x){ return x.ini || x.ja; }); };
       caps.forEach(function(c){
         let l, pelo = null;
         if(sg === 'LP' && !c.ed.length) l = ts.filter(function(x){ return x.t.sig === 'RED'; });   // o capítulo da Redação: as discursivas de Português
         else if(!comF) l = ts.filter(function(x){ return String(x.t.cap) === String(c.id); });
-        else if(c.un.length) l = ts.filter(function(x){ return x.t.un && c.un.indexOf(x.t.un) >= 0; });
+        else if(c.todas.length) l = ts.filter(function(x){ return x.t.un && c.todas.indexOf(x.t.un) >= 0; });
         else {
           // capítulo sem unidade da Falcon: o estudo pelo material dos temas do edital ligados a ele (o bloco do tema
           // é um só, então os capítulos do mesmo tema mostram o mesmo período); de preferência no mesmo módulo
@@ -1919,13 +1951,13 @@
           if(l.length) pelo = 'material';
         }
         // o que a pessoa já tinha estudado antes do plano não tem data: volta nas revisões
-        const ja = !!V && V.cap(sg, c.id) > 0.98 && !l.some(function(x){ return c.un.indexOf(x.t.un) >= 0 || x.t.cap != null || (V.voltou(x.t.macro) && x.t.macro); }); if(ja) l = [];
-        rows.push(Object.assign({ ja: ja, mod: c.mod, cap: c.t, capId: c.id, ed: c.ed.slice(), fonte: c.fonte, unidades: comF && c.un.length ? c.un.slice() : null, uns: comF ? unsDe(c.un) : [], pelo: pelo }, span(l)));
+        const ja = !!V && V.cap(sg, c.id) > 0.98 && !l.some(function(x){ return c.todas.indexOf(x.t.un) >= 0 || x.t.cap != null || (V.voltou(x.t.macro) && x.t.macro); }); if(ja) l = [];
+        rows.push(Object.assign({ ja: ja, mod: c.mod, cap: c.t, capId: c.id, ed: c.ed.slice(), fonte: c.fonte, unidades: comF && c.todas.length ? c.todas.slice() : null, uns: comF ? unsDe(c.todas) : [], pelo: pelo }, span(l)));
       });
       // com a Falcon, a unidade que não está em nenhum capítulo (as previstas da ementa de HM, por era) vai numa
       // linha do módulo, depois dos capítulos dele
       if(comF){
-        const doCap = {}; caps.forEach(function(c){ c.un.forEach(function(u){ doCap[u] = true; }); });
+        const doCap = {}; caps.forEach(function(c){ c.todas.forEach(function(u){ doCap[u] = true; }); });
         const soltas = ts.filter(function(x){ return x.t.un && !doCap[x.t.un]; }), mods = [];
         soltas.forEach(function(x){ if(mods.indexOf(x.t.mod) < 0) mods.push(x.t.mod); });
         mods.forEach(function(md){

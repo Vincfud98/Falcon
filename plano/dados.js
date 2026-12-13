@@ -7,6 +7,14 @@
   const IDIOMA = { ING: 1, ESP: 1, FRA: 1 };
   const mediana = function(l){ const v = l.slice().sort(function(x, y){ return x - y; }), n = v.length; return n ? Math.round(n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2) : 0; };
 
+  // a ordem do curso: as unidades prontas na ordem da plataforma e cada prevista no lugar que a ementa dá a ela. onde(u): a
+  // posição do capítulo na matéria (sem ela, tudo é um capítulo só)
+  D.naOrdem = function(prontas, previstas, onde){
+    const pos = onde || function(){ return 0; }, out = [], p = previstas.map(function(x){ return { x: x, c: pos(x) }; }).sort(function(a, b){ return a.c - b.c || a.x.ordem - b.x.ordem; }); let i = 0;
+    prontas.forEach(function(u){ const c = pos(u); while(i < p.length && (p[i].c < c || (p[i].c === c && u.ordem != null && p[i].x.ordem < u.ordem))) out.push(p[i++].x); out.push(u); });
+    return out.concat(p.slice(i).map(function(y){ return y.x; }));
+  };
+
   // ctx (do app): materias = { id da matéria: { titulo, capa, prof, foto, desc } }; unidade(id) = { href, capa } ou null
   D.prepara = function(cat, ctx){
     const cfg = cat.config || {}, mats = (ctx && ctx.materias) || {};
@@ -46,23 +54,57 @@
         const semRot = !u.par_num || u.num_irregular;
         D.AULAS_UN[ch] = { id: u.id, url: u.pub && app ? app.href : null, aulas: (u.aulas || []).map(function(x){ return [x[0] || '', x[1] || '', x[2]]; }), it: u.itens || [0, 0, 0, 0],
           semPar: semRot ? [] : u.sem_num || [], parRot: semRot ? 0 : u.par_num };
-        return { id: u.id, n: n, t: u.t, mod: u.mod, pub: u.pub ? 1 : 0, par: u.par, q: u.q, it: u.it, pr: u.pr, 'in': u['in'], disc: u.disc || [], dIn: u.disc_ined || 0, v: u.v || [] };
+        return { id: u.id, n: n, t: u.t, mod: u.mod, pub: u.pub ? 1 : 0, par: u.par, q: u.q, it: u.it, pr: u.pr, 'in': u['in'], disc: u.disc || [], dIn: u.disc_ined || 0, v: u.v || [],
+          cap: u.cap != null ? u.cap : null, pv: u.pv || null, ordem: u.ordem != null ? u.ordem : null };   // pv e ordem: a linha dela na ementa
       });
     });
 
-    // ── as unidades que ainda vão sair ──
-    // com tema: entram no tema, como as outras; sem tema (a ementa de História Mundial): cada uma na sua era (o módulo)
-    D.PREVISTAS = []; D.HM_EMENTA = [];
-    (cat.previstas || []).forEach(function(p, i){
-      const id = 'pv-' + (p.id != null ? p.id : 'u' + (p.unidade || i)), base = { id: id, sig: p.sig, n: p.n || '?', t: p.t, quando: p.quando || '', it: p.it || 0, q: p.it ? Math.ceil(p.it / 4) : 0 };
-      if(p.sig === 'HM' && p.mod && !p.tema) D.HM_EMENTA.push(Object.assign(base, { ementa: 'U' + p.n, era: p.mod, hmEmenta: true, macro: null, par: p.par || null, parFixo: p.par || null }));
-      else if(p.tema) D.PREVISTAS.push(Object.assign(base, { macro: p.tema, par: p.par || mediana((D.UNIDADES[p.sig] || []).map(function(u){ return u.par; }).filter(Boolean)) || 60 }));
+    // ── as unidades que ainda vão sair (a ementa, conteudo.plano_previstas) ──
+    // Cada uma entra no capítulo, no tema e na ordem dela, com o tamanho previsto, e sai sozinha quando a unidade de verdade
+    // ganha texto ou aula. O que a ementa não diz se mede nas unidades prontas da mesma matéria:
+    //   parágrafos: o § da ementa conta só os numerados; nas prontas, citações e trechos sem número também levam tempo;
+    //   questões: a mediana das prontas; aulas: só na matéria em que 4 de cada 5 unidades publicadas já têm a delas.
+    // Sem tema do edital (a ementa de História Mundial): cada uma na sua era (o módulo), em PE.hmPrevistas.
+    const anos = {}; (cat.temas || []).forEach(function(t){ Object.keys(t.anos || {}).forEach(function(a){ anos[a] = 1; }); });
+    const provas = Object.keys(anos).sort(), noTema = function(t, l){ return l.reduce(function(s, a){ return s + ((t.anos || {})[a] || 0); }, 0); };
+    D.PREVISTAS = []; D.HM_EMENTA = []; D.PREV_UN = {}; D.MEDIDA = {};
+    Object.keys(cat.unidades || {}).forEach(function(s){
+      const us = cat.unidades[s], num = us.filter(function(u){ return u.par_num > 0; }), pub = us.filter(function(u){ return u.pub; });
+      const aulas = pub.map(function(u){ return (u.v || []).reduce(function(t, x){ return x < -1 ? t - x : t; }, 0) / 60; }).filter(Boolean), soma = function(k){ return num.reduce(function(t, u){ return t + u[k]; }, 0); };
+      D.MEDIDA[s] = { fator: num.length ? soma('par') / soma('par_num') : 1, par: mediana(us.map(function(u){ return u.par; }).filter(Boolean)), it: mediana(us.map(function(u){ return u.it; }).filter(Boolean)),
+        aulas: pub.length > 2 && aulas.length / pub.length >= 0.8 ? mediana(aulas) : 0 };
+    });
+    const doTema = {};                                // as previstas de cada tema, para dividir entre elas os itens de prova que as prontas não têm
+    const ocupado = {}; Object.keys(D.UNIDADES).forEach(function(s){ ocupado[s] = {}; D.UNIDADES[s].forEach(function(u){ ocupado[s][u.n] = 1; }); });
+    const prev = (cat.previstas || []).slice(), livre = function(s){ const o = ocupado[s] = ocupado[s] || {}; let k = 1; while(o[String(k).padStart(2, '0')]) k++; return String(k).padStart(2, '0'); };
+    // o número que outra unidade já tomou (a ordem de publicação não é a da ementa): a prevista fica com o que sobrou
+    const semN = prev.filter(function(p){ const o = ocupado[p.sig] = ocupado[p.sig] || {}; if(!p.n || o[p.n]) return true; o[p.n] = 1; return false; }), novoN = new Map();
+    semN.forEach(function(p){ const n = livre(p.sig); ocupado[p.sig][n] = 1; novoN.set(p, n); });
+    prev.forEach(function(p, i){
+      const m = D.MEDIDA[p.sig] || { fator: 1, par: 0, it: 0, aulas: 0 }, id = 'pv-' + (p.id != null ? p.id : 'u' + (p.unidade || i)), n = novoN.get(p) || p.n;
+      const base = { id: id, pv: p.id != null ? p.id : null, sig: p.sig, n: n, t: p.t, quando: p.quando || '', mod: p.mod || null, cap: p.cap != null ? p.cap : null, ordem: p.ordem != null ? p.ordem : 1e6 };
+      if(p.sig === 'HM' && p.mod && !p.tema){ D.HM_EMENTA.push(Object.assign(base, { ementa: 'U' + p.n, era: p.mod, hmEmenta: true, macro: null, it: p.it || 0, q: p.it ? Math.ceil(p.it / 4) : 0, par: p.par || null, parFixo: p.par || null })); return; }
+      if(!p.tema) return;
+      const par = p.par ? Math.round(p.par * m.fator) : m.par || 60, it = p.it != null ? p.it : m.it, aulas = p.aulas_min != null ? p.aulas_min : m.aulas;
+      const x = Object.assign(base, { macro: p.tema, par: par, parEmenta: p.par || null, it: it, q: it ? Math.ceil(it / 4) : 0 }, aulas ? { aulasMin: aulas, v: [-Math.round(aulas * 60), par] } : {});
+      D.PREVISTAS.push(x); D.PREV_UN[p.sig + ' ' + n] = x; (doTema[p.tema] = doTema[p.tema] || []).push(x);
+    });
+    (cat.temas || []).forEach(function(t){
+      const l = doTema[t.c]; if(!l) return;
+      const tot = l.reduce(function(s, x){ return s + x.par; }, 0), tem = [0, 0, 0]; (cat.unidades[t.sig] || []).forEach(function(u){ if(u.tema === t.c) for(let k = 0; k < 3; k++) tem[k] += (u.itens || [])[k] || 0; });
+      const falta = [noTema(t, provas), noTema(t, provas.slice(-10)), noTema(t, provas.slice(-5))].map(function(v, k){ return Math.max(0, v - tem[k]); });
+      l.forEach(function(x){ const f = falta.map(function(v){ return Math.min(x.it, Math.round(v * x.par / tot)); }); x.itens = [f[0], Math.min(f[0], f[1]), Math.min(f[0], f[1], f[2]), x.it - f[0]]; });
     });
 
     // ── matéria > módulo > capítulo, com os tópicos do edital de cada um ──
     D.ESTRUTURA = {};
     Object.keys(cat.estrutura || {}).forEach(function(s){
-      D.ESTRUTURA[s] = cat.estrutura[s].map(function(m){ return { mod: m.mod, caps: m.caps.map(function(c){ return { id: c.id != null ? c.id : -m.id, t: c.t, ed: c.ed || [], fonte: c.fonte, un: (c.un || []).map(function(id){ return numDe[id]; }).filter(Boolean) }; }) }; });
+      // un: as unidades prontas do capítulo; pv: as previstas; todas: as duas, na ordem do curso
+      D.ESTRUTURA[s] = cat.estrutura[s].map(function(m){ return { id: m.id, mod: m.mod, caps: m.caps.map(function(c){
+        const un = (c.un || []).map(function(id){ return numDe[id]; }).filter(Boolean), pv = D.PREVISTAS.filter(function(p){ return p.sig === s && p.cap != null && p.cap === c.id; });
+        return { id: c.id != null ? c.id : -m.id, t: c.t, ed: c.ed || [], fonte: c.fonte, un: un, pv: pv.map(function(p){ return p.n; }),
+          todas: D.naOrdem(un.map(function(n){ return D.UNIDADES[s].find(function(u){ return u.n === n; }); }), pv).map(function(u){ return u.n; }) };
+      }) }; });
     });
 
     // ── o que a equipe cadastra ──

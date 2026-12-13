@@ -16,9 +16,9 @@
     el.oninput = function(ev){ ev.target._digitando = true; }; el.onchange = function(ev){ ev.target._digitando = false; };
     el.innerHTML = '<div class="pe-page pe-painel">' + (B.ultimo && B.ultimo.aba === ab ? '<p class="pe-mini pe-desfaz" role="status">Última mudança: ' + esc(B.ultimo.msg) + ' <a class="pe-link" role="button" tabindex="0" data-acao="admDesfaz">desfazer</a></p>' : '') + ADM[ab]() + '</div>';
   };
-  ST.admMat = ST.admMat || 'HB';
+  ST.admMat = B.mat || ST.admMat || 'HB';             // a matéria aberta continua a mesma quando a tela se refaz depois de salvar
   const matSeg = function(){ return '<div class="seg" style="margin-bottom:1rem;flex-wrap:wrap">' + PE.MATS.map(function(s){ return '<button class="seg-btn' + (ST.admMat === s ? ' is-active' : '') + '" data-acao="admMat" data-v="' + s + '">' + s + '</button>'; }).join('') + '</div>'; };
-  PE.ACOES.admMat = function(b){ ST.admMat = b.dataset.v; PE.render(); };
+  PE.ACOES.admMat = function(b){ B.mat = ST.admMat = b.dataset.v; PE.render(); };
   // a mudança aparece na hora; se o banco não aceitar, a tela volta ao que está gravado
   // redesenhar não tira a pessoa do lugar: volta a altura da página e o campo em que ela estava
   const fica = function(f){
@@ -87,30 +87,61 @@
   const quandoTxt = function(q){ const m = String(q || '').match(/^(\d{4})-(\d{2})/); return m ? MES[+m[2] - 1] + '/' + m[1] : ''; };
   const idPrev = function(p){ const m = String(p.id).match(/^pv-(\d+)$/); return m ? +m[1] : null; };   // pv-u123 = unidade que já existe na plataforma, sem texto
 
+  // ── as próximas unidades: a ementa de cada matéria, no lugar e no tamanho previstos ──
+  const linhaEmenta = function(id){ return (B.ementa || []).find(function(x){ return x.id === +id; }); };
+  const capsMat = function(s){ return [].concat.apply([], (D.ESTRUTURA[s] || []).map(function(m){ return m.caps.filter(function(c){ return c.id > 0; }).map(function(c){ return { id: c.id, t: c.t, mod: m.mod, mid: m.id, ed: c.ed }; }); })); };
+  const capTit = function(s, id){ const c = capsMat(s).find(function(x){ return x.id === id; }); return c ? c.t : ''; };
+  // as unidades que já têm texto e que a ementa não reconheceu: nem o título nem o número batem com uma linha dela
+  const semLugar = function(s){ return (B.ementa || []).some(function(x){ return x.subject_id === D.SIG_ID[s]; }) ? (D.UNIDADES[s] || []).filter(function(u){ return !u.pv; }) : []; };
   ADM.previstas = function(){
-    const s = ST.admMat;
-    return chaveHM() + '<p class="pe-lead" style="margin-top:1.4rem">Unidades que ainda vão sair. Entram nos planos com o tamanho previsto; quando a unidade de verdade, com o mesmo número ou título, ganha texto na plataforma, os parágrafos e as questões reais tomam o lugar e as datas se ajustam.</p>' +
-      (PE.ADM.previstas.length ? '<div class="pe-tabwrap"><table class="pe-tab"><thead><tr><th>Matéria</th><th>Nº</th><th>Título</th><th>Tema ou módulo</th><th class="n">Parágrafos</th><th class="n">Itens</th><th>Previsão</th><th></th></tr></thead><tbody>' +
-      PE.ADM.previstas.map(function(p){ const m = PE.macroDe(p.macro); return '<tr><td>' + p.sig + '</td><td class="pe-num">' + p.n + '</td><td>' + esc(p.t) + (idPrev(p) ? '' : ' <span class="pe-tag">unidade sem texto</span>') + '</td><td class="dim">' + (m ? m.c + ' ' + esc(m.t) : esc(p.era || '')) + '</td><td class="n">' + (p.parFixo || (!p.hmEmenta && p.par) || '<span class="pe-mute" title="Sem número cadastrado: vale a chave do alto">pela chave</span>') + '</td><td class="n">' + (p.it || '—') + '</td><td>' + esc(quandoTxt(p.quando) || '—') + '</td><td>' + (idPrev(p) ? '<a class="pe-link" role="button" tabindex="0" data-acao="tiraPrev" data-v="' + idPrev(p) + '">tirar</a>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<div class="ini-card"><p class="pe-mini" style="margin:0">Nenhuma prevista cadastrada.</p></div>') +
-      '<div class="ini-card" style="margin-top:1.2rem"><div class="ini-card-h">Cadastrar uma prevista</div>' + matSeg() +
-      '<div class="pe-tres"><div class="pe-campo"><label for="pvTema">Tema do edital</label><select class="pe-in" id="pvTema">' + PE.MAC[s].map(function(m){ return '<option value="' + m.c + '">' + m.c + ' ' + esc(m.t) + '</option>'; }).join('') + '</select></div>' +
-      '<div class="pe-campo"><label for="pvTit">Título</label><input class="pe-in" id="pvTit" maxlength="240"></div><div class="pe-campo"><label for="pvQuando">Previsão (mês)</label><input class="pe-in" type="month" id="pvQuando"></div>' +
-      '<div class="pe-campo"><label for="pvPar">Parágrafos (estimativa)</label><input class="pe-in" type="number" min="1" max="1000" id="pvPar" value="60"></div><div class="pe-campo"><label for="pvIt">Itens de prova (estimativa)</label><input class="pe-in" type="number" min="0" max="1000" id="pvIt" value="40"></div>' +
-      '<div class="pe-campo"><label>&nbsp;</label><button class="btn-primary" data-acao="poePrev">Cadastrar</button></div></div></div>';
+    const s = ST.admMat, L = PE.ADM.previstas.filter(function(p){ return p.sig === s; }), med = D.MEDIDA[s] || {}, tot = L.reduce(function(t, p){ return t + (p.par || 0); }, 0);
+    const novas = semLugar(s), vagas = (B.ementa || []).filter(function(x){ return x.subject_id === D.SIG_ID[s] && !x.unit_id; });
+    let h = chaveHM() + '<p class="pe-lead" style="margin-top:1.4rem">Unidades que ainda vão sair. Entram nos planos no capítulo delas e com o tamanho previsto. Quando a unidade de verdade ganha texto ou aula na plataforma, com o mesmo título ou o mesmo número, ela toma o lugar: os parágrafos, as aulas e as questões reais valem no plano, e as datas se ajustam.</p>' + matSeg();
+    if(novas.length) h += '<div class="pe-aviso" style="margin-bottom:1rem"><div><b>' + (novas.length === 1 ? 'Saiu uma unidade que a ementa não reconheceu.' : 'Saíram ' + novas.length + ' unidades que a ementa não reconheceu.') + '</b> Elas já estão nos planos. Diga qual prevista cada uma substitui, para a prevista não contar em dobro.<ul class="pe-lista">' +
+      novas.map(function(u){ const id = D.UN_ID[PE.chaveAula(s, u.n)]; return '<li style="flex-wrap:wrap;align-items:center"><span class="sg">' + s + ' ' + esc(u.n) + '</span><span class="pe-grow">' + esc(u.t) + '</span><select class="pe-in" style="width:auto;max-width:340px" aria-label="Qual prevista a unidade ' + s + ' ' + esc(u.n) + ' substitui" data-muda="admLiga" data-v="' + id + '"><option value="">escolha a prevista</option>' +
+        vagas.map(function(x){ return '<option value="' + x.id + '">' + esc((x.numero ? x.numero + ' ' : '') + x.titulo) + '</option>'; }).join('') + '<option value="mais">nenhuma: é uma unidade a mais</option></select></li>'; }).join('') + '</ul></div></div>';
+    h += L.length ? '<p class="pe-mini" style="margin:0 0 .7rem">' + esc(PE.NOME[s]) + ': ' + L.length + (L.length === 1 ? ' unidade prevista, ' : ' unidades previstas, ') + tot + ' parágrafos no plano.' + (s === 'HM' ? '' : ' O § conta só os parágrafos numerados; nas unidades prontas da matéria, cada 100 § dão ' + Math.round((med.fator || 1) * 100) + ' parágrafos de leitura, e é essa conta que vale aqui.' + (med.it ? ' Sem número cadastrado, valem ' + med.it + ' itens (a mediana das prontas).' : '') + (med.aulas ? ' As aulas contam ' + Math.round(med.aulas) + ' min por unidade, a mediana das que já saíram.' : ' As aulas entram quando a maioria das unidades publicadas tiver as delas, ou quando você puser os minutos aqui.')) + '</p>' +
+      '<div class="pe-tabwrap"><table class="pe-tab"><thead><tr><th>Nº</th><th>Título</th><th>Capítulo</th><th>Tema</th><th class="n">§ previstos</th><th class="n">Parágrafos no plano</th><th class="n">Itens</th><th class="n">Aulas</th><th>Previsão</th><th></th></tr></thead><tbody>' +
+      L.map(function(p){ const m = PE.macroDe(p.macro), id = idPrev(p), e = id && linhaEmenta(id); return '<tr><td class="pe-num">' + esc(p.n) + (e && !e.numero_certo ? '<span class="pe-mute" title="Número provisório: a unidade pode sair com outro">*</span>' : '') + '</td><td>' + esc(p.t) + (id ? '' : ' <span class="pe-tag">unidade sem texto</span>') + '</td><td class="dim">' + esc(capTit(s, p.cap) || p.era || p.mod || '—') + '</td><td class="dim"' + (m ? ' title="' + esc(m.t) + '"' : '') + '>' + (m ? m.c : '—') + '</td><td class="n">' + ((e && e.paragrafos) || '—') + '</td><td class="n">' + (p.parFixo || (!p.hmEmenta && p.par) || '<span class="pe-mute" title="Sem número cadastrado: vale a chave do alto">pela chave</span>') + '</td><td class="n">' + (p.it || '—') + '</td><td class="n">' + (p.aulasMin ? Math.round(p.aulasMin) + ' min' : '—') + '</td><td>' + esc(quandoTxt(p.quando) || '—') + '</td><td class="pe-adm-estr-b">' + (id ? '<a class="pe-link" role="button" tabindex="0" data-acao="editaPrev" data-v="' + id + '">editar</a> <a class="pe-link" role="button" tabindex="0" data-acao="tiraPrev" data-v="' + id + '">tirar</a>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+      (L.some(function(p){ const e = linhaEmenta(idPrev(p)); return e && !e.numero_certo; }) ? '<p class="pe-mini" style="margin-top:.5rem">* número provisório: a unidade pode sair com outro, e o plano a reconhece pelo título.</p>' : '') : '<div class="ini-card"><p class="pe-mini" style="margin:0">Nenhuma prevista cadastrada em ' + esc(PE.NOME[s]) + '.</p></div>';
+    return h + '<div class="pe-acts" style="margin-top:1rem"><button class="btn-ghost" data-acao="editaPrev" data-v="">Cadastrar uma prevista</button></div>';
+  };
+  // a ficha de uma prevista (id vazio = nova)
+  PE.ACOES.editaPrev = function(b){
+    const s = ST.admMat, e = b.dataset.v ? linhaEmenta(b.dataset.v) : null; if(b.dataset.v && !e) return;
+    const med = D.MEDIDA[s] || {}, mods = D.ESTRUTURA[s] || [], onde = e ? (e.capitulo_id ? 'c' + e.capitulo_id : e.module_id ? 'm' + e.module_id : '') : '';
+    const ns = (D.UNIDADES[s] || []).concat(PE.ADM.previstas.filter(function(p){ return p.sig === s; })).map(function(u){ return parseInt(u.n, 10) || 0; });
+    const cp = function(id, rot, tipo, v, dica, mais){ return '<div class="pe-campo"><label for="' + id + '">' + rot + '</label><input class="pe-in" id="' + id + '" type="' + tipo + '" value="' + esc(v == null ? '' : String(v)) + '"' + (mais || '') + '>' + (dica ? '<p class="pe-mini" style="margin:.3rem 0 0">' + dica + '</p>' : '') + '</div>'; };
+    PE.modal(['Próximas unidades · ' + PE.NOME[s], e ? 'Editar a prevista' : 'Cadastrar uma prevista'],
+      cp('pvTit', 'Título', 'text', e && e.titulo, '', ' maxlength="240"') +
+      '<div class="pe-campo"><label for="pvOnde">Onde entra</label><select class="pe-in" id="pvOnde">' + mods.map(function(m){ return '<optgroup label="' + esc(m.mod) + '">' + m.caps.filter(function(c){ return c.id > 0; }).map(function(c){ return '<option value="c' + c.id + '"' + (onde === 'c' + c.id ? ' selected' : '') + '>' + esc(c.t) + '</option>'; }).join('') + '<option value="m' + m.id + '"' + (onde === 'm' + m.id ? ' selected' : '') + '>no fim do módulo, sem capítulo</option></optgroup>'; }).join('') + '</select></div>' +
+      '<div class="pe-campo"><label for="pvTema">Tema do edital</label><select class="pe-in" id="pvTema">' + (s === 'HM' ? '<option value="">pela era (o módulo)</option>' : '') + PE.MAC[s].map(function(m){ return '<option value="' + m.c + '"' + (e && e.tema === m.c ? ' selected' : '') + '>' + m.c + ' ' + esc(m.t) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="pe-tres">' + cp('pvNum', 'Número', 'text', e ? e.numero : String(Math.max.apply(null, ns.concat([0])) + 1).padStart(2, '0'), '', ' maxlength="4" inputmode="numeric"') +
+      cp('pvPar', '§ previstos', 'number', e && e.paragrafos, 'Vazio: ' + (med.par || 60) + ' parágrafos, a mediana das prontas.', ' min="1" max="1000"') + cp('pvIt', 'Itens de prova', 'number', e && e.itens, med.it ? 'Vazio: ' + med.it + ', a mediana.' : '', ' min="0" max="1000"') +
+      cp('pvAulas', 'Aulas (minutos)', 'number', e && e.aulas_min, med.aulas ? 'Vazio: ' + Math.round(med.aulas) + ' min, a mediana.' : 'Vazio: sem aulas.', ' min="0" max="5000"') + cp('pvQuando', 'Previsão (mês)', 'month', e && e.quando ? String(e.quando).slice(0, 7) : '') + '</div>' +
+      '<label class="pe-caixa"><input type="checkbox" id="pvCerto"' + (!e || e.numero_certo ? ' checked' : '') + '><span>A unidade vai sair com este número</span></label>' +
+      '<div class="pe-acts"><button class="btn-primary" data-acao="salvaPrev" data-v="' + (e ? e.id : '') + '">' + (e ? 'Salvar' : 'Cadastrar') + '</button><button class="btn-ghost" data-acao="fecharModal">Cancelar</button></div>', true);
+  };
+  PE.ACOES.salvaPrev = function(b){
+    const s = ST.admMat, id = +b.dataset.v || null, t = PE.$('#pvTit').value.trim(), v = PE.$('#pvOnde').value, q = PE.$('#pvQuando').value; if(!t){ PE.toast('Ponha o título.'); PE.$('#pvTit').focus(); return; }
+    const lim = function(c, min, max){ const x = PE.$(c).value, n = Math.round(+x); return x !== '' && isFinite(n) ? Math.max(min, Math.min(max, n)) : null; }, cap = v[0] === 'c' ? capsMat(s).find(function(c){ return c.id === +v.slice(1); }) : null, num = PE.$('#pvNum').value.replace(/\D/g, '').slice(0, 4);
+    const m = { titulo: t, numero: num ? num.padStart(2, '0') : null, capitulo_id: cap ? cap.id : null, module_id: cap ? cap.mid : +v.slice(1) || null, tema: PE.$('#pvTema').value || null, paragrafos: lim('#pvPar', 1, 1000), itens: lim('#pvIt', 0, 1000), aulas_min: lim('#pvAulas', 0, 5000), quando: /^\d{4}-\d{2}$/.test(q) ? q + '-01' : null, numero_certo: PE.$('#pvCerto').checked };
+    if(!id || !linhaEmenta(id) || linhaEmenta(id).numero !== m.numero) m.ordem = +num || 0;
+    if(!id) Object.assign(m, { subject_id: D.SIG_ID[s], origem: 'painel' });
+    b.disabled = true;
+    (id ? B.mudaPrevista(id, m) : B.poePrevista(m)).then(function(){ PE.ACOES.fecharModal(); return B.refaz(); }).then(function(){ window.PlanoPE.toast(id ? 'Prevista salva. Os planos se refazem.' : 'Prevista cadastrada: já entra nos planos de quem tem ' + PE.NOME[s] + '.'); }, function(e){ PE.ACOES.fecharModal(); if(e && e.code === '23505'){ PE.toast('Já existe uma linha com este número e este título.'); return; } falhou(e); });
+  };
+  PE.ACOES.admLiga = function(b){
+    const s = ST.admMat, un = +b.dataset.v, v = b.value, u = (D.UNIDADES[s] || []).find(function(x){ return D.UN_ID[PE.chaveAula(s, x.n)] === un; }); if(!v || !u) return;
+    const m = (D.ESTRUTURA[s] || []).find(function(x){ return x.mod === u.mod; }); b.disabled = true;
+    (v === 'mais' ? B.poePrevista({ subject_id: D.SIG_ID[s], module_id: m ? m.id : null, capitulo_id: u.cap, numero: u.n, titulo: u.t.slice(0, 240), ordem: parseInt(u.n, 10) || 0, unit_id: un, origem: 'painel' }) : B.mudaPrevista(+v, { unit_id: un }))
+      .then(function(){ return B.refaz(); }).then(function(){ window.PlanoPE.toast(v === 'mais' ? 'Certo: ' + s + ' ' + u.n + ' conta como uma unidade a mais.' : 'Ligada. A prevista saiu dos planos, e a unidade ficou no lugar dela.'); }, falhou);
   };
   PE.ACOES.tiraPrev = function(b){
     const p = PE.ADM.previstas.find(function(x){ return idPrev(x) === +b.dataset.v; }); if(!p) return;
     PE.modal(['Próximas unidades', 'Tirar a prevista'], '<p class="pe-lead">"' + esc(p.t) + '" (' + p.sig + ' ' + esc(p.n) + ') sai da lista e de todos os planos. Para voltar atrás, é preciso cadastrar de novo.</p><div class="pe-acts"><button class="btn-primary" data-acao="tiraPrevOk" data-v="' + b.dataset.v + '">Tirar</button><button class="btn-ghost" data-acao="fecharModal">Cancelar</button></div>');
   };
   PE.ACOES.tiraPrevOk = function(b){ b.disabled = true; B.tiraPrevista(+b.dataset.v).then(function(){ PE.ACOES.fecharModal(); return B.refaz(); }).then(function(){ window.PlanoPE.toast('Prevista tirada.'); }, function(e){ PE.ACOES.fecharModal(); falhou(e); }); };
-  PE.ACOES.poePrev = function(b){
-    const s = ST.admMat, t = PE.$('#pvTit').value.trim(); if(!t){ PE.toast('Ponha o título.'); PE.$('#pvTit').focus(); return; }
-    const ns = (D.UNIDADES[s] || []).concat(PE.ADM.previstas.filter(function(p){ return p.sig === s; })).map(function(u){ return parseInt(u.n, 10) || 0; });
-    const lim = function(id, min, max, pad){ const v = Math.round(+PE.$(id).value); return isFinite(v) && PE.$(id).value !== '' ? Math.max(min, Math.min(max, v)) : pad; }, q = PE.$('#pvQuando').value;
-    b.disabled = true;
-    B.poePrevista({ subject_id: D.SIG_ID[s], numero: String(Math.max.apply(null, ns.concat([0])) + 1).padStart(2, '0'), titulo: t, tema: PE.$('#pvTema').value, paragrafos: lim('#pvPar', 1, 1000, null), itens: lim('#pvIt', 0, 1000, 0), quando: /^\d{4}-\d{2}$/.test(q) ? q + '-01' : null, ordem: Math.max.apply(null, ns.concat([0])) + 1, origem: 'painel' })
-      .then(function(){ return B.refaz(); }).then(function(){ window.PlanoPE.toast('Prevista cadastrada: já entra nos planos de quem tem ' + PE.NOME[s] + '.'); }, falhou);
-  };
 
   ADM.tamanho = function(){
     const s = ST.admMat, x = PE.analise(s, null);
@@ -319,7 +350,7 @@
       E.map(function(m){
         return '<tr class="pe-adm-estr-mod"><td colspan="5">' + esc(m.mod) + '</td></tr>' + m.caps.map(function(c){
           const f = FONTE[c.fonte];
-          return '<tr><td>' + esc(c.t) + '</td><td class="dim">' + (c.un.length ? esc(sig + ' ' + c.un.join(', ')) : '<span class="pe-mute">nenhuma ainda</span>') + '</td>' +
+          return '<tr><td>' + esc(c.t) + '</td><td class="dim">' + (c.un.length ? esc(sig + ' ' + c.un.join(', ')) : c.pv.length ? '' : '<span class="pe-mute">nenhuma ainda</span>') + (c.pv.length ? '<span class="pe-mute" style="display:block">previstas: ' + esc(c.pv.join(', ')) + '</span>' : '') + '</td>' +
             '<td>' + (c.ed.length ? '<ul class="pe-adm-estr-ed">' + c.ed.map(function(x){ return '<li><span class="pe-adm-estr-cod">' + esc(x) + '</span>' + esc(titEdital(sig, x)) + '</li>'; }).join('') + '</ul>' : '<span class="pe-mute">sem tópico no edital</span>') + '</td>' +
             '<td>' + (f ? '<span class="pe-tag ' + f[0] + '">' + f[1] + '</span>' : '<span class="pe-mute">—</span>') + '</td>' +
             '<td class="pe-adm-estr-b">' + (c.fonte === 'proposta' ? '<button class="btn-ghost pe-sm" data-acao="admCapOk" data-v="' + c.id + '">Confirmar</button> ' : '') + (c.fonte === 'banco' ? '' : '<button class="btn-ghost pe-sm" data-acao="admCapMuda" data-v="' + c.id + '">Mudar</button>') + '</td></tr>';

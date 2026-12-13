@@ -542,12 +542,17 @@
     if(!mats.length) return '<p class="pe-lead">Você não tem matérias da Falcon no plano, então nada muda sozinho aqui. Cada capítulo da estrutura da Falcon tem prazo, e você estuda pelo seu material.</p>';
     const prev = [], extras = [];
     mats.forEach(function(s){
-      PE.unidadesDe(s, null).forEach(function(u){ if(u.prevista) prev.push(Object.assign({ sig: s }, u)); });
+      PE.unidadesDe(s, null).concat(s === 'HM' ? PE.ADM.previstas.filter(function(p){ return p.hmEmenta; }) : []).forEach(function(u){ if(u.prevista || u.hmEmenta) prev.push(Object.assign({}, u, { sig: s })); });
       (window.PlanoDados.UNIDADES[s] || []).concat(PE.ADM.previstas.filter(function(p){ return p.sig === s; })).forEach(function(u){ if(PE.ehExtra(s, u.n)) extras.push(Object.assign({ sig: s }, u)); });
     });
+    const linha = function(u){ return '<li><span class="sg">' + u.sig + ' ' + u.n + '</span><span>' + esc(u.t) + '</span><span class="m">' + (u.quando ? 'prevista ' + esc(u.quando) : 'em produção') + '</span></li>'; };
+    // por matéria, recolhidas quando são muitas (a ementa inteira de uma matéria passa de 50 unidades)
+    const doGrupo = function(s){
+      const l = prev.filter(function(u){ return u.sig === s; }), k = 'pv:' + s, ab = ST.abrir[k] != null ? ST.abrir[k] : prev.length <= 12; if(!l.length) return '';
+      return '<div class="pe-pv-mat"><button class="pe-pest-ab" data-acao="perAbre" data-v="' + k + '" aria-expanded="' + ab + '"><span class="pe-g-ab' + (ab ? ' on' : '') + '"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 6 15 12 9 18"/></svg></span>' + PE.bolinha(s) + '<span class="n">' + esc(PE.NOME[s]) + '</span></button><span class="pe-mini">' + l.length + (l.length === 1 ? ' unidade' : ' unidades') + '</span></div>' + (ab ? '<ul class="pe-lista">' + l.map(linha).join('') + '</ul>' : '');
+    };
     let h = '<div class="pe-duas"><div class="ini-card"><div class="ini-card-h">Unidades que ainda vão sair<span class="ini-hint">entram sozinhas</span></div>' +
-      '<p class="pe-mini" style="margin:0 0 .5rem">Já estão no plano com o tamanho previsto. Quando a unidade de verdade sair, ela toma o lugar, com os parágrafos e as questões reais, e as datas se ajustam.</p><ul class="pe-lista">' +
-      prev.map(function(u){ return '<li><span class="sg">' + u.sig + ' ' + u.n + '</span><span>' + esc(u.t) + '</span><span class="m">' + (u.quando ? 'prevista ' + esc(u.quando) : 'em produção') + '</span></li>'; }).join('') + '</ul></div>';
+      '<p class="pe-mini" style="margin:0 0 .5rem">' + (prev.length ? 'Já estão no plano com o tamanho previsto. Quando a unidade de verdade sair, ela toma o lugar, com os parágrafos, as aulas e as questões reais, e as datas se ajustam.' : 'Todas as unidades das suas matérias da Falcon já saíram.') + '</p>' + mats.map(doGrupo).join('') + '</div>';
     h += '<div class="ini-card"><div class="ini-card-h">Unidades que você pode mover ou tirar</div><p class="pe-mini" style="margin:0 0 .5rem">Estas são opcionais. Escolha perto de qual tema elas entram, ou tire do seu plano.</p><ul class="pe-lista">' +
       extras.map(function(u){
         const k = PE.chaveUn(u.sig, u.n), mv = (a.moverExtra || {})[k], fora = mv === 'fora', onde = fora ? null : mv || (window.PlanoDados.UNID_MACRO[u.sig] || {})[u.n] || u.macro;
@@ -590,7 +595,7 @@
   const ABRIR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>';
   PE.botaoUnidade = function(g){
     if(g.publicada && g.url) return '<a class="pe-abrir-un" href="' + esc(g.url) + '" target="_blank" rel="noopener" title="abre a unidade numa aba nova">' + ABRIR + 'Abrir a unidade</a>';
-    return '<span class="pe-abrir-un off" aria-disabled="true" title="' + (g.prevista ? 'unidade prevista: entra no plano quando sair' : 'a unidade ainda não foi publicada na Falcon') + '">ainda não publicada</span>';
+    return '<span class="pe-abrir-un off" aria-disabled="true" title="' + (g.prevista ? 'a unidade ainda vai sair' : 'a unidade ainda não foi publicada na Falcon') + '">ainda não publicada</span>';
   };
   // grupos da sessão. v7 (R7-14): as sessões fixas (revisão da semana, folha em branco) vêm da F1 com os passos
   // a sessão que não foi feita (não deu, ou passou sem marcar) mostra o que estava planejado
@@ -1037,7 +1042,7 @@
       ts.forEach(function(t){ String(t.cod && t.tipo !== 'brainstorm' && t.tipo !== 'discursiva' ? t.cod : t.macro || '').split(', ').forEach(function(c){ if(c && PE.macroDe(c) && cs.indexOf(c) < 0) cs.push(c); }); });
       return cs.map(function(c){ const m = PE.macroDe(c); return '<button class="pe-pill" data-acao="abrirTema" data-v="' + sig + '|' + c + '" title="' + esc(c + ' ' + m.t) + '"><b>' + c + '</b>' + esc(m.t) + '</button>'; }).join('');
     };
-    const itensDe = function(g){ return g.un && PE.itensUn ? PE.itensUn(sig, g.un) : null; };
+    const itensDe = function(g){ return g.un && PE.unReal(sig, g.un) ? PE.itensUn(sig, g.un) : null; };   // só o que está na plataforma: na prevista, um traço
     const num = function(v){ return v == null ? '<span class="dim">—</span>' : v; };
     let tot = 0;
     h += '<div class="pe-tabwrap"><table class="pe-tab pe-estrut"><thead><tr><th>Módulo e unidade</th><th class="n">Horas no plano</th><th class="n">Itens: todas as provas</th><th class="n">Últimas 10</th><th class="n">Últimas 5</th></tr></thead><tbody>' +
