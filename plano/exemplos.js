@@ -85,7 +85,7 @@
     if(!a.banco && !Object.keys(a.falcon || {}).some(function(s){ return a.falcon[s]; })) return n;
     const P = PE.montarMeta(a);
     P.dias.forEach(function(d){ if(d.data >= PE.HOJE) return; d.sessoes.forEach(function(s){ s.itens.forEach(function(i){
-      const t = i.t, q = t.itens ? Math.round(t.itens * i.min / (t.min || 1)) : 0; if(!q || ['questoes', 'itens', 'diag'].indexOf(t.tipo) < 0) return;
+      const t = i.t, q = t.itens ? Math.round(t.itens * i.min / (t.min || 1)) : 0; if(!q || t.refaz || ['questoes', 'itens', 'diag'].indexOf(t.tipo) < 0) return;   // t.refaz: as mesmas questões, de novo
       const id = t.un ? D.UN_ID[t.sig + ' ' + t.un] || D.UN_ID[(PE.SIG[t.sig] || t.sig) + ' ' + t.un] : null, p = acerto(t.sig, t.macro || t.un);
       if(id) soma2(n.un, id, q, p); if(t.macro && (id || a.banco)) soma2(n.tema, t.macro, q, p);
     }); }); });

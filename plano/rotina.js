@@ -61,8 +61,10 @@
     h += '<div class="pe-hoje"><div class="pe-hoje-h"><span class="s-label">Seu plano</span><h3>Hoje' + (tot ? ' · ' + hm(tot) : '') + '</h3><span class="ini-hint" style="margin-left:auto">' + esc(PE.faseDe(P, PE.HOJE).nome) + '</span></div>';
     h += PE.ontemHtml();
     if(PE.aviso) h += '<div class="pe-aviso" style="margin:.4rem 0 .6rem"><div>' + esc(PE.aviso) + '</div></div>';
+    h += PE.diagAviso(a, P);
     if(a.pedido.status === 'revisao') h += '<p class="pe-mini pe-perfil">A diretora está revisando o seu plano. Se quiser, já pode começar: o que você marcar aqui conta.</p>';
     else if(PE.ehAvancado(a)) h += '<p class="pe-mini pe-perfil">Segunda passada: primeiro o diagnóstico de cada tema, sem estudar antes; depois, a revisão vai para onde você errou.</p>';
+    else if(PE.jaVisto(a)) h += '<p class="pe-mini pe-perfil">O plano segue de onde você estava: o que você já tinha estudado volta nas revisões.</p>';
     if(a.inicio > PE.HOJE) h += '<div class="pe-aviso" style="margin:.4rem 0 .6rem"><div><b>Seu plano começa ' + PE.dataLonga(a.inicio).toLowerCase() + '</b>, a data que você escolheu. Até lá, nada atrasa: o primeiro dia é o seu primeiro dia de estudo, não o dia em que o plano ficou pronto.</div></div>';
     else if(!hoje || !hoje.sessoes.length) h += '<p class="pe-lead" style="margin:.4rem 0">' + (hoje && hoje.folga ? esc(hoje.folga.nome) + '. Bom descanso.' : P.fim < PE.HOJE ? 'Você chegou ao fim deste plano.' : 'Hoje é livre na sua grade.') + '</p>';
     if(hoje && hoje.sessoes.length) h += hoje.sessoes.map(function(s, i){ return PE.linhaTarefa(PE.HOJE, s, i, hoje, { marcar: true }); }).join('');

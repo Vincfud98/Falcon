@@ -259,7 +259,7 @@
     return (a.flash === 'nao' ? '30 min de folha em branco no começo de cada dia. ' :
         'Flashcards todo dia (' + hm(ft.pilha) + ' da pilha + ' + hm(ft.folga) + ' de folga, ' + (fq === 'fim' ? 'depois de estudar' : fq === 'duas' ? 'no começo e 15 min no fim' : fq === 'cab' ? 'no começo do dia' : 'no começo do dia e, nos dias de 6 h ou mais, também 15 min no fim') + '), inclusive nas suas datas e nos feriados em que você não estuda: nesses dias, só a revisão. ') +
       'Idiomas em todos os dias de estudo (nenhum fica mais de 2 dias sem aparecer) e as matérias no meio. ' +
-      (rv.min ? 'A revisão da semana (' + hm(rv.min) + ') fica no seu último dia de estudo, ' + PE.DIAS[rv.dia].toLowerCase() + '. ' : 'Com flashcards, não há dia de revisão da semana: a revisão é diária, nos cards, e no fim de cada bloco entram de 1 a 3 sessões de revisão. ') +
+      (rv.min ? 'A revisão da semana (' + hm(rv.min) + ') fica no seu último dia de estudo, ' + PE.DIAS[rv.dia].toLowerCase() + '. ' : 'Com flashcards, não há dia de revisão da semana: a revisão é diária, nos cards, e no fim de cada bloco entram de 1 a 3 sessões de revisão e todas as questões de prova do bloco. ') +
       (PER[a.periodo] ? 'Nos dias com dois horários, a matéria mais densa fica ' + PER[a.periodo] + ', quando você disse que rende mais. ' : '') +
       'O cinza é trabalho e compromisso: o plano não usa essas horas.';
   };
@@ -279,13 +279,15 @@
     const ped = a.pedido;
     let t = '<p>' + (nome ? esc(nome) + ', este' : 'Este') + ' plano foi montado com o que você contou no formulário, a partir do método do diplomata Marcílio Falcão, e ' + (ped.status === 'liberado' && ped.por !== 'liberação automática' ? 'revisado pela diretora pedagógica, Andrea Marinho.' : 'passa pela revisão da diretora pedagógica, Andrea Marinho.') + '</p>';
     const avc = PE.ehAvancado(a);
+    const jv = PE.jaVisto(a);
+    if(jv && !jv.volta) t += '<p>Você não começa do zero: o plano segue de onde você está. ' + PE.jaLinhas(a).slice(0, 4).map(function(x){ return 'Em ' + esc(x[0]) + ', ' + esc(x[1]); }).join('; ') + (PE.jaLinhas(a).length > 4 ? '; e assim nas outras que você marcou' : '') + '. ' + (jv.como === 'diag' ? 'Antes, um teste rápido do que você já estudou mostra o que precisa voltar para a leitura.' : 'O que você já estudou volta nas revisões e nas questões de prova de cada bloco.') + '</p>';
     if(avc) t += '<p>Como você já passou pelo edital, o plano não manda começar lendo as unidades. Ele começa pelo diagnóstico de cada tema: itens de provas passadas, sem estudar antes. Onde você acerta, o plano revisa (o Caderno, os flashcards e os itens); onde você erra, ele põe mais tempo.</p>';
     t += '<p>' + (comF.length ? 'Em ' + esc(lista(comF)) + (avc ? ', a base da revisão são as unidades da Falcon, com as aulas no lugar delas. ' : ', você estuda pelas unidades da Falcon: o tempo de cada unidade é a leitura no seu ritmo mais a duração real das aulas, na ordem em que aparecem. ') : '') +
       (semF.length ? 'Em ' + esc(lista(semF)) + ', o plano segue os capítulos da estrutura curricular da Falcon: cada capítulo tem um prazo para você estudar pelo ' + esc(a.material || 'seu material') + ((a.cursos || []).length ? ' e pelos cursos que você marcou' : '') + ', na proporção do que os temas do edital ligados a ele caem na prova.' : '') + '</p>';
     t += '<p>Com ' + hm(PE.horasSemana(a) * 60) + ' por semana, ' + (a.modo === 'ciclos' ? 'em ' + PE.ciclosDe(a).length + (PE.ciclosDe(a).length === 1 ? ' ciclo' : ' ciclos') : 'com todas as matérias juntas') + ', o plano fecha em ' + PE.mesAno(P.fim) + '. ' +
       'Para situar a caminhada: segundo o ' + esc(PE.GUIA.frases().mediaPg) + ', quem passou levou em média ' + esc(PE.GUIA.frases().media) + ', contando quem começou do zero. Cada pessoa tem o seu tempo, e este plano é feito para o seu. <a class="pe-link" data-acao="guiaVer">Veja onde você está entre os aprovados</a>. ' +
       (acel.length ? 'Você já sai na frente: ' + acel.join(' e ') + '. ' : 'Quem já lê bem em inglês ou traz base da graduação costuma andar mais rápido. ') +
-      (avc ? 'Agora o que decide é a constância e o tempo posto nos temas que mais custaram pontos. O plano se refaz sempre que a vida muda.</p>' : 'E quem começa do zero tem uma vantagem: não tem vícios de estudo para desfazer. O que decide é a constância, e o plano se refaz sempre que a vida muda.</p>');
+      (avc ? 'Agora o que decide é a constância e o tempo posto nos temas que mais custaram pontos. O plano se refaz sempre que a vida muda.</p>' : jv ? 'O que decide agora é a constância, e o plano se refaz sempre que a vida muda.</p>' : 'E quem começa do zero tem uma vantagem: não tem vícios de estudo para desfazer. O que decide é a constância, e o plano se refaz sempre que a vida muda.</p>');
     t += '<p class="pe-mini">Como usar: esta página mostra o plano por dentro, e o <b>Cronograma</b>, o caminho inteiro no tempo. Dúvida, fale com o mentor; para conversar com a Andrea, use o agendamento.</p>';
     return '<div class="pe-boas' + (temVid ? '' : ' so-texto') + '">' + vid + '<div class="pe-boas-t"><div class="pe-row"><span class="card-label">Boas-vindas</span><button class="pe-sec-acao pe-link" data-acao="secAbre" data-v="' + k + '" aria-expanded="true">recolher</button></div><h3 class="card-title">' + (temVid ? 'O seu plano, explicado pela Andrea' : 'Como o seu plano foi feito') + '</h3>' + t + '</div></div>';
   }
@@ -355,21 +357,42 @@
 
   // diagnóstico (retorno 2, ponto 13): as primeiras tarefas de quem já fez prova; no fim, os acertos refazem os pesos
   function diagHtml(a, P){
-    if(!PE.fezProva(a)) return '';
-    const fe = PE.feitoPorTarefa(P), ts = [];
+    if(!PE.temDiag(a)) return '';
+    const pm = PE.diagPorMateria(a, P), ts = [];
     Object.keys(P.filas).forEach(function(s){ if(s.charAt(0) !== '_') (P.filas[s] || []).forEach(function(t){ if(t.tipo === 'diag') ts.push(t); }); });
-    if(!ts.length) return '';
+    if(!ts.length && !(pm && pm.prontas.length)) return '';
     const ok = ts.filter(function(t){ return PE.diagFeito(a, t); }).length, itens = ts.reduce(function(x, t){ return x + t.itens; }, 0), pronto = ok === ts.length;
     const mats = []; ts.forEach(function(t){ if(mats.indexOf(t.sig) < 0) mats.push(t.sig); });
     const res = PE.diagSoma(a, ts);
     let h = '<div class="ini-card pe-diag"><div class="ini-card-h">Diagnóstico<span class="ini-hint">' + ok + ' de ' + ts.length + ' temas feitos</span></div>' +
       '<p class="pe-lead" style="margin:0 0 .7rem;font-size:.86rem">As primeiras tarefas de cada matéria: ' + itens + ' itens de provas passadas, até 35 por tema, sem estudar antes. ' + (a.banco ? 'As questões que você já respondeu na Falcon contam e não se repetem. ' : '') + 'O resultado mostra onde você já está bem e onde o plano deve pôr mais tempo.</p>' +
       '<div class="pe-diag-m">' + mats.map(function(s){ const r = res[PE.SIG[s] || s]; return '<span class="pe-chip"><span class="sw" style="background:' + PE.COR[s] + '"></span>' + s + (r ? ' · ' + Math.round(r.a / r.n * 100) + '%' : '') + '</span>'; }).join('') + '</div>';
+    if(pm) return h + diagMaterias(a, pm) + '</div>';
     if(a.diagAplicado) h += '<p class="pe-mini" style="margin:.8rem 0 0">Plano atualizado com os seus acertos em ' + PE.dataCurta(a.diagAplicado) + '. Os pesos das matérias já usam o diagnóstico.</p>';
     else h += '<div class="pe-acts" style="margin-top:.9rem"><button class="btn-primary pe-sm" data-acao="diagAplica"' + (pronto ? '' : ' disabled') + '>Atualizar o plano com os meus dados</button>' + (pronto ? '' : '<span class="pe-mini" style="align-self:center">O botão acende quando todos os temas estiverem feitos. Contam as questões que você responde no Banco e nas unidades.</span>') + '</div>';
     return h + '</div>';
   }
-  PE.ACOES.diagAplica = function(){ const a = PE.A(); a.diagRes = PE.diagSoma(a); a.diagAplicado = PE.HOJE; PE.recalcular('Os pesos das matérias agora usam os seus acertos no diagnóstico.'); window.scrollTo(0, 0); };
+  // quem já tinha estudado testa o que estudou: cada matéria que fecha o teste atualiza o plano (o tema fraco volta para a leitura)
+  const emLista = function(n){ return n.length > 1 ? n.slice(0, -1).join(', ') + ' e ' + n[n.length - 1] : n[0] || ''; };
+  const nomesMat = function(l){ return emLista(l.map(function(s){ return PE.NOME[s]; })); };
+  function diagMaterias(a, pm){
+    const c = (PE.ADM.t2Limites || {}).calma || 60;
+    return (pm.prontas.length ? '<div class="pe-acts" style="margin-top:.9rem"><button class="btn-primary pe-sm" data-acao="diagMaterias">Atualizar o plano com o meu resultado</button><span class="pe-mini" style="align-self:center">Teste pronto em ' + esc(nomesMat(pm.prontas)) + '.</span></div>' : '') +
+      '<p class="pe-mini" style="margin:.8rem 0 0">' + (pm.aplicadas.length ? 'O resultado de ' + esc(nomesMat(pm.aplicadas)) + ' já está no plano. ' : '') + (pm.faltam.length ? 'Quando você terminar os temas de uma matéria, o botão aparece: o tema com menos de ' + c + '% de acerto volta para a leitura, e os outros ficam na revisão.' : '') + '</p>';
+  }
+  // o aviso na Rotina, no dia em que o teste de uma matéria fica pronto
+  PE.diagAviso = function(a, P){
+    const pm = PE.diagPorMateria(a, P); if(!pm || !pm.prontas.length) return '';
+    return '<div class="pe-aviso at" style="margin:.4rem 0 .6rem"><div><b>O teste de ' + esc(nomesMat(pm.prontas)) + ' está pronto.</b> O plano pode usar o resultado agora. <a class="pe-link" data-acao="diagMaterias">Atualizar o plano</a></div></div>';
+  };
+  PE.ACOES.diagMaterias = function(){
+    const a = PE.A(), pm = PE.diagPorMateria(a, PE.P); if(!pm || !pm.prontas.length) return;
+    const v = PE.diagAplicaMaterias(a, pm.prontas), n = v.length;
+    PE.recalcular('O plano usou o seu teste de ' + nomesMat(pm.prontas) + (n ? ': ' + (n === 1 ? 'volta para a leitura ' + v[0] : 'voltam para a leitura ' + (n > 4 ? n + ' temas, entre eles ' + emLista(v.slice(0, 3)) : emLista(v))) : ': você foi bem em todos os temas, e eles ficam só na revisão') + '.'); window.scrollTo(0, 0);
+  };
+  PE.ACOES.diagAplica = function(){
+    const a = PE.A();
+    a.diagRes = PE.diagSoma(a); a.diagAplicado = PE.HOJE; PE.recalcular('Os pesos das matérias agora usam os seus acertos no diagnóstico.'); window.scrollTo(0, 0); };
 
   // a ficha de cada matéria (retorno 2, ponto 1; como a "Ficha Política Internacional" do dono)
   function fichaHtml(a, P){
@@ -388,8 +411,8 @@
     h += '<span class="pe-rot">Cronograma</span><div class="pe-tabwrap"><table class="pe-tab"><thead><tr><th>Conteúdo</th><th>Início</th><th>Fim</th><th class="n">Dias de estudo</th><th class="n">Horas</th><th class="n">Feito</th></tr></thead><tbody>' +
       mods.map(function(m){ const pc = pctDe(m.tarefas); return '<tr><td>' + esc(m.t) + '</td><td>' + PE.dataCurta(m.ini) + '</td><td>' + PE.dataCurta(m.fim) + '</td><td class="n">' + diasDe(m.tarefas) + '</td><td class="n">' + dec(m.min / 60, 0) + ' h</td><td class="n' + (pc >= 100 ? ' pe-verde' : '') + '">' + pc + '%</td></tr>'; }).join('') + '</tbody></table></div>';
     // etapas
-    const fila = P.filas[s] || [], et = [['leitura', 'Leitura das unidades'], ['aula', 'Aulas das unidades'], ['questoes', 'Questões das unidades'], ['topico', 'Blocos pelo material'], ['itens', 'Itens de prova por tema'], ['brainstorm', 'Discursivas: brainstorm'], ['discursiva', 'Discursivas: texto inteiro'], ['diag', 'Diagnóstico'], ['lista', 'Provas antigas'], ['redacao', 'Discursivas de Português'], ['revbloco', 'Revisões de fim de bloco']];
-    const ets = et.map(function(e){ const ts = fila.filter(function(t){ return t.tipo === e[0] && P.quando[t.id]; }); return ts.length ? { n: e[1], tot: ts.length, ok: ts.filter(function(t){ return (fe[t.id] || 0) >= t.min; }).length } : null; }).filter(Boolean);
+    const fila = P.filas[s] || [], et = [['leitura', 'Leitura das unidades'], ['aula', 'Aulas das unidades'], ['questoes', 'Questões das unidades'], ['topico', 'Blocos pelo material'], ['itens', 'Itens de prova por tema'], ['brainstorm', 'Discursivas: brainstorm'], ['discursiva', 'Discursivas: texto inteiro'], ['diag', 'Diagnóstico'], ['lista', 'Provas antigas'], ['redacao', 'Discursivas de Português'], ['revbloco', 'Revisões de fim de bloco'], ['refaz', 'Questões de prova dos blocos, de novo']];
+    const ets = et.map(function(e){ const ts = fila.filter(function(t){ return (t.refaz ? 'refaz' : t.tipo) === e[0] && P.quando[t.id]; }); return ts.length ? { n: e[1], tot: ts.length, ok: ts.filter(function(t){ return (fe[t.id] || 0) >= t.min; }).length } : null; }).filter(Boolean);
     const revs = P.fases.filter(function(f){ return f.tipo === 'revisao' && (f.mats || []).indexOf(s) >= 0; });
     h += '<span class="pe-rot">Etapas</span><div class="pe-etapas">' + ets.map(function(e){ return '<div class="pe-etapa"><b>' + e.ok + '<small> / ' + e.tot + '</small></b><span>' + esc(e.n) + '</span><i><em style="width:' + Math.round(e.ok / e.tot * 100) + '%"></em></i></div>'; }).join('') +
       revs.map(function(f){ return '<div class="pe-etapa"><b style="font-size:1rem">' + PE.dataCurta(f.ini) + '</b><span>' + esc(f.nome) + '</span><i><em style="width:' + (PE.HOJE > f.fim ? 100 : 0) + '%"></em></i></div>'; }).join('') + '</div>';
@@ -494,7 +517,7 @@
     adm = !!adm;
     const ops = ['HB', 'HM', 'PI', 'GEO', 'ECO', 'DIR', 'DIP', 'LP', 'LPL'].filter(function(s){ return PE.noPlano(a, s) || s === sig; });
     const an = P.filas._an[sig], fila = P.filas[sig] || [], rev = M.filaRevisao(sig, fila, an.pesos);
-    const minDe = function(c){ return fila.filter(function(t){ return t.macro === c && t.tipo !== 'discursiva'; }).reduce(function(x, t){ return x + t.min; }, 0); };
+    const minDe = function(c){ return fila.filter(function(t){ return t.macro === c && t.tipo !== 'discursiva' && !t.refaz; }).reduce(function(x, t){ return x + t.min; }, 0); };
     const revDe = function(c){ const r = rev.find(function(t){ return t.macro === c; }); return r ? r.min : 0; };
     const k = PE.ADM.coef, maxP = Math.max.apply(null, an.pesos.map(function(x){ return x.P; }));
     let h = '<div class="seg" style="margin-bottom:.9rem;flex-wrap:wrap">' + ops.map(function(s){ return '<button class="seg-btn' + (s === sig ? ' is-active' : '') + '" data-acao="verMacro" data-v="' + s + '">' + (s === 'LP' ? 'LP gramática' : s === 'LPL' ? 'LP leitura' : s) + '</button>'; }).join('') + '</div>';
@@ -544,8 +567,8 @@
       ['Contra o sono', 'Bateu o sono no meio da leitura? Levante e suba um lance de escadas dez vezes, depois volte para o mesmo parágrafo.', '', ''],
       ['Flashcards', a.flash === 'anki' ? 'Você usa o Anki: o plano reserva ' + PE.minFlash(a) + ' min por dia (' + a.cartoes + ' cartões a ' + a.segCarta + ' s). Se a pilha crescer, atualize nos ajustes.' : a.flash === 'falcon' ? 'O tempo dos flashcards segue a sua pilha do dia (1 min por cartão, entre 20 min e 1 h). Hoje: ' + PE.minFlash(a) + ' min.' : 'Você não usa flashcards. Se começar, o tempo entra sozinho no fim do dia.', '', ''],
       // v4: com flashcards não há revisão da semana (decisão 1 do retorno 3); fica a do fim do bloco
-      a.flash !== 'nao' ? ['Revisão do fim do bloco', 'No fim de cada bloco, o plano reserva de 1 a 3 sessões, conforme o tamanho dele: revisar o Caderno do bloco, testar os flashcards do bloco e resolver as questões. Primeiro escreva de memória; só depois confira. O esforço de lembrar é o que fixa.', '', '']
-        : ['Revisão da semana', 'Primeiro escreva de memória o que estudou; só depois abra o Caderno para conferir. O esforço de lembrar é o que fixa. No fim de cada bloco, o plano ainda reserva de 1 a 3 sessões para revisar o bloco inteiro.', '', ''],
+      a.flash !== 'nao' ? ['Revisão do fim do bloco', 'No fim de cada bloco, o plano reserva de 1 a 3 sessões, conforme o tamanho dele, para revisar o Caderno e testar os flashcards do bloco: primeiro escreva de memória, só depois confira. Em seguida vêm todas as questões de prova do bloco, também as que você já resolveu. Resolver de novo é o que fixa.', '', '']
+        : ['Revisão da semana', 'Primeiro escreva de memória o que estudou; só depois abra o Caderno para conferir. O esforço de lembrar é o que fixa. No fim de cada bloco, o plano ainda reserva de 1 a 3 sessões para revisar o bloco inteiro e, em seguida, todas as questões de prova dele, também as que você já resolveu.', '', ''],
       // anotação da reunião (caminho do iniciante): a diferença entre método e técnica, como nos documentos do Marcílio
       ['Método e técnica', 'O método é o caminho inteiro do estudo, e ele fica: estudar o tema, organizar no Caderno, revisar, testar com questões e voltar em camadas. As técnicas são as ferramentas de cada etapa (o caderno, os flashcards, a folha em branco, o pomodoro), e podem mudar. Comece pelas simples e não use todas ao mesmo tempo. Se uma não servir para você, troque em "Ajustar o plano".', '', '']
     ];
@@ -713,7 +736,7 @@
       (P.filas[s] || []).forEach(function(t){
         if(!P.quando[t.id]) return;
         if(t.un) un[s + t.un] = 1; else if(t.cap != null) cap[s + t.cap] = 1;
-        if(t.itens) itens += t.itens;
+        if(t.itens && !t.refaz) itens += t.itens;   // as da revisão do bloco são as mesmas questões, de novo
         min += t.min || 0;
       });
     });
@@ -886,11 +909,11 @@
         const i = l.indexOf(r), ab = aberto(r, i), us = r.uns || [], semData = !r.ini, nomeC = r.previstas ? 'Unidades que ainda vão sair' : r.cap || r.mod || '';
         h += '<div class="pe-pest-l' + (semData ? ' fora' : '') + (r.ini && r.ini <= PE.HOJE && r.fim >= PE.HOJE ? ' agora' : '') + (ab ? ' aberto' : '') + '"><span class="c"><span>' + esc(nomeC) + '</span>' +
           (us.length ? '<button class="pe-pest-ab" data-acao="perAbre" data-v="' + esc(ch(r, i)) + '" aria-expanded="' + ab + '"><span class="pe-g-ab' + (ab ? ' on' : '') + '"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 6 15 12 9 18"/></svg></span>' + us.length + (us.length === 1 ? ' unidade' : ' unidades') + '</button>' : '') + '</span>' +
-          '<span class="d">' + (semData ? '<span class="pe-mini">' + (r.previstas ? 'quando saírem' : 'leitura complementar') + '</span>' : quando(r)) + '</span>' +
+          '<span class="d">' + (semData ? '<span class="pe-mini">' + (r.ja ? 'você já tinha estudado' : r.previstas ? 'quando saírem' : 'leitura complementar') + '</span>' : quando(r)) + '</span>' +
           '<span class="e">' + ((r.ed || []).length ? r.ed.map(function(c){ return '<span class="pe-ed-c" title="' + esc(c + ' ' + edTit(c)) + '">' + esc(PE.edRotulo(c, 52)) + '</span>'; }).join('') : '<span class="pe-mini">' + (r.previstas ? 'o tópico entra quando a unidade sair' : 'sem tópico do edital') + '</span>') +
           '</span></div>';   // v7: a ligação "proposta" só se vê no Admin
         if(ab) us.forEach(function(u){
-          h += '<div class="pe-pest-u' + (u.ini && u.ini <= PE.HOJE && u.fim >= PE.HOJE ? ' agora' : '') + '"><span class="c"><i>' + esc(sigla + ' ' + u.un) + '</i><span>' + esc(u.titulo) + '</span></span><span class="d">' + (u.ini ? quando(u) : '<span class="pe-mini">' + (u.publicada ? 'leitura complementar' : 'quando sair') + '</span>') + '</span>' +
+          h += '<div class="pe-pest-u' + (u.ini && u.ini <= PE.HOJE && u.fim >= PE.HOJE ? ' agora' : '') + '"><span class="c"><i>' + esc(sigla + ' ' + u.un) + '</i><span>' + esc(u.titulo) + '</span></span><span class="d">' + (u.ini ? quando(u) : '<span class="pe-mini">' + (u.ja ? 'você já tinha estudado' : u.publicada ? 'leitura complementar' : 'quando sair') + '</span>') + '</span>' +
             '<span class="e">' + PE.botaoUnidade({ url: PE.urlUn(sg, u.un), publicada: u.publicada, prevista: !PE.unReal(sg, u.un) }) + '</span></div>';
         });
       });

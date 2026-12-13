@@ -557,14 +557,17 @@
     if(a.trabalho === 'integral') fiz.push(['O seu trabalho', 'Você trabalha em tempo integral. Os dias úteis têm sessões curtas e o fim de semana concentra as tarefas longas, como as discursivas inteiras.']);
     else if(a.trabalho === 'meio') fiz.push(['O seu trabalho', 'Você trabalha meio período. O plano usa o período livre para as tarefas mais pesadas e deixa as leituras leves para as pontas.']);
     else if(a.trabalho === 'nao') fiz.push(['O seu tempo', 'Você não trabalha agora. O plano aproveita as horas, mas guarda pausas e um dia sem estudo novo: render bem por anos vale mais que render muito por semanas.']);
-    fiz.push(['Por onde você parte', nivel + '. ' + (a.modo === 'integrado' ? 'Por isso o plano é integrado: todas as matérias andam juntas.' : a.ciclosModo === 'meus' ? 'O plano segue os ciclos que você montou.' : 'Por isso o plano segue o Ciclo Ubique: poucas matérias por vez.')]);
+    const jv = PE.jaVisto(a);
+    if(jv || a.ponto === 'volta') fiz.push(['De onde você segue', !jv ? 'Você já estudou o edital inteiro e quer passar por tudo de novo. Cada matéria começa pelo diagnóstico, para pôr mais tempo onde você errar.' : jv.volta ? 'Você já estudou o edital inteiro. O plano faz o diagnóstico de cada tema e só devolve para a leitura o que não ficou; o resto volta nas revisões e nas questões de prova.' :
+      'Você não começa do zero. ' + PE.jaLinhas(a).map(function(x){ return 'Em ' + x[0] + ', ' + x[1]; }).slice(0, 5).join('; ') + (PE.jaLinhas(a).length > 5 ? '; e assim nas outras que você marcou' : '') + '. O que você já estudou volta nas revisões e nas questões de prova de cada bloco.']);
+    fiz.push(['Por onde você parte', (nivel ? nivel + '. ' : '') + (a.modo === 'integrado' ? 'Por isso o plano é integrado: todas as matérias andam juntas.' : a.ciclosModo === 'meus' ? 'O plano segue os ciclos que você montou.' : 'Por isso o plano segue o Ciclo Ubique: poucas matérias por vez.')]);
     // v7: o tipo do plano é um só texto (PE.promessaPlano); aqui, só o nome dele e onde ler
     const P0 = PE.P || {};
     fiz.push(['O tipo do seu plano', promessa(a, P0).titulo + '. ' + (ehPrazo(a, P0) ? 'Você deu a data de chegada, e o plano pôs cada matéria no calendário até lá.' : 'Você escolheu andar no seu passo, e o plano mediu quanto tempo você leva em cada tarefa.') + ' A página "O seu plano" conta o que você vai conseguir com ele.']);
     const ult = (a.provas || []).slice(-1)[0];
     if(ult){
       const ns = ult.notas || {}, baixas = PE.MATS_PROVA.filter(function(s){ return ns[s] != null && ns[s] < 50; });
-      fiz.push(['As suas provas', 'Você fez o CACD ' + (a.provas || []).map(function(p){ return p.ano; }).join(' e ') + '. As notas por matéria da última prova entraram no tempo de cada matéria' + (baixas.length ? ': ' + baixas.map(nomeMat).join(', ') + ' ganharam mais horas, porque ficaram abaixo de 50%.' : '.') + (a.nivel !== 'nunca' ? ' E cada ciclo começa por um diagnóstico de questões de prova, sem estudar antes, para pôr o tempo onde ele rende mais.' : '')]);
+      fiz.push(['As suas provas', 'Você fez o CACD ' + (a.provas || []).map(function(p){ return p.ano; }).join(' e ') + '. As notas por matéria da última prova entraram no tempo de cada matéria' + (baixas.length ? ': ' + baixas.map(nomeMat).join(', ') + ' ganharam mais horas, porque ficaram abaixo de 50%.' : '.') + (a.nivel !== 'nunca' && PE.temDiag(a) && !PE.jaVisto(a) ? ' E cada ciclo começa por um diagnóstico de questões de prova, sem estudar antes, para pôr o tempo onde ele rende mais.' : '')]);
     }
     if(a.periodo) fiz.push(['O seu melhor horário', T.especificidade.periodo[a.periodo]]);
     const id2 = a.idiomaProva === 'nsei' ? 'o segundo idioma' : PE.NOME[a.idiomaProva];
@@ -1102,7 +1105,8 @@
     const prox = [['A próxima revisão da semana', ['REV']], ['A próxima evocação', ['EVO']], ['A próxima revisão do fim do bloco', ['revbloco']], ['A próxima revisão do ciclo', ['revisao']]].map(function(x){ const p = proximaRevisao(P, de, P.fim, x[1]); return p ? { t: x[0], p: p } : null; }).filter(Boolean);
     const cards = prox.map(function(x){ return '<div class="p7-rev"><div class="p7-rev-cab"><b>' + esc(x.t) + '</b><span>' + PE.dataCurta(x.p.data) + ' · ' + hm(x.p.g.min) + '</span></div><p>' + esc(x.p.g.titulo) + (x.p.g.det ? ': ' + esc(x.p.g.det) : '') + '</p>' + passos(x.p.g) + '</div>'; });
     const sub = '<h3 class="p4-h3">O que revisar, passo a passo</h3><p>' + esc(R.passos) + '</p>', segue = '<span class="p4-rot">Revisões · continuação</span>';
-    const alt = mede([abre + fl, segue, sub].concat(cards)), folhas = [[abre + fl]]; let usado = alt[0];
+    // a regra dos flashcards vai na mesma folha se couber; se não, abre a folha seguinte
+    const alt = mede([abre + fl, segue, sub].concat(cards)), cabe = !fl || alt[0] <= UTIL, folhas = cabe ? [[abre + fl]] : [[abre], [segue, fl]]; let usado = cabe ? alt[0] : alt[1] + mede([fl])[0];
     cards.forEach(function(c, i){
       const h = alt[3 + i] + (i === 0 ? alt[2] : 0);
       if(usado + h + (TEMA === 'caderno' ? PA : 0) > UTIL){ folhas.push([segue]); usado = alt[1]; }
@@ -1207,7 +1211,7 @@
   function periodoEstudo(a, P){
     const ordem = ORDEM_MATS.filter(function(s){ return (PER[s] || []).length; });
     if(!ordem.length) return [];
-    const pass = TEMA === 'passaporte', datas = function(x){ return x.ini ? PE.dataCurta(x.ini) + ' a ' + PE.dataCurta(x.fim) : '<span class="p4-dim">sem data</span>'; }, n = function(x){ return x.ini ? x.dias : ''; };
+    const pass = TEMA === 'passaporte', datas = function(x){ return x.ini ? PE.dataCurta(x.ini) + ' a ' + PE.dataCurta(x.fim) : '<span class="p4-dim">' + (x.ja || (x.linhas && x.linhas.every(function(r){ return r.ja; })) ? 'já estudado' : 'sem data') + '</span>'; }, n = function(x){ return x.ini ? x.dias : ''; };
     const cab = [{ t: 'Módulo, capítulo e unidade' }, { t: 'Período', n: 1 }, { t: 'Dias', n: 1 }, { t: 'Tópicos do edital' }];
     const blocos = ordem.map(function(s){
       const grupos = []; let k = 0;

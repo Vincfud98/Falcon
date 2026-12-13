@@ -38,6 +38,7 @@
     if(t.tipo === 'diag') return { k: 'g:diag', label: 'Diagnóstico por tema' };
     if(t.tipo === 'brainstorm' || t.tipo === 'discursiva') return { k: 'b:' + (t.mod || ''), label: 'Discursivas: brainstorm' + (t.tipo === 'discursiva' ? ' e texto' : '') };
     if(t.tipo === 'topico') return { k: 'e:' + t.id, label: (t.parcial ? 'Completar ' : 'Estudar ') + t.titulo + ' pelo material' };
+    if(t.refaz) return { k: 'rq:' + t.id, label: 'Todas as questões de prova do bloco (' + t.itens + (t.itens === 1 ? ' item)' : ' itens)'), rb: true };
     if(t.tipo === 'itens') return { k: 'i:' + t.id, label: 'Itens de prova · ' + t.titulo };
     // a lista do TPS é de Português (LPL) ou de Inglês (ING): o nome vem da própria tarefa (v6.1: Inglês saía "Português")
     if(t.tipo === 'lista') return { k: 'l:' + t.id, label: t.txt };
@@ -417,7 +418,8 @@
     const faixa = t.tipo === 'leitura' && t.parTot && (t.p0 > 1 || t.par < t.parTot) ? ' · parágrafos ' + (t.p0 || 1) + ' a ' + ((t.p0 || 1) + t.par - 1) : '';
     return t.tipo === 'leitura' ? 'Ler ' + t.sig + ' ' + t.un + faixa + (t.prevista ? ' (prevista)' : '') : t.tipo === 'questoes' ? 'Questões de ' + t.sig + ' ' + t.un :
       t.tipo === 'aula' ? (t.aulas.length > 1 ? 'Aulas ' + t.aulas.map(function(x){ return x.n; }).join(', ') : 'Aula ' + t.aulas[0].n) + ' de ' + t.sig + ' ' + t.un + ', no lugar dela na unidade' :
-      t.tipo === 'revbloco' ? 'Revisão do fim do bloco: Caderno, flashcards e questões do bloco (' + t.dias + (t.dias > 1 ? ' sessões)' : ' sessão)') : t.tipo === 'idioma' ? 'Discursiva ' + t.cod + ' (ler, escrever, corrigir)' :
+      t.tipo === 'revbloco' ? 'Revisão do fim do bloco: Caderno e flashcards (' + t.dias + (t.dias > 1 ? ' sessões)' : ' sessão)') : t.tipo === 'idioma' ? 'Discursiva ' + t.cod + ' (ler, escrever, corrigir)' :
+      t.refaz ? 'Todas as questões de prova do bloco, também as já resolvidas (' + t.itens + (t.itens === 1 ? ' item)' : ' itens)') :
       t.tipo === 'topico' ? (t.parcial ? 'Completar pelo material' : 'Estudar pelo material') + ' · prazo ' + hm(t.min) : t.tipo === 'itens' ? t.itens + ' itens de prova' :
       t.tipo === 'brainstorm' ? 'Brainstorm da discursiva ' + t.cod : t.tipo === 'discursiva' ? 'Discursiva ' + t.cod + ' (texto inteiro)' : t.tipo === 'diag' ? 'Diagnóstico · ' + t.titulo + ' (' + t.itens + ' itens)' :
       t.txt;
@@ -476,7 +478,7 @@
   // detalhe de um tema do edital: unidades (com a capinha), tarefas, a equação e as datas
   PE.detalheTema = function(sig, c){
     const adm = ST.aba === 'admin' || ST.aba === 'sala', P = PE.P, fe = feitoPorTarefa(P), an = P.filas._an[sig], ps = an ? an.pesos.find(function(x){ return x.c === c; }) : null, m = PE.macroDe(c);
-    const ts = (P.filas[sig] || []).filter(function(t){ return (t.macro || '_') === c && t.tipo !== 'marco'; });
+    const ts = (P.filas[sig] || []).filter(function(t){ return (t.macro || '_') === c && t.tipo !== 'marco' && !t.refaz; });
     const st = function(t){ const q = P.quando[t.id], f = Math.min(t.min, fe[t.id] || 0); return f >= t.min ? 'feito' : f > 0 ? 'em andamento' : q ? PE.dataCurta(q.ini) : 'complementar'; };
     const uns = []; ts.forEach(function(t){ if(t.un && uns.indexOf(t.un) < 0) uns.push(t.un); });
     let h = '<span class="s-label">' + esc(PE.NOME[sig]) + (m ? ' · edital ' + c : '') + '</span><h3>' + esc(m ? m.t : 'Tarefas sem tema') + '</h3>';

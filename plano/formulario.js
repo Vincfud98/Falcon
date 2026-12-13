@@ -21,7 +21,7 @@
   // A() é a pessoa com o rascunho por cima: as respostas grandes (GRANDES) ficam numa cópia até a pessoa confirmar; as
   // outras vão direto. Assim, experimentar um botão não mexe no plano nem enche o Cronograma de marcas.
   const emAndamento = PE.FORM_ANDANDO = function(a){ const p = a.pedido || {}; return (p.status === 'liberado' || p.status === 'revisao' || p.status === 'reaberto') && a.inicio < PE.HOJE; };
-  const CAMPOS = { estrategia: ['planoModo', 'duracao', 'materias'], ritmo: ['teste', '_ritmoTeste', 'ritmo', '_testeGuardado'], ciclos: ['modo', 'ciclosModo', 'ciclosMeus', 'cicloDur'], semana: ['grade', 'porDia'], materiais: ['falcon'] };
+  const CAMPOS = { estrategia: ['planoModo', 'duracao', 'materias'], ritmo: ['teste', '_ritmoTeste', 'ritmo', '_testeGuardado'], ciclos: ['modo', 'ciclosModo', 'ciclosMeus', 'cicloDur'], semana: ['grade', 'porDia'], materiais: ['falcon'], estudado: ['ponto', 'estudado', 'voltaModo'] };
   const TIPOS = Object.keys(CAMPOS), GRANDES = [].concat.apply(['_materiasGuardadas'], TIPOS.map(function(t){ return CAMPOS[t]; }));
   const clona = function(x){ return x == null ? x : JSON.parse(JSON.stringify(x)); };
   function novoRascunho(a){
@@ -46,6 +46,7 @@
     if(t === 'estrategia'){ const pz = modoDe(o) === 'prazo', d = o.duracao || {}; return [modoDe(o), pz ? d.ateProva || d.anos || null : null, o.materias || null]; }
     if(t === 'ritmo'){ const r = ritmoDela(o); return [!!o.teste, r.par, r.item]; }
     if(t === 'ciclos'){ const c = o.modo === 'ciclos', meus = c && o.ciclosModo === 'meus'; return [o.modo, c ? o.ciclosModo || 'ubique' : null, meus ? o.ciclosMeus : null, c ? durLimpa(o) : null]; }
+    if(t === 'estudado'){ const V = PE.jaVisto(o), e = o.estudado || {}; return [PE.temDiag(o), V ? V.volta ? 'volta' : [V.jeito, V.jeito === 'edital' ? e.ed : e.est] : null]; }
     if(t === 'semana') return [o.grade.map(function(g){ return g.replace(/[^e]/g, '.'); }), o.porDia];
     return PE.MATS.map(function(s){ return !!o.falcon[s]; });
   }
@@ -54,8 +55,10 @@
   const aplicador = function(v){ return function(x){ Object.keys(v).forEach(function(k){ x[k] = clona(v[k]); }); }; };
   function confereRascunho(){
     const a = PE.A(), R = rasc(); if(!R) return;
-    R.muda = TIPOS.filter(function(t){ return JSON.stringify(retrato(t, a)) !== JSON.stringify(retrato(t, R.r)); });
+    R.muda = TIPOS.filter(function(t){ return JSON.stringify(retrato(t, a)) !== JSON.stringify(retrato(t, t === 'estudado' ? R.px : R.r)); });
     if(R.muda.indexOf('semana') < 0) a.grade = clona(R.r.grade);   // só o trabalho (cinza) mudou: não mexe no plano, vale na hora
+    // "no meio do edital" sem nada marcado ainda (ou "começando") não mexe no plano: a resposta fica guardada na hora
+    if(R.muda.indexOf('estudado') < 0) CAMPOS.estudado.forEach(function(c){ a[c] = clona(R.r[c]); });
     R.sim = null;
     if(R.muda.length && PE.simulaMudanca) R.sim = PE.simulaMudanca(a, { tipo: R.muda[0], aplica: aplicador(valores(R)) });
   }
@@ -75,6 +78,7 @@
         const p0 = PE.FORM_PRAZO_TXT(a), p1 = PE.FORM_PRAZO_TXT(r), m0 = matsTxt(a), m1 = matsTxt(r);
         return [p0 !== p1 ? 'De "' + p0 + '" para "' + p1 + '".' : '', m0 !== m1 ? 'Matérias: de ' + m0 + ' para ' + m1 + '.' : ''].filter(Boolean).join(' ');
       }
+      if(t === 'estudado'){ const l = PE.jaResumo(R.px); if(r.ponto === 'volta') return 'Você já deu uma volta no edital: cada matéria começa pelo diagnóstico' + (PE.jaVisto(R.px) ? ', e só volta para a leitura o tema que não ficou.' : ' e é estudada inteira de novo.'); return l.length ? (PE.temDiag(R.px) ? 'Um diagnóstico do que você já estudou; depois, o plano segue: ' : 'O plano segue de onde você está: ') + PE.jaLinhas(R.px).slice(0, 3).map(function(x){ return x[0] + ' ' + x[1]; }).join('; ') + (l.length > 3 ? '; e mais ' + (l.length - 3) : '') + '.' : 'O plano volta a contar com o edital inteiro.'; }
       if(t === 'ritmo') return r.teste ? 'Uma unidade de tamanho médio passa de cerca de ' + hm(tempoUnidade(ritmoDela(a)).tudo) + ' para cerca de ' + hm(tempoUnidade(ritmoDela(r)).tudo) + '.' : 'Sem o teste: o plano usa um ritmo médio.';
       if(t === 'ciclos'){
         const base = function(o){ return [o.modo, o.modo === 'ciclos' ? o.ciclosModo || 'ubique' : null]; }, d0 = a.cicloDur || {}, d1 = r.cicloDur || {}, cs = PE.ciclosDe(R.px);
@@ -173,6 +177,7 @@
     if(IDS[n] === 'semana') ligaGrade('grade', 'grade');
     if(IDS[n] === 'hoje') ligaGrade('gradeHoje', 'hoje');
     if(IDS[n] === 'datas') ligaCal();
+    if(IDS[n] === 'historia') ligaJa();
     if(IDS[n] === 'redacao') ligaContador();
     if(IDS[n] === 'ritmo') ligaLeitura();
   };
@@ -308,20 +313,136 @@
   PE.ACOES.sobre = function(b){ const p = b.dataset.v.split('|'), a = A(); a[p[0]] = a[p[0]] === p[1] ? null : p[1]; refaz(); };
   PE.ACOES.metaAnos = function(b){ const v = +String(b.value).replace(',', '.'); A().metaAnos = v ? Math.max(0.5, Math.min(15, Math.round(v * 2) / 2)) : null; refaz(); };
 
+  // ── onde a pessoa está no edital (pedido do dono, 13/12/2026): começando, no meio ou já deu uma volta ──
+  // No meio: ela marca o que já estudou, pela estrutura curricular ou pelo edital, e o plano segue dali (PE.jaVisto, em base.js).
+  // A árvore da tela: o grupo (módulo ou tema do edital) › o capítulo › a unidade. k = as marcas que a linha liga e desliga.
+  const jaCaps = function(s){ return PE.capsDe(s).filter(function(c){ return c.ed.length; }); };
+  function jaArvore(a, s){
+    if(a.estudado.jeito === 'edital') return (window.PlanoDados.EDITAL[s] || []).map(function(m){
+      const subs = PE.subtopicos(m.c);
+      return { id: m.c, t: m.t, cod: m.c, l: subs.length ? subs.map(function(c){ return { id: c, t: window.PlanoDados.EDITAL_SUB[c].replace(/\.$/, ''), cod: c, k: [c] }; }) : [], k: subs.length ? null : [m.c] };
+    });
+    const g = [];
+    jaCaps(s).forEach(function(c){
+      let m = g[g.length - 1]; if(!m || m.id !== c.mod) g.push(m = { id: c.mod, t: c.mod, l: [] });
+      // com a Falcon, o capítulo abre nas unidades dele; sem ela, para no capítulo
+      const us = a.falcon[s] ? c.un : [];
+      m.l.push({ id: 'c' + c.id, t: c.t, k: us.length ? null : ['c' + c.id], cap: c, l: us.map(function(n){ const u = PE.unReal(s, n); return { id: 'u' + n, t: u ? u.t : '', cod: s + ' ' + n, k: ['u' + n] }; }) });
+    });
+    return g;
+  }
+  const jaFolhas = function(n){ return n.k ? [n] : [].concat.apply([], (n.l || []).map(jaFolhas)); };
+  const jaMarcas = function(a, s){ const e = a.estudado, o = (e.jeito === 'edital' ? e.ed : e.est) || {}; return o[s] || []; };
+  // grava as marcas de uma matéria. A folha "capítulo inteiro" (c57) e as unidades dele não convivem: vale a mais fina que a tela mostra
+  function jaGrava(a, s, folhas){
+    const e = clona(a.estudado), c = e.jeito === 'edital' ? 'ed' : 'est'; e[c] = Object.assign({}, e[c]); if(folhas.length) e[c][s] = folhas; else delete e[c][s];
+    e.t = (a.temporadasFeitas || 0) + 1; a.estudado = e;
+  }
+  // o que está marcado, nas folhas que a tela mostra agora (quem tirou a Falcon da matéria vê capítulos; quem pôs, unidades)
+  function jaLigadas(a, s){
+    const m = jaMarcas(a, s), V = {}; m.forEach(function(k){ V[k] = true; });
+    if(a.estudado.jeito !== 'edital') jaCaps(s).forEach(function(c){
+      if(V['c' + c.id]) c.un.forEach(function(u){ V['u' + u] = true; });
+      else if(c.un.length && c.un.every(function(u){ return V['u' + u]; })) V['c' + c.id] = true;
+    });
+    return V;
+  }
+  function jaNovo(a){
+    const est = {}, D0 = window.PlanoDados, ctx = D0.ctx || {}; let n = 0;
+    // as unidades que a pessoa já concluiu na Falcon vêm marcadas
+    if(ctx.concluida) matsConteudo(a).forEach(function(s){ if(a.falcon[s]) jaCaps(s).forEach(function(c){ c.un.forEach(function(u){ if(D0.UN_ID[s + ' ' + u] && ctx.concluida(D0.UN_ID[s + ' ' + u])){ (est[s] = est[s] || []).push('u' + u); n++; } }); }); });
+    return { jeito: 'estrutura', est: est, ed: {}, como: 'seguir', t: (a.temporadasFeitas || 0) + 1, vindas: n };
+  }
+  PE.ACOES.ponto = function(b){ const a = A(); a.ponto = a.ponto === b.dataset.v ? null : b.dataset.v; if(a.ponto === 'meio' && !a.estudado) a.estudado = jaNovo(a); refaz(); };
+  PE.ACOES.voltaModo = function(b){ A().voltaModo = b.dataset.v === 'tudo' ? 'tudo' : null; refaz(); };
+  PE.ACOES.jaJeito = function(b){
+    const a = A(), e = clona(a.estudado), novo = b.dataset.v; if(e.jeito === novo) return;
+    // a primeira troca leva as marcas para o outro jeito
+    const V = PE.jaVisto(a), de = novo === 'edital' ? 'ed' : 'est';
+    if(V && !Object.keys(e[de] || {}).length){
+      const o = {};
+      matsConteudo(a).forEach(function(s){
+        const l = [];
+        if(novo === 'edital'){ jaCaps(s).forEach(function(c){ if(V.cap(s, c.id) > 0.98) c.ed.forEach(function(x){ const f = PE.subtopicos(x); if(x.split('.').length === 2 && f.length) return; if(l.indexOf(x) < 0) l.push(x); }); });
+          (window.PlanoDados.EDITAL[s] || []).forEach(function(m){ if(V.tema(s, m.c) > 0.98) (PE.subtopicos(m.c).length ? PE.subtopicos(m.c) : [m.c]).forEach(function(x){ if(l.indexOf(x) < 0) l.push(x); }); }); }
+        else jaCaps(s).forEach(function(c){ if(V.cap(s, c.id) > 0.98){ if(c.un.length) c.un.forEach(function(u){ l.push('u' + u); }); else l.push('c' + c.id); } });
+        if(l.length) o[s] = l;
+      });
+      e[de] = o;
+    }
+    e.jeito = novo; a.estudado = e; refaz();
+  };
+  PE.ACOES.jaSig = function(b){ ST.jaSig = b.dataset.v; refaz(); };
+  PE.ACOES.jaAbre = function(b){ ST.jaAberto = ST.jaAberto || {}; ST.jaAberto[b.dataset.v] = b.getAttribute('aria-expanded') !== 'true'; const y = window.scrollY; PE.render(); window.scrollTo(0, y); };
+  PE.ACOES.jaComo = function(b){ const a = A(); a.estudado = Object.assign(clona(a.estudado), { como: b.dataset.v }); refaz(); };
+  const jaTodas = function(a, s){ return [].concat.apply([], jaArvore(a, s).map(jaFolhas)).map(function(n){ return n.k[0]; }); };
+  PE.ACOES.jaMarca = function(b){
+    const a = A(), p = b.dataset.v.split('|'), s = p[0], ks = p[1].split(','), V = jaLigadas(a, s);
+    jaGrava(a, s, jaTodas(a, s).filter(function(k){ return ks.indexOf(k) >= 0 ? b.checked : V[k]; })); refaz();
+  };
+  // "estudei até aqui": marca esta linha e tudo o que vem antes dela na matéria
+  PE.ACOES.jaAte = function(b){
+    const a = A(), p = b.dataset.v.split('|'), s = p[0], t = jaTodas(a, s), V = jaLigadas(a, s), i = t.indexOf(p[1]);
+    jaGrava(a, s, t.filter(function(k, j){ return j <= i || V[k]; })); refaz();
+  };
+  PE.ACOES.jaTudo = function(b){ const a = A(), p = b.dataset.v.split('|'); jaGrava(a, p[0], p[1] === '1' ? jaTodas(a, p[0]) : []); refaz(); };
+  function jaHtml(a){
+    const ms = matsConteudo(a).filter(function(s){ return jaTodas(a, s).length; }), s = ms.indexOf(ST.jaSig) >= 0 ? ST.jaSig : ms[0], ed = a.estudado.jeito === 'edital'; if(!s) return '';
+    const conta = function(x){ const V = jaLigadas(a, x), t = jaTodas(a, x); return [t.filter(function(k){ return V[k]; }).length, t.length]; };
+    let h = '<div class="pe-row pe-ja-top"><div class="seg">' + [['estrutura', 'Pela estrutura curricular'], ['edital', 'Pelo edital']].map(function(x){ return '<button class="seg-btn' + ((ed ? 'edital' : 'estrutura') === x[0] ? ' is-active' : '') + '" data-acao="jaJeito" data-v="' + x[0] + '" aria-pressed="' + ((ed ? 'edital' : 'estrutura') === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div>' +
+      (a.estudado.vindas && !ed ? '<span class="pe-mini">' + (a.estudado.vindas === 1 ? 'A unidade que você concluiu na Falcon já veio marcada.' : 'As ' + a.estudado.vindas + ' unidades que você concluiu na Falcon já vieram marcadas.') + '</span>' : '') + '</div>';
+    h += '<div class="pe-ja-m" role="tablist" aria-label="Matéria">' + ms.map(function(x){ const n = conta(x); return '<button class="pe-chip' + (x === s ? ' on' : '') + '" role="tab" aria-selected="' + (x === s) + '" data-acao="jaSig" data-v="' + x + '"><span class="sw" style="background:' + PE.COR[x] + '"></span>' + esc(curto(x)) + (n[0] ? ' <b>' + (n[0] === n[1] ? 'inteira' : n[0] + ' de ' + n[1]) + '</b>' : '') + '</button>'; }).join('') + '</div>';
+    const V = jaLigadas(a, s), n = conta(s);
+    h += '<div class="pe-ja"><div class="pe-ja-cab"><span>' + esc(PE.NOME[s]) + '</span>' + (n[0] < n[1] ? '<a class="pe-link" data-acao="jaTudo" data-v="' + s + '|1">estudei a matéria inteira</a>' : '') + (n[0] ? '<a class="pe-link" data-acao="jaTudo" data-v="' + s + '|0">limpar</a>' : '') + '</div>';
+    const linha = function(no, nivel, pai){
+      const f = jaFolhas(no).map(function(x){ return x.k[0]; }), lig = f.filter(function(k){ return V[k]; }).length, fs = no.l || [], ch = s + ':' + no.id;
+      const ab = fs.length && (nivel === 0 && !ed ? true : (ST.jaAberto || {})[ch] != null ? ST.jaAberto[ch] : lig > 0 && lig < f.length);
+      const rec = fs.length && !(nivel === 0 && !ed);
+      let r = '<div class="pe-ja-l n' + nivel + (lig === f.length ? ' foi' : '') + '"><label class="pe-caixa"><input type="checkbox" data-muda="jaMarca" data-v="' + s + '|' + f.join(',') + '"' + (lig === f.length ? ' checked' : '') + (lig > 0 && lig < f.length ? ' data-meio="1"' : '') + '><span>' + (no.cod ? '<i>' + esc(no.cod) + '</i>' : '') + esc(no.t) + '</span></label>' +
+        (rec ? '<button class="pe-ja-ab" data-acao="jaAbre" data-v="' + esc(ch) + '" aria-expanded="' + !!ab + '"><span class="pe-g-ab' + (ab ? ' on' : '') + '"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 6 15 12 9 18"/></svg></span>' + (ed ? fs.length + (fs.length === 1 ? ' tópico' : ' tópicos') : fs.length + (fs.length === 1 ? ' unidade' : ' unidades')) + '</button>' : '') +
+        (nivel === 0 && !ed ? '' : '<button class="pe-ja-ate pe-link" data-acao="jaAte" data-v="' + s + '|' + f[f.length - 1] + '">estudei até aqui</button>') + '</div>';
+      if(ab) r += fs.map(function(x){ return linha(x, nivel + 1); }).join('');
+      return r;
+    };
+    h += jaArvore(a, s).map(function(x){ return linha(x, 0); }).join('') + '</div>';
+    if(ed){ const V2 = PE.jaVisto(a), meio = V2 && a.falcon[s] ? jaCaps(s).filter(function(c){ const f = V2.cap(s, c.id); return c.un.length && f > 0 && f <= 0.98; }) : [];
+      if(meio.length) h += '<p class="pe-mini" style="margin:.6rem 0 0">' + (meio.length === 1 ? 'Em "' + esc(meio[0].t) + '", falta marcar algum tópico: as unidades desse capítulo ficam no plano.' : 'Em ' + meio.length + ' capítulos, falta marcar algum tópico: as unidades deles ficam no plano.') + ' Para marcar unidade por unidade, use "Pela estrutura curricular".</p>'; }
+    return h;
+  }
+  function pontoHtml(a){
+    let h = bloco('Onde você está no edital', 'Quem já começou não precisa começar de novo: o plano segue de onde você está.', '<div class="pe-ops">' + Object.keys(PE.PONTO).map(function(k){ return op('ponto', k, a.ponto === k, PE.PONTO[k]); }).join('') + '</div>');
+    const corte = (PE.ADM.t2Limites || {}).calma || 60;
+    if(a.ponto === 'volta'){
+      if(!a.banco) return h + '<p class="pe-mini">Cada matéria começa por um diagnóstico, até 35 itens de prova de cada tema, e depois é estudada inteira. Quer tirar da leitura o que você já domina? Escolha "' + PE.PONTO.meio + '" e marque esses temas.</p>';
+      return h + bloco('Como você quer esta volta', 'Nos dois jeitos, cada matéria começa por um diagnóstico: até 35 itens de prova de cada tema, sem estudar antes.', '<div class="pe-ops">' + op('voltaModo', 'fraco', a.voltaModo !== 'tudo', 'Reler só o que não ficou', 'o tema em que eu acertar menos de ' + corte + '% volta para a leitura') + op('voltaModo', 'tudo', a.voltaModo === 'tudo', 'Estudar tudo de novo', 'o edital inteiro, com mais tempo onde eu errar') + '</div>' +
+        '<p class="pe-mini" style="margin:.9rem 0 0">' + (a.voltaModo === 'tudo' ? 'Todas as unidades e capítulos voltam para o plano.' : 'Os outros temas ficam na revisão, nas discursivas e em todas as questões de prova de cada bloco. A data do fim ainda muda: depois do diagnóstico, cada tema que voltar para a leitura soma o tempo dele.') + '</p>');
+    }
+    if(a.ponto !== 'meio' || !a.estudado) return h;
+    h += bloco('O que você já estudou', (a.estudado.jeito === 'edital' ? 'Marque o tema ou o tópico do edital.' : 'Marque a matéria, o capítulo ou a unidade.') + ' Se foi na ordem, clique em "estudei até aqui" na última coisa que você terminou.', jaHtml(a));
+    const testa = PE.temDiag(a), l = PE.jaLinhas(a), outras = matsConteudo(a).length - l.length;
+    if(!l.length) return h + '<p class="pe-mini">Nada marcado ainda: o plano começa do começo em todas as matérias.</p>';
+    h += bloco(a.banco ? 'Como você quer seguir' : 'Como o plano segue', '', (a.banco ? '<div class="pe-ops" style="margin:0 0 .9rem">' + op('jaComo', 'seguir', !testa, 'Seguir de onde parei', 'o que já estudei volta só nas revisões') + op('jaComo', 'diag', testa, 'Testar antes o que já estudei', 'um diagnóstico só dos temas marcados') + '</div>' : '') +
+      '<p class="pe-mini" style="margin:0">' + (testa ? 'As matérias marcadas começam por até 35 itens de prova de cada tema que você já estudou. O tema em que você acertar menos de ' + corte + '% volta para a leitura; os outros voltam só' : 'O que você marcou não volta como leitura: volta') +
+      ' na revisão do ciclo e em todas as questões de prova do bloco, que o plano põe no fim da matéria.</p>');
+    return h + '<div class="pe-ja-segue"><span class="pe-rot">O plano segue daqui</span><dl class="pe-ck-dl">' + l.map(function(x){ return '<dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + '</dd>'; }).join('') + (outras > 0 ? '<dt>' + (outras === 1 ? 'A outra matéria' : 'As outras ' + outras) + '</dt><dd>do começo</dd>' : '') + '</dl></div>';
+  }
+  function ligaJa(){ PE.$$('.pe-ja input[data-meio]').forEach(function(x){ x.indeterminate = true; }); }
+
   // ── 2. história e notas (os 5 jeitos da página Provas) ──
   ETAPA.historia = function(a){
     let h = cab('Sua história no CACD', 'Hoje o concurso tem duas fases: a objetiva (TPS) e a discursiva.');
-    h += bloco('Até onde você já chegou', '', '<div class="pe-ops">' + Object.keys(PE.NIVEIS).map(function(k){ return op('nivel', k, a.nivel === k, PE.NIVEIS[k]); }).join('') + '</div>');
+    h += pontoHtml(a);
+    h += bloco('Até onde você já chegou na prova', '', '<div class="pe-ops">' + Object.keys(PE.NIVEIS).map(function(k){ return op('nivel', k, a.nivel === k, PE.NIVEIS[k]); }).join('') + '</div>');
     h += bloco('Desde quando você estuda para o CACD', 'Opcional. É a sua linha do tempo em "Você entre os aprovados", no Meu plano e no PDF.', '<div class="pe-ga-id" style="margin-top:0">' + PE.GUIA.desdeHtml(a) + '</div>');
     if(!a.nivel) return h;
-    if(a.nivel === 'nunca') return h + '<p class="pe-mini" style="margin-top:1rem">Sem prova feita, o plano começa cada tema pelo estudo, sem diagnóstico. Quando você fizer a sua primeira prova, lance as notas aqui.</p>';
+    if(a.nivel === 'nunca') return h + '<p class="pe-mini" style="margin-top:1rem">' + (PE.temDiag(a) ? '' : 'Sem prova feita, o plano começa cada tema pelo estudo, sem diagnóstico. ') + 'Quando você fizer a sua primeira prova, lance as notas aqui.</p>';
     let notas = '';
     (a.provas || []).forEach(function(p, i){ notas += cartaoProva(p, i); });
     if(!(a.provas || []).length) notas += '<p class="pe-mini">Nenhuma prova ainda.</p>';
     const anos = Object.keys(PE.PROVA).sort().reverse().filter(function(y){ return !a.provas.some(function(p){ return String(p.ano) === y; }); });
     notas += anos.length ? '<div class="pe-acts"><select class="pe-in" style="width:auto" id="anoProva">' + anos.map(function(y){ return '<option>' + y + '</option>'; }).join('') + '</select><button class="btn-secondary btn-sm" data-acao="poeProva">Adicionar as notas de uma prova</button></div>' : '';
     h += bloco('Suas notas no TPS', 'Digite do jeito que está no seu resultado oficial: por matéria (certos e erros, pontos ou %) ou só o total. É a mesma conta da página Provas ("Sua evolução nos CACDs"); quem já lançou lá vê tudo preenchido. A nota por matéria mexe no peso dela no plano; só o total não diz qual matéria pesar.', notas);
-    if((a.provas || []).length) h += '<p class="pe-mini">Fez a prova? Então o seu plano começa cada ciclo pelo diagnóstico: 35 itens de prova de cada tema, menos os que você já fez na Falcon. No fim, um botão atualiza o plano com os seus acertos.</p>';
+    if((a.provas || []).length && !a.ponto) h += '<p class="pe-mini">Fez a prova? Então o seu plano começa cada ciclo pelo diagnóstico: 35 itens de prova de cada tema, menos os que você já fez na Falcon. No fim, um botão atualiza o plano com os seus acertos.</p>';
     return h;
   };
   function cartaoProva(p, i){
@@ -417,7 +538,7 @@
     h += gradeHtml('grade', a.grade, ordem, null, '<div class="hr" style="height:auto;line-height:1.2;padding-top:.5rem;white-space:normal">mat. por dia</div>' + ordem.map(function(d){ return '<div class="pd"><button data-acao="porDia" data-v="' + d + '|-1" aria-label="Menos uma matéria">−</button> <b>' + (a.porDia[d] || 0) + '</b> <button data-acao="porDia" data-v="' + d + '|1" aria-label="Mais uma matéria">+</button></div>'; }).join(''));
     h += '<div class="pe-nota-grade"><p><b>Folga:</b> dia sem estudo pintado é dia de folga. É assim que você marca o descanso de toda semana; as datas especiais ficam no passo Datas suas.</p>' +
       '<p><b>Revisão:</b> você não precisa pintar. ' + (rv.min ? 'Sem flashcards, a plataforma põe a revisão da semana (' + hm(rv.min) + ') no seu último dia de estudo (' + PE.SEMANA[rv.dia] + ').' : 'Com flashcards, não há revisão da semana: a revisão é todo dia, nos cartões, e já entra dentro das horas pintadas.') +
-      ' Para todo mundo, no fim de cada bloco de matéria, o plano reserva de 1 a 3 dias para revisar, testar os flashcards e resolver questões.</p>' +
+      ' Para todo mundo, no fim de cada bloco de matéria, o plano reserva de 1 a 3 dias para revisar e testar os flashcards, e depois o tempo de resolver todas as questões de prova do bloco, também as que você já fez.</p>' +
       '<p><b>Pinte só o tempo líquido</b>, sem as pausas longas. O idioma também entra dentro dessas horas; o resto vai para as matérias do ciclo.</p></div>';
     const pr = a.periodo || 'varia';
     h += bloco('Em que período você rende mais?', 'O plano põe nesse período o que mais se parece com a prova: questões e discursivas no tempo da prova. A leitura fica para as outras horas.',
@@ -795,7 +916,7 @@
         op('flashQ', 'auto', q === 'auto', ROT.flashQuando.auto, 'até 5 h no dia: uma vez, no começo; com 6 h ou mais: também 15 min no fim') +
         op('flashQ', 'cab', q === 'cab', ROT.flashQuando.cab, 'os que vencem hoje e os novos de ontem') + op('flashQ', 'fim', q === 'fim', ROT.flashQuando.fim, 'no fim do dia') + op('flashQ', 'duas', q === 'duas', ROT.flashQuando.duas, 'no começo e 15 min no fim, todo dia') + '</div>' +
         '<span class="field-help">Nenhum estudo compara manhã, noite ou duas vezes. Escolha a hora em que você consegue fazer todo dia.</span></div>';
-    } else fc += '<p class="pe-mini" style="margin-top:.6rem">Sem flashcards, o plano põe 30 min de folha em branco (evocação) no começo de cada dia e uma revisão da semana de 4 h no seu último dia de estudo. No fim de cada bloco de matéria, todo mundo tem de 1 a 3 dias de revisão.</p>';
+    } else fc += '<p class="pe-mini" style="margin-top:.6rem">Sem flashcards, o plano põe 30 min de folha em branco (evocação) no começo de cada dia e uma revisão da semana de 4 h no seu último dia de estudo. No fim de cada bloco de matéria, todo mundo tem de 1 a 3 dias de revisão e, em seguida, todas as questões de prova do bloco.</p>';
     h += bloco('Flashcards', '', fc);
     // discursivas, correção e questões antes
     const dm = a.discModo || 'brainstorm', co = a.correcao;
@@ -1210,7 +1331,7 @@
       [['Tipo de plano', esc(PE.FORM_PRAZO_TXT(a))], ['Termina em', fimTxt()],
         ['Matérias', ms ? esc(ms.map(curto).join(', ')) : 'todas as do CACD'], ['Por onde estuda', prof || nada]],
       [['Formação', a.formacao ? esc(FORMACAO[a.formacao] + (a.graduacao ? ', ' + PE.GRADUACAO[a.graduacao] : '')) : nada], ['Trabalho', a.trabalho ? esc(TRABALHO[a.trabalho]) : nada], PE.familiaTxt(a) ? ['Família', PE.familiaTxt(a)] : null, a.metaAnos ? ['Quer passar em', dec(a.metaAnos, a.metaAnos % 1 ? 1 : 0) + (a.metaAnos === 1 ? ' ano' : ' anos')] : null, ['Seu texto', a.apresentacao ? '"' + esc(corta(a.apresentacao, 170)) + '"' : nada]],
-      [['Até onde chegou', a.nivel ? esc(PE.NIVEIS[a.nivel]) : nada], a.estudaDesde ? ['Estuda desde', esc(PE.GUIA.desdeTxt(a))] : null, a.nivel === 'nunca' ? null : ['Notas no TPS', (a.provas || []).length ? a.provas.map(function(p){ const x = PE.calcProva(p); return 'CACD ' + p.ano + ': ' + (x && !x.vazio && !x.erro ? dec(x.pct, 1) + '%' : 'sem nota'); }).join('; ') : nada]],
+      [['No edital', a.ponto ? esc(PE.PONTO[a.ponto]) : nada]].concat(a.ponto === 'meio' ? [['Já estudou', PE.jaLinhas(a).map(function(x){ return '<b>' + esc(x[0]) + '</b>: ' + esc(x[1]); }).join('<br>') || 'nada marcado'], PE.jaVisto(a) ? ['Como quer seguir', PE.temDiag(a) ? 'testando antes o que já estudou' : 'de onde parou'] : null] : a.ponto === 'volta' ? [['Como quer esta volta', PE.jaVisto(a) ? 'com o diagnóstico, relendo só o que não ficou' : 'com o diagnóstico, estudando tudo de novo']] : [], [['Na prova', a.nivel ? esc(PE.NIVEIS[a.nivel]) : nada], a.estudaDesde ? ['Estuda desde', esc(PE.GUIA.desdeTxt(a))] : null, a.nivel === 'nunca' ? null : ['Notas no TPS', (a.provas || []).length ? a.provas.map(function(p){ const x = PE.calcProva(p); return 'CACD ' + p.ano + ': ' + (x && !x.vazio && !x.erro ? dec(x.pct, 1) + '%' : 'sem nota'); }).join('; ') : nada]]),
       [['Começa', diaLongo(a.inicio)], ['A semana começa', esc(PE.SEMANA[PE.semIni(a)])], ['Horas de estudo', hm(PE.horasSemana(a) * 60) + ' por semana, em ' + dias.length + ' dias'], ['Rende mais', a.periodo ? esc(ROT.periodo[a.periodo]) : nada]],
       [['Semana de hoje', hj ? hm(hj) + ' pintadas' : '<span class="pe-mute">não pintou (é opcional)</span>'], ['Questões', a.questoesPrep ? esc(ROT.questoesPrep[a.questoesPrep]) + (a.questoesPrep === 'nao' ? ' <span class="pe-mini">(nas unidades, só os itens de provas anteriores)</span>' : '') : nada]],
       [['Datas suas', (a.datas || []).length ? esc(a.datas.map(function(d){ return d.nome + ' (' + PE.dataCurta(d.de) + ')'; }).join('; ')) : 'nenhuma'], ['Feriados nacionais', a.feriadosModo ? esc(ROT.feriadosModo[a.feriadosModo]) + (a.feriadosModo === 'alguns' ? ': estuda em ' + esc((a.feriadosEstuda || []).join(', ') || 'nenhum') : '') : nada]],

@@ -35,6 +35,8 @@
     return Math.max(1, i1 - i0 + 1);
   };
   const tira = function(par, n){ if(!par) return [0, 0]; const feitos = Math.min(par[0], n), dentro = Math.min(Math.max(0, par[0] - par[1]), feitos), fora = feitos - dentro; par[0] -= feitos; par[1] -= fora; return [feitos, fora]; };
+  // as questões do bloco inteiro (a revisão) podem ser de vários temas do edital
+  const tiraTemas = function(qt, temas, n){ return temas.reduce(function(o, c){ const x = tira(qt[c], n - o[0]); return [o[0] + x[0], o[1] + x[1]]; }, [0, 0]); };
   function avalia(s, pote, a, dia){
     const r = a.ritmo;
     if(s.sig === 'FC'){
@@ -48,14 +50,14 @@
     for(let j = 0; j < its.length; j++){
       const it = its[j], t = it.t, id = DA_UN[t.tipo] ? idUn(t) : null; total += it.min;
       if(id){ const u = uns[id] = uns[id] || (ordem.push(id), { sig: t.sig, un: t.un, texto: 0, q: [] }); if(t.tipo === 'questoes') u.q.push(it); else { u.texto += it.min; soItens = false; } if(t.tipo !== 'brainstorm' && t.tipo !== 'discursiva') mede = true; }
-      else if(POR_TEMA[t.tipo] && a.banco && t.itens && t.macro && !t.un){ uns['t' + j] = { tema: t.macro, q: [it], texto: 0 }; ordem.push('t' + j); mede = true; }
+      else if(POR_TEMA[t.tipo] && a.banco && t.itens && t.macro && !t.un){ uns['t' + j] = { tema: t.refaz ? t.temas : [t.macro], q: [it], texto: 0 }; ordem.push('t' + j); mede = true; }
       else return null;                          // o livro, a redação, a revisão: só a pessoa sabe se fez
     }
     if(!mede) return null;
     ordem.forEach(function(id){
       const u = uns[id]; let q = 0, dentro = 0, qMin = 0;
       u.q.forEach(function(it){
-        const n = metaItens(it, r), x = tira(u.tema ? pote.qt[u.tema] : pote.qu[id], n);
+        const n = metaItens(it, r), x = u.tema ? tiraTemas(pote.qt, u.tema, n) : tira(pote.qu[id], n);
         if(!u.tema && it.t.macro) tira(pote.qt[it.t.macro], x[0]);
         meta += n; feitos += x[0]; q += x[0] / n * it.min; qMin += it.min; dentro += x[0] - x[1]; tg += x[1] * r.item / 60;
       });
@@ -65,7 +67,7 @@
       min += Math.min(u.texto + qMin, u.texto ? Math.max(Math.min(u.texto, T - tq) + q, usa) : q); tg += usa; if(!u.tema) pote.un[id] = T - usa;
     });
     const onde = ordem.filter(function(id){ return uns[id].un; }).map(function(id){ return (PE.SIG[uns[id].sig] || uns[id].sig) + ' ' + uns[id].un; });
-    const naUn = !onde.length ? 'no Banco de questões, no tema desta tarefa' : onde.length > 1 ? 'nas unidades ' + onde.slice(0, -1).join(', ') + ' e ' + onde[onde.length - 1] : 'na unidade ' + onde[0];
+    const naUn = !onde.length ? 'no Banco de questões, ' + (ordem.some(function(id){ return uns[id].tema.length > 1; }) ? 'nos temas desta tarefa' : 'no tema desta tarefa') : onde.length > 1 ? 'nas unidades ' + onde.slice(0, -1).join(', ') + ' e ' + onde[onde.length - 1] : 'na unidade ' + onde[0];
     if(soItens) return { tipo: 'questoes', meta: meta, feitos: feitos, completo: feitos >= meta, min: min, tg: Math.min(s.min, tg), onde: naUn };
     const alvo = Math.round(total);
     return { tipo: 'tempo', meta: alvo, feitos: Math.min(alvo, Math.round(min)), completo: min >= total - 1, min: min, tg: Math.min(s.min, tg), onde: naUn };

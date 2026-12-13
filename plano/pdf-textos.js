@@ -173,7 +173,7 @@ window.PlanoPdfTextos = {
     escalas: [
       ['No fim de cada sessão', 'Alguns minutos com perguntas rápidas sobre o que acabou de estudar.'],
       ['No fim do dia', 'Até 20 minutos para contar a si mesmo o que aprendeu e, se você usa, os flashcards.'],
-      ['No fim de cada bloco', 'Quando um tema termina, de 1 a 3 dias, conforme o tamanho do bloco, para revisar o caderno, testar os flashcards e resolver questões do tema.'],
+      ['No fim de cada bloco', 'De 1 a 3 dias para rever o caderno e os flashcards. Depois, todas as questões de prova do bloco, também as já resolvidas.'],
       ['No fim de cada ciclo', 'A revisão do ciclo: alguns dias só de revisão e questões, sem leituras novas.'],
       ['Na revisão geral', 'A última fase do plano é de revisão de todas as matérias, com simulados.']
     ],

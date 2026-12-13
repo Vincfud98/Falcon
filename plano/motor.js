@@ -224,7 +224,7 @@
     });
     const ultK = o.ult5 ? 'ult5' : o.ult10 ? 'ult10' : null;
     const fracIt = function(m){ return ultK && m && m.itens ? itensDe(m, ultK) / m.itens : 1; };
-    const adiados = [], usados = {};
+    const adiados = [], usados = {}, partes = partesBloco(mods, o.caps, mac, ultK);
     let k = 0;
     // v3: as discursivas da matéria (as que não vêm presas a uma unidade) se espalham por igual pelos
     // blocos de estudo, cada uma depois do seu bloco (antes: uma a cada 3 blocos e o resto no fim,
@@ -293,7 +293,11 @@
       const bm = f.slice(ini0).reduce(function(s, x){ return s + (x.tipo === 'revbloco' ? 0 : x.min || 0); }, 0);
       if(bm > 0){ const dias = bm <= 600 ? 1 : bm <= 1500 ? 2 : 3;
         f.push({ id: sig + '-RB' + (mi + 1), sig: sig, mod: md.t, tipo: 'revbloco', macro: cods[cods.length - 1], titulo: md.t, dias: dias, sessoes: dias, blocoMin: bm, min: dias * 90, divide: true,
-          txt: 'Revisão do fim do bloco ' + md.t }); }
+          txt: 'Revisão do fim do bloco ' + md.t });
+        // as questões de prova do bloco: as dos temas dele no edital ou, se forem mais, as que as unidades dele já trazem
+        const pb = partes[md.t], pelasUn = o.falcon ? (o.unidades || []).reduce(function(x, u){ return (md.porTema ? u.macro === cods[0] : u.mod === md.t) ? x + (u.provas || 0) * fracIt(mac[u.macro]) : x; }, 0) : 0;
+        pb.n = Math.round(Math.max(pb.n, pelasUn));
+        if(pb.n > 0) f.push(refazBloco(f[f.length - 1], pb, r)); }
       ini0 = f.length;
     });
     // itens de prova dos temas espalhados: depois de todos os módulos, por tema do edital
@@ -303,6 +307,30 @@
     return f;
   }
 
+  // A revisão do fim do bloco termina resolvendo DE NOVO todas as questões de prova do bloco, também as que já foram
+  // feitas nas unidades ou nos temas: resolver mais de uma vez faz parte da preparação (pedido do dono, 13/12/2026).
+  // x = { n: quantos itens (as regras do prazo, últimas 10 ou 5 provas, já contadas), temas, parte }, de partesBloco.
+  // t.refaz separa esta tarefa das questões da primeira vez.
+  function refazBloco(rb, x, r){
+    return { id: rb.id + '-Q', sig: rb.sig, mod: rb.mod, tipo: 'itens', refaz: true, macro: rb.macro, temas: x.temas, parte: x.parte, cod: x.temas.join(', '), titulo: rb.mod, itens: x.n, min: minItens(x.n, r), divide: true,
+      txt: 'Resolver de novo todas as questões de prova de ' + rb.mod + ' (' + x.n + ' itens)' };
+  }
+  // Que parte de cada tema do edital (nível 1) é de cada bloco, pelos capítulos da estrutura: o tema com 3 códigos num
+  // bloco e 2 em outro vale 3/5 e 2/5. Sem capítulo ligado ao tema, vale a fração de o.modulos.
+  // → { módulo: { n, temas: [...], parte: [os temas que se dividem com outro bloco] } }
+  function partesBloco(mods, caps, mac, ultK){
+    const raiz = function(c){ return String(c).split('.').slice(0, 2).join('.'); }, conta = {}, tot = {}, out = {};
+    mods.forEach(function(md){ conta[md.t] = {}; });
+    (caps || []).forEach(function(c){ if(conta[c.mod]) (c.ed || []).forEach(function(x){ const k = raiz(x); if(!mac[k]) return; conta[c.mod][k] = (conta[c.mod][k] || 0) + 1; tot[k] = (tot[k] || 0) + 1; }); });
+    mods.forEach(function(md){
+      const x = out[md.t] = { n: 0, temas: [], parte: [] };
+      Object.keys(mac).forEach(function(k){
+        const fr = tot[k] ? (conta[md.t][k] || 0) / tot[k] : (md.frac || {})[k] || 0, it = itensDe(mac[k], ultK) * fr;
+        if(it > 0){ x.n += it; x.temas.push(k); if(fr < 1) x.parte.push(k); }
+      });
+    });
+    return out;
+  }
   // v6 (retorno 5, D5): sem a Falcon na matéria, a fila segue a ESTRUTURA CURRICULAR da Falcon até o capítulo
   // (nunca até a unidade), e não os macrotemas do edital (o edital de HM é por tema; os capítulos, por época).
   // o.caps = [{ id, t, mod, ed: ['1.3.1', ...], fonte }], na ordem da estrutura. Cada tema do edital (nível 1)
@@ -341,6 +369,8 @@
       f.push(Object.assign({ id: sig + '-B' + cod, tipo: 'brainstorm', min: r.brain || 20, txt: 'Brainstorm da discursiva ' + cod + ' de ' + sig }, b));
       if(o.discModo === 'redigir') f.push(Object.assign({ id: sig + '-D' + cod, tipo: 'discursiva', min: r.disc, txt: 'Discursiva ' + cod + ' de ' + sig }, b));
     };
+    const doMod = []; caps.forEach(function(x){ if(!doMod.some(function(m){ return m.t === x.c.mod; })) doMod.push({ t: x.c.mod }); });
+    const partes = partesBloco(doMod, o.caps, mac, ultK);
     let ini0 = 0, nMod = 0, ult = null;
     caps.forEach(function(x, i){
       const c = x.c, base = { sig: sig, mod: c.mod, cap: c.id, capTitulo: c.t, macro: x.macro, ed: (c.ed || []).slice(), fonte: c.fonte };
@@ -358,7 +388,9 @@
         const bm = f.slice(ini0).reduce(function(t, y){ return t + (y.tipo === 'revbloco' ? 0 : y.min || 0); }, 0);
         if(bm > 0){ const dias = bm <= 600 ? 1 : bm <= 1500 ? 2 : 3;
           f.push({ id: sig + '-KRB' + nMod, sig: sig, mod: c.mod, tipo: 'revbloco', macro: x.macro, titulo: c.mod, dias: dias, sessoes: dias, blocoMin: bm, min: dias * 90, divide: true,
-            txt: 'Revisão do fim do bloco ' + c.mod }); }
+            txt: 'Revisão do fim do bloco ' + c.mod });
+          const pb = partes[c.mod]; pb.n = Math.round(pb.n);
+          if(pb.n > 0) f.push(refazBloco(f[f.length - 1], pb, r)); }
         ini0 = f.length;
       }
     });
@@ -394,7 +426,7 @@
     fila.forEach(function(t){
       const k = chave(t);
       if(t.tipo === 'brainstorm' && opt.cheias && !fila.some(function(y){ return y.tipo === 'discursiva' && y.cod === t.cod; })) (brain[k || '_'] = brain[k || '_'] || []).push(t);
-      if(!k || t.tipo === 'marco' || t.tipo === 'diag' || t.tipo === 'revbloco') return;
+      if(!k || t.tipo === 'marco' || t.tipo === 'diag' || t.tipo === 'revbloco' || t.refaz) return;
       if(est[k] == null){ est[k] = 0; ordem.push(k); info[k] = { macro: t.macro, cap: t.cap, titulo: t.cap != null ? t.capTitulo : null, mod: t.mod }; } est[k] += t.min;
     });
     const f = [];
