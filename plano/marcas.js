@@ -119,7 +119,7 @@
   PE.marca = function(dia, marcas, opt){
     const a = PE.A(), x = clona(Object.assign({ dia: dia, marcas: marcas || {} }, opt));
     if(!a.comecou) a.comecou = PE.HOJE;
-    aplica(a, x); if(ctx.soLer) return;          // na Sala da diretora a marca fica só na tela
+    aplica(a, x); if(ctx.soLer) return;          // na Sala da diretora e no plano de exemplo a marca fica só na tela
     F.fila.push(x); guarda();
     clearTimeout(F.t); F.t = setTimeout(PE.enviaMarcas, 500);
   };
@@ -263,12 +263,13 @@
   PE.ACOES.ontemDeixa = function(b){ PE.A().semVisto = b.dataset.v; PE.render(); };
   // pediu o plano, e os primeiros dias passaram em branco: o plano pode começar hoje
   PE.ACOES.recomecar = function(){
-    const a = PE.A();
+    const a = PE.A(), zera = function(){ a.reg = {}; PE.novoComeco(a); a.comecou = PE.HOJE; PE.mexeuNoPassado(); refaz(); PE.gravaDepois(); PE.toast('Pronto: o seu plano começa hoje.'); };
+    if(ctx.soLer) return zera();
     PE.enviaMarcas().then(function(ok){
       if(!ok) return PE.toast('Não consegui agora. Confira a internet e tente de novo.');
       return ctx.sb.schema('aluno').rpc('plano_recomecar', { p_plano: PE.planoId() }).then(function(r){
         if(r.error) return PE.toast(r.error.code === '22023' ? r.error.message : 'Não consegui agora. Confira a internet e tente de novo.');
-        a.reg = {}; PE.novoComeco(a); a.comecou = PE.HOJE; PE.mexeuNoPassado(); refaz(); PE.gravaDepois(); PE.toast('Pronto: o seu plano começa hoje.');
+        zera();
       });
     });
   };

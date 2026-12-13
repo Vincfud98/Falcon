@@ -4,13 +4,14 @@
    ajustar, rotina. Expõe window.PlanoEstudos: montar(el, onde, ctx) desenha a página; baixar(sb, quem) adianta a rede;
    garante(ctx) deixa o plano pronto para o Início e a Rotina; casas(ctx) enche o que a página aberta tiver dele;
    mais(nomes) baixa o que só entra no clique (o PDF);
+   com ctx.exemplo (só a equipe, plano/exemplos.js) o plano é o de uma pessoa inventada, e nada se grava;
    equipe(ctx) carrega o mesmo cálculo e as mesmas telas no painel (plano-equipe.js), mais a Sala da diretora.
    A cara é a da maquete aprovada (v7). */
 (function(){
   'use strict';
   const V = (String((document.currentScript || {}).src || '').match(/[?&]v=([\w.-]+)/) || [])[1] || '0';
   const TELAS = ['motor', 'base', 'casca', 'marcas', 'meu-plano', 'cronograma', 'formulario', 'ajustar', 'rotina'];
-  const DA_EQUIPE = ['sala', 'painel'];
+  const DA_EQUIPE = ['exemplos', 'sala', 'painel'];
   const VALE = 120000;                                     // o que foi pedido ao servidor vale por 2 minutos
   let cat = null, pronto = null, ultima = 0, vez = 0;      // pronto = { quem, dia, assinatura } das telas que estão montadas
   let rede = null, indo = null, porta = null;              // porta = o último ctx (para a virada do dia)
@@ -44,25 +45,29 @@
       if(document.querySelector('[data-plano-pre="' + n + '"]')) return;
       const l = document.createElement('link'); l.rel = 'preload'; l.as = 'script'; l.href = 'plano/' + n + '.js?v=' + V; l.dataset.planoPre = n; document.head.appendChild(l);
     });
-    const x = rede = { quem: quem, em: Date.now(), p: Promise.all([catalogo(sb), rpc(sb, 'plano_abrir')]) };
+    const x = rede = { quem: quem, em: Date.now(), p: Promise.all([catalogo(sb), String(quem).indexOf('exemplo:') === 0 ? null : rpc(sb, 'plano_abrir')]) };
     x.p.catch(function(){ if(rede === x) rede = null; });
     return x.p;
   }
   const deQuem = function(ctx){ return (ctx.conta() || {}).id; };
   const serve = function(ctx){ return !!(pronto && window.PlanoPE && pronto.quem === deQuem(ctx) && pronto.dia === hoje()); };
+  // ainda vale o que está na memória, sem perguntar ao servidor (o plano de exemplo só existe nela)
+  const fresco = function(ctx){ return !!ctx.exemplo || Date.now() - ultima < VALE || porMandar(); };
   const porMandar = function(){ const PE = window.PlanoPE; return PE.porSalvar() || PE.faltaMarcar() > 0; };
   // o plano da pessoa, pronto na memória. O que está na tela e ainda não foi salvo nunca é trocado pelo do servidor
   function garante(ctx){
     const quem = deQuem(ctx); porta = ctx;
-    if(serve(ctx) && (Date.now() - ultima < VALE || porMandar())){ window.PlanoPE.atualiza(); return Promise.resolve(window.PlanoPE); }
+    if(serve(ctx) && fresco(ctx)){ window.PlanoPE.atualiza(); return Promise.resolve(window.PlanoPE); }
     if(indo && indo.quem === quem) return indo.p;
     const x = indo = { quem: quem, p: (async function(){
       ctx.abrir = function(){ return rpc(ctx.sb, 'plano_abrir'); };
       const b = await baixar(ctx.sb, quem); rede = null;
       if(deQuem(ctx) !== quem) throw new Error('a conta mudou');
-      if(!(serve(ctx) && pronto.assinatura === b[0].assinatura)) await telas(ctx);
+      if(!(serve(ctx) && pronto.assinatura === b[0].assinatura)) await telas(ctx, ctx.exemplo ? ['exemplos'] : null);
       pronto = { quem: quem, dia: hoje(), assinatura: b[0].assinatura }; ultima = Date.now();
-      window.PlanoPE.abre(b[1]);
+      let r = b[1];
+      if(ctx.exemplo){ r = window.PlanoPE.EXEMPLOS.abre(ctx.exemplo); ctx.conta = function(){ return r.conta; }; ctx.flash = function(){ return r.flash; }; }
+      window.PlanoPE.abre(r);
       return window.PlanoPE;
     })() };
     const fim = function(){ if(indo === x) indo = null; }; x.p.then(fim, fim);
@@ -73,7 +78,7 @@
   async function montar(el, onde, ctx){
     const eu = ++vez;
     // já estava aberto há pouco: volta na hora, do jeito que a pessoa deixou
-    if(serve(ctx) && (Date.now() - ultima < VALE || porMandar())){ porta = ctx; casa(el); window.PlanoPE.vai(onde); window.PlanoPE.atualiza(); return; }
+    if(serve(ctx) && fresco(ctx)){ porta = ctx; casa(el); window.PlanoPE.vai(onde); window.PlanoPE.atualiza(); return; }
     try{
       const PE = await garante(ctx);
       if(eu !== vez || !el.isConnected) return;
@@ -90,7 +95,7 @@
   function casas(ctx){
     if(!serve(ctx)) return false;
     porta = ctx; window.PlanoPE.casas();
-    if(Date.now() - ultima < VALE || porMandar()) window.PlanoPE.atualiza();
+    if(fresco(ctx)) window.PlanoPE.atualiza();
     else garante(ctx).then(function(PE){ PE.casas(); }, function(e){ console.warn('[plano]', e && e.message); });
     return window.PlanoPE.noDiaADia();
   }

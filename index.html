@@ -78859,7 +78859,7 @@ const RotinaTab = (function(){
   let _calPopAno = 0;                  // popover de trocar mês do calendário
   let _sessTudo = false;               // Sessões recentes: mostrar além do mês atual
   // plano de estudos (plano/rotina.js): com um plano pedido, as sessões dele aparecem neste calendário e o dia abre embaixo
-  function _plano(){ const PE = window.PlanoPE, u = (window.Auth && Auth.getUser) ? Auth.getUser() : null; return (PE && PE.rotinaDia && u && window.PlanoEstudos && PlanoEstudos.pronto(u.id) && PE.noDiaADia()) ? PE : null; }
+  function _plano(){ const PE = window.PlanoPE, u = (window.Auth && Auth.getUser) ? Auth.getUser() : null; return (PE && PE.rotinaDia && u && window.PlanoEstudos && PlanoEstudos.pronto(PlanoPorta.quem()) && PE.noDiaADia()) ? PE : null; }
 
   /* ── datas: sempre o dia LOCAL (toISOString viraria o dia na madrugada);
         relógio via Date.now p/ os testes conseguirem congelar ── */
@@ -94850,7 +94850,7 @@ window._newsLinkSync = function(){
    A página (plano-telas.js e plano.css) só é baixada por quem abre #/plano ou já tem um plano pedido: para essas pessoas,
    o plano aparece também no Início (o dia de hoje) e na Rotina (o calendário). */
 const PlanoPorta = (function(){
-  const V = '5';
+  const V = '6';
   let deQuem = null, resposta = null, arquivos = null;      // a resposta do servidor vale para uma conta
   function conta(){ return (window.Auth && Auth.getUser) ? Auth.getUser() : null; }
   function pode(){
@@ -94865,6 +94865,36 @@ const PlanoPorta = (function(){
       return r.data === true;
     }).catch(function(e){ if(resposta === minha) resposta = null; console.warn('[plano]', e && e.message); return false; });
     return resposta;
+  }
+  // ── o plano de exemplo (12/12/2026) ──
+  // A equipe vê o app com o plano de uma pessoa inventada (plano/exemplos.js), para mostrar a alguém ou conferir. Abre pela
+  // Sala da diretora (#/plano?exemplo=ana) e vale só nesta aba do navegador; nada se grava. Aluno não abre.
+  const EXEMPLO = 'ubique.plano.exemplo';
+  function leEndereco(){
+    const m = location.hash.match(/^#\/plano[^?]*\?(?:.*&)?exemplo=([a-z]*)/); if(!m) return;
+    try{ if(m[1]) sessionStorage.setItem(EXEMPLO, m[1]); else sessionStorage.removeItem(EXEMPLO); }catch(_){ }
+    history.replaceState(null, '', location.pathname + location.search + location.hash.split('?')[0]);
+  }
+  leEndereco();
+  function exemplo(){
+    const u = conta(); if(!u || (u.role !== 'admin' && u.role !== 'superadmin')) return '';
+    try{ return sessionStorage.getItem(EXEMPLO) || ''; }catch(_){ return ''; }
+  }
+  const quem = function(){ const u = conta(), e = u && exemplo(); return e ? 'exemplo:' + e : u ? u.id : null; };   // de quem é o plano na tela
+  // troca a pessoa, ou volta ao próprio plano (vazio): primeiro vai o que falta salvar do plano de agora
+  function trocaExemplo(k){
+    const PE = window.PlanoPE, falta = PE && PE.grava && !exemplo() ? [PE.grava(), PE.enviaMarcas()] : [];
+    const vai = function(){
+      try{ if(k) sessionStorage.setItem(EXEMPLO, k); else sessionStorage.removeItem(EXEMPLO); }catch(_){ }
+      limpar(); window.dispatchEvent(new HashChangeEvent('hashchange'));
+    };
+    Promise.all(falta).then(vai, vai);
+  }
+  // a faixa com o nome da pessoa, acima de todas as páginas, enquanto o exemplo estiver aberto
+  function faixa(){
+    const k = exemplo(), f = document.getElementById('peExemplo');
+    if(!k){ if(f) f.remove(); return; }
+    if(window.PlanoPE && window.PlanoPE.faixaExemplo) window.PlanoPE.faixaExemplo(k, trocaExemplo, function(){ trocaExemplo(''); });
   }
   function mostrar(sim){
     const a = document.getElementById('navPlano'); if(!a) return;
@@ -94899,7 +94929,8 @@ const PlanoPorta = (function(){
       const c = porId[id], prof = c.coordinator && c.coordinator !== '—' ? c.coordinator : '';
       materias[id] = { titulo: c.title || '', capa: _dImg(c.cover || ''), prof: prof, foto: _dImg(c.coordinatorPhoto || ''), desc: c.description || '' };
     });
-    return {
+    const ex = exemplo();
+    return Object.assign({
       sb: window._sb,
       mudou: function(){ PlanoPorta.pediu(); },              // o plano foi pedido: passa a aparecer no Início e na Rotina
       conta: function(){ const u = conta(); return u ? { id: u.id, nome: String(u.displayName || u.nickname || u.name || '').replace(/^(profa?|dra?|sra?)\.?\s+/i, ''), foto: u.photoUrl || '' } : {}; },
@@ -94916,13 +94947,14 @@ const PlanoPorta = (function(){
       },
       banco: function(){ return cursos.some(function(c){ return tem(c, 'temMateria'); }); },
       flash: function(){ try{ const k = window.FlashcardsPage ? FlashcardsPage.kpis(FlashcardsPage.linhas()) : null; return k ? (k.hoje || 0) + (k.novos || 0) : null; }catch(e){ return null; } }
-    };
+    }, ex ? { exemplo: ex, soLer: true, mudou: function(){}, conta: function(){ return { id: 'exemplo:' + ex }; } } : null);
   }
   // ── o plano no Início e na Rotina ──
   // tem um plano pedido, liberado ou reaberto? Um pedido pequeno ao servidor; sem plano (ou só com o rascunho), nada se baixa
   let temDe = null, tem = null, indo = null;
   function temPlano(){
     const u = conta(); if(!u || !window._sb) return Promise.resolve(false);
+    if(exemplo()) return Promise.resolve(true);
     if(temDe === u.id && tem) return tem;
     temDe = u.id;
     const meu = tem = Promise.resolve(window.__planoModoP).then(pode).then(function(sim){
@@ -94939,14 +94971,14 @@ const PlanoPorta = (function(){
   function adiantar(){
     return temPlano().then(function(sim){
       const u = conta(); if(!sim || !u) return false;
-      return carregar().then(function(){ return window.PlanoEstudos.baixar(window._sb, u.id); }).then(function(){ return true; });
+      return carregar().then(function(){ return window.PlanoEstudos.baixar(window._sb, quem()); }).then(function(){ return true; });
     }).catch(function(e){ console.warn('[plano]', e && e.message); return false; });
   }
   // deixa o plano pronto na memória. Só depois que as matérias e as unidades chegaram (o plano liga cada tarefa à unidade)
   function aquecer(){
-    const u = conta(); if(!u) return Promise.resolve(false);
-    if(indo && indo.quem === u.id) return indo.p;
-    const x = indo = { quem: u.id, p: adiantar().then(function(sim){ return sim ? window.PlanoEstudos.garante(contexto()).then(function(){ return true; }) : false; })
+    const q = quem(); if(!q) return Promise.resolve(false);
+    if(indo && indo.quem === q) return indo.p;
+    const x = indo = { quem: q, p: adiantar().then(function(sim){ return sim ? window.PlanoEstudos.garante(contexto()).then(function(){ faixa(); return true; }) : false; })
       .catch(function(e){ console.warn('[plano]', e && e.message); return false; }) };
     const fim = function(){ if(indo === x) indo = null; }; x.p.then(fim, fim);
     return x.p;
@@ -94955,12 +94987,12 @@ const PlanoPorta = (function(){
   function casas(){
     if(window.__hydrating || !conta()) return false;
     const E = window.PlanoEstudos;
-    if(E && E.pronto(conta().id)) return E.casas(contexto());
+    if(E && E.pronto(quem())) return E.casas(contexto());
     aquecer().then(function(sim){ if(sim && document.querySelector('#iniPlano,#rtPlanoDia')) window.PlanoEstudos.casas(contexto()); });
     return false;
   }
-  function limpar(){ temDe = null; tem = null; indo = null; if(window.PlanoEstudos) window.PlanoEstudos.sair(); }
-  return { pode: pode, link: link, carregar: carregar, contexto: contexto, adiantar: adiantar, aquecer: aquecer, casas: casas, limpar: limpar, pediu: function(){ const u = conta(); if(u){ temDe = u.id; tem = Promise.resolve(true); } } };
+  function limpar(){ temDe = null; tem = null; indo = null; if(window.PlanoEstudos) window.PlanoEstudos.sair(); faixa(); }
+  return { leEndereco: leEndereco, faixa: faixa, quem: quem, pode: pode, link: link, carregar: carregar, contexto: contexto, adiantar: adiantar, aquecer: aquecer, casas: casas, limpar: limpar, pediu: function(){ const u = conta(); if(u){ temDe = u.id; tem = Promise.resolve(true); } } };
 })();
 window.PlanoPorta = PlanoPorta;
 
@@ -94968,11 +95000,12 @@ Renderers.plano = function(){
   return '<div class="pe-raiz" id="planoPagina"><div class="empty"><div class="empty-title">Abrindo o plano…</div></div></div>';
 };
 Renderers.plano.mount = function(stage, route){
+  PlanoPorta.leEndereco();
   const el = stage.querySelector('#planoPagina'), onde = { aba: (route && route.params && route.params.aba) || 'plano', passo: (route && route.params && route.params.passo) || '' };
   PlanoPorta.pode().then(function(sim){
     if(!el.isConnected) return;
     if(!sim){ location.replace('#/inicio'); return; }
-    return PlanoPorta.carregar().then(function(){ if(el.isConnected) return window.PlanoEstudos.montar(el, onde, PlanoPorta.contexto()); });
+    return PlanoPorta.carregar().then(function(){ if(el.isConnected) return window.PlanoEstudos.montar(el, onde, PlanoPorta.contexto()); }).then(PlanoPorta.faixa);
   }).catch(function(e){
     console.warn('[plano]', e && e.message);
     if(el.isConnected) el.innerHTML = '<div class="empty"><div class="empty-title">Não consegui abrir o plano</div><p>Confira a internet e recarregue a página.</p></div>';

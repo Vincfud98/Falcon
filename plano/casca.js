@@ -1,7 +1,7 @@
 /* Falcon · Plano de estudos · a casca (12/12/2026, etapa 2): as abas, a troca de tela, as ações por data-acao, a janela, o
    painel lateral, o aviso curto e o que salva sozinho. Vem depois de base.js e antes das telas; quem chama é plano-telas.js.
    O que se guarda no banco (aluno.planos) são as respostas; as datas são recalculadas (motor.js).
-   Com ctx.soLer (a Sala da diretora, no painel), o plano é de outra pessoa: calcula e mostra igual, e nada se grava por aqui. */
+   Com ctx.soLer (a Sala da diretora, no painel, e os planos de exemplo), o plano é de outra pessoa: calcula e mostra igual, e nada se grava por aqui. */
 (function(){
   'use strict';
   const PE = window.PlanoPE, D = window.PlanoDados, ctx = D.ctx, esc = PE.esc, ST = PE.ST;
@@ -192,6 +192,7 @@
   }
   // pedir o plano: salva o que falta e manda; o prazo de 7 dias úteis é contado no servidor
   PE.pedePlano = function(){
+    if(ctx.soLer){ const a = PE.A(); a.pedido = { status: 'revisao', em: PE.HOJE, ate: PE.diasUteis(PE.HOJE, 7), ajustes: (a.pedido || {}).ajustes }; PE.render(); return PE.toast('Aqui é só para ver: a tela mostra o pedido feito, mas nada foi enviado.'); }
     if(G.pedindo) return; G.pedindo = true;
     const falhou = function(e){ G.pedindo = false; if(e) console.warn('[plano]', e.message); PE.toast(e && e.code === '22023' ? e.message : 'Não consegui enviar o pedido. Confira a internet e tente de novo.'); };
     const salva = function(n){ return PE.grava().then(function(ok){ return ok && mudou() && n ? salva(n - 1) : ok; }); };

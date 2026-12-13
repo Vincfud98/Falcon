@@ -33,12 +33,15 @@
       profs();
       return S.carrega().then(function(){ const PE = window.PlanoPE; if(PE && casa && casa.tela === 'sala' && PE.ST.aba === 'sala' && !PE.ST.sala) PE.render(); }, function(e){ console.warn('[sala]', e && e.message); });
     },
-    abrir(id){ return aluno('plano_sala_abrir', { p_plano: id }).then(function(r){ S.guarda(r.plano); return r; }); },
+    // os planos de exemplo (plano/exemplos.js) não existem no banco: o que se faz com eles fica na memória da página
+    exemplo(id){ const E = window.PlanoPE && window.PlanoPE.EXEMPLOS; return E && E.eh(id) ? E : null; },
+    local(f){ return new Promise(function(sim, nao){ setTimeout(function(){ try{ sim(f()); }catch(e){ nao(e); } }, 30); }); },          // a tela de espera aparece antes da conta
+    abrir(id){ const E = S.exemplo(id); return (E ? S.local(function(){ return E.abre(id); }) : aluno('plano_sala_abrir', { p_plano: id })).then(function(r){ S.guarda(r.plano); return r; }); },
     guarda(p){ S.ajustes = (p && p.ajustes) || {}; },
     notas(){ return (S.ajustes.textos || []).map(function(x){ return typeof x === 'string' ? { t: x } : x; }); },
-    ajustar(id, versao, muda){ return aluno('plano_sala_ajustar', { p_plano: id, p_versao: versao, p_muda: muda }); },
-    liberar(id, nota){ return aluno('plano_sala_liberar', { p_plano: id, p_nota: nota }); },
-    reabrir(id, nota){ return aluno('plano_sala_reabrir', { p_plano: id, p_nota: nota }); },
+    ajustar(id, versao, muda){ const E = S.exemplo(id); return E ? S.local(function(){ return E.ajustar(id, muda); }) : aluno('plano_sala_ajustar', { p_plano: id, p_versao: versao, p_muda: muda }); },
+    liberar(id, nota){ const E = S.exemplo(id); return E ? S.local(function(){ return E.liberar(id, nota); }) : aluno('plano_sala_liberar', { p_plano: id, p_nota: nota }); },
+    reabrir(id, nota){ const E = S.exemplo(id); return E ? S.local(function(){ return E.reabrir(id, nota); }) : aluno('plano_sala_reabrir', { p_plano: id, p_nota: nota }); },
     // os e-mails da fila saem agora; se não der, a tarefa diária manda
     emails(){ try{ sb().functions.invoke('plano-avisos', { body: {} }).then(function(r){ if(r && r.error) console.warn('[sala] e-mail', r.error.message); }, function(){}); }catch(_){ } },
     visitar(id){ app.visitar(id); },
@@ -116,7 +119,7 @@
       if(tela === 'sala'){ PE.ST.sala = null; profs(); if(naFicha) PE.abrePedido(naFicha); else PE.render(); }
       else {
         // o "Efeito em" continua na mesma pessoa de uma aba para a outra
-        B.aberto = null; if(B.quem && !S.lista.some(function(p){ return p.id === B.quem; })) B.quem = null;
+        B.aberto = null; if(B.quem && !S.exemplo(B.quem) && !S.lista.some(function(p){ return p.id === B.quem; })) B.quem = null;
         PE.render(); if(B.quem) PE.ACOES.admQuem({ value: B.quem });
       }
       window.scrollTo(0, fica ? y : 0);

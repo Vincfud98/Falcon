@@ -8,7 +8,7 @@
 (function(){
   'use strict';
   const PE = window.PlanoPE, D = window.PlanoDados, S = D.ctx.sala, esc = PE.esc, ST = PE.ST, hm = PE.hm, dec = PE.dec;
-  const ABAS = [['inicio', 'Início'], ['planos', 'Planos'], ['profs', 'Salas dos professores'], ['estat', 'Estatísticas']];
+  const ABAS = [['inicio', 'Início'], ['planos', 'Planos'], ['profs', 'Salas dos professores'], ['estat', 'Estatísticas'], ['exemplos', 'Exemplos']];
   const SIT = { revisao: ['para revisar', 'at'], reaberto: ['formulário reaberto', 'ex'], liberado: ['liberado', 'ok'] };
   const FORM = { bio: 'Biologia', eco: 'Economia', ri: 'Relações Internacionais', dir: 'Direito', his: 'História', letras: 'Letras' }, TRAB = { integral: 'tempo integral', meio: 'meio período', nao: 'não trabalha' };
   const primeiro = function(n){ return String(n || '').trim().split(/\s+/)[0] || 'O aluno'; };
@@ -34,7 +34,7 @@
     const ab = ST.salaAba || 'inicio', di = S.diretora;
     let h = '<div class="sl-pagina">';
     if(ST.sala){
-      el.innerHTML = h + (S.aberto === ST.sala ? detalhe(ST.sala) : '<a class="pe-link" data-acao="voltaSala">‹ Todos os pedidos</a><div class="pe-abrindo">' + esc(S.erro || 'Abrindo o pedido…') + '</div>') + '</div>';
+      el.innerHTML = h + (S.aberto === ST.sala ? detalhe(ST.sala) : '<a class="pe-link" data-acao="voltaSala">‹ ' + (S.exemplo(ST.sala) ? 'Todos os exemplos' : 'Todos os pedidos') + '</a><div class="pe-abrindo">' + esc(S.erro || 'Abrindo o pedido…') + '</div>') + '</div>';
       const cb = PE.$('#chatB'); if(cb) cb.scrollTop = cb.scrollHeight; return;
     }
     const hr = new Date().getHours(), saud = hr < 12 ? 'Bom dia' : hr < 18 ? 'Boa tarde' : 'Boa noite';
@@ -43,7 +43,7 @@
       '<p class="sl-topo-sub">' + esc(di.cargo) + '. Aqui chegam os pedidos de plano, com tudo o que cada aluno preencheu, e daqui você visita as salas dos professores.</p></div></div>' +
       '<div class="sl-topo-acoes"><a class="btn-ghost pe-sm" href="' + PE.AGENDA + '" target="_blank" rel="noopener">Abrir a agenda de acompanhamento</a></div></header>';
     h += '<div class="seg" style="margin-bottom:1.6rem">' + ABAS.map(function(t){ return '<button class="seg-btn' + (ab === t[0] ? ' is-active' : '') + '" data-acao="salaAba" data-v="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
-    h += ({ inicio: inicio, planos: planos, profs: profs, estat: estat })[ab]();
+    h += ({ inicio: inicio, planos: planos, profs: profs, estat: estat, exemplos: exemplos })[ab]();
     el.innerHTML = h + '</div>';
   };
   // trocar de aba confere a lista de novo, sem esperar: o que estava na tela fica até a resposta chegar
@@ -52,7 +52,7 @@
   PE.ACOES.voltaSala = function(){ ST.sala = null; S.aberto = null; PE.render(); window.scrollTo(0, 0); S.atualiza(); };
   // abre (ou reabre) um pedido: o plano da pessoa entra no cálculo no lugar do anterior
   function abre(id, fica){
-    if(!fica){ ST.sala = id; S.aberto = null; S.erro = ''; ST.salaAba = 'planos'; ST.manNota = null; PE.render(); window.scrollTo(0, 0); }
+    if(!fica){ ST.sala = id; S.aberto = null; S.erro = ''; ST.salaAba = S.exemplo(id) ? 'exemplos' : 'planos'; ST.manNota = null; PE.render(); window.scrollTo(0, 0); }
     return S.abrir(id).then(function(r){
       if(ST.sala !== id) return false;
       S.conta = r.conta; S.versao = r.plano.versao; PE.abre(r); S.aberto = id; PE.render(); return true;
@@ -98,6 +98,17 @@
           '<td>' + (p.status === 'revisao' ? '<span class="pe-prazo">' + (z.falta > 0 ? uteis(z.falta) + ' (até ' + PE.dataCurta(p.ate) + ')' : 'vence hoje') + '</span>' : '<span class="pe-mini">—</span>') + '</td>' +
           '<td><span class="pe-tag ' + st[1] + '">' + (p.status === 'liberado' && p.por === AUTO ? 'liberado sozinho' : st[0]) + '</span></td><td>' + esc(PE.FORM_PRAZO_TXT(a).replace('Com prazo definido: ', 'Prazo: ')) + (a.materias ? '<div class="pe-mini">só ' + esc(a.materias.join(', ')) + '</div>' : '') + '</td><td>' + (a.fim ? PE.mesAno(a.fim) : '—') + '</td><td><a class="pe-link" role="button" tabindex="0" data-acao="abrePedido" data-v="' + x.k + '">abrir</a></td></tr>';
       }).join('') + '</tbody></table></div>' : '<div class="sl-cartao"><p class="sl-vazio">Nenhum pedido ainda. Quando um aluno pedir o plano, ele aparece aqui, com tudo o que preencheu.</p></div>');
+  }
+  // ── Exemplos: pessoas inventadas, cada uma com uma realidade, para mostrar o plano numa reunião (plano/exemplos.js) ──
+  const appDe = function(k, txt, cls){ return '<a class="' + cls + '" href="index.html#/plano?exemplo=' + k + '" target="_blank" rel="noopener">' + esc(txt) + '</a>'; };
+  function exemplos(){
+    return '<div class="sl-sec-h"><h2>Planos de exemplo</h2><p class="sl-nota">pessoas inventadas, para mostrar o plano sem abrir o de um aluno</p></div>' +
+      '<p class="sl-nota pe-exs-txt">A ficha é a que a diretora vê: o formulário ao pé da letra, o plano gerado, a conversa de ajuste e a liberação. "Ver no app" abre a plataforma numa aba nova com o plano daquela pessoa no Início, em Meu plano, na Rotina e no PDF. Pode mexer à vontade: nada fica gravado, ninguém recebe aviso, e os exemplos não entram na lista de pedidos nem nas estatísticas.</p>' +
+      '<div class="pe-profs pe-exs">' + PE.EXEMPLOS.lista.map(function(x){
+        return '<div class="sl-cartao pe-prof pe-exc"><div class="pe-prof-h">' + foto({ nome: x.nome }, 52) + '<div><b>' + esc(x.nome) + '</b><span class="pe-mini">' + esc(x.sub) + '</span></div></div>' +
+          '<ul class="pe-exc-l">' + x.real.map(function(t){ return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>' +
+          '<div class="pe-acts"><button class="btn-ghost pe-sm" data-acao="abrePedido" data-v="' + x.id + '">Abrir a ficha</button>' + appDe(x.k, 'Ver no app', 'btn-ghost pe-sm') + '</div></div>';
+      }).join('') + '</div>';
   }
   // ── Salas dos professores: visita só de leitura (a mesma do Pedagógico › Sala dos professores) ──
   function profs(){
@@ -264,8 +275,9 @@
   }
 
   function detalhe(k){
-    const a = PE.A(), P = PE.P, p = a.pedido, chat = S.chat[k] = S.chat[k] || [{ ia: 1, t: 'Este é o plano de ' + esc(primeiro(a.nome)) + '. ' + esc(resumoIA(a, P)) + ' O que você quer mudar?' }];
-    let h = '<div style="margin-bottom:1rem"><a class="pe-link" role="button" tabindex="0" data-acao="voltaSala">‹ Todos os pedidos</a></div>';
+    const a = PE.A(), P = PE.P, p = a.pedido, ex = S.exemplo(k), chat = S.chat[k] = S.chat[k] || [{ ia: 1, t: 'Este é o plano de ' + esc(primeiro(a.nome)) + '. ' + esc(resumoIA(a, P)) + ' O que você quer mudar?' }];
+    let h = '<div style="margin-bottom:1rem"><a class="pe-link" role="button" tabindex="0" data-acao="voltaSala">‹ ' + (ex ? 'Todos os exemplos' : 'Todos os pedidos') + '</a></div>';
+    if(ex) h += '<div class="pe-aviso pe-sala-visita"><div><b>Plano de exemplo.</b> ' + esc(primeiro(a.nome)) + ' é uma pessoa inventada: o que você ajustar, liberar ou reabrir aqui fica só na tela e some ao recarregar. Ninguém recebe aviso.</div>' + appDe(k.replace('exemplo:', ''), 'Ver no app', 'btn-ghost pe-sm') + '</div>';
     h += '<header class="sl-topo"><div class="sl-topo-txt"><span class="s-label">Pedido de ' + PE.dataCurta(p.em) + '</span><h1>' + esc(a.nome) + '</h1><p class="sl-topo-sub">' + esc(sub(a, PE.horasSemana(a))) + '</p></div>' +
       '<div class="sl-topo-acoes">' + (p.status === 'reaberto' ? '<span class="pe-tag ex">formulário reaberto</span>' : '<button class="btn-ghost pe-sm" data-acao="reabrir">Reabrir o formulário</button>') + '<button class="btn-ghost pe-sm" data-acao="comoAluno">Ver como o aluno vê</button><button class="btn-ghost pe-sm" data-acao="pdf">Prévia do PDF</button></div></header>';
     h += p.status === 'revisao' ? '<div class="pe-aviso at"><div><b>Liberação automática em ' + PE.dataCurta(p.ate) + '</b> (' + uteis(PE.uteisEntre(PE.HOJE, p.ate)) + '), se ninguém liberar antes. O aluno já vê o plano.</div></div>'
@@ -354,7 +366,7 @@
     PE.$('#reabNota').focus();
   };
   // a resposta do banco (aluno._plano_json) entra na ficha; a lista se confere depois
-  function recebe(r, msg){ S.indo = false; S.versao = r.versao; S.guarda(r); PE.A().pedido = PE.pedidoDe(r); PE.ACOES.fecharModal(); PE.render(); PE.toast(msg); S.emails(); S.atualiza(true); }
+  function recebe(r, msg){ S.indo = false; S.versao = r.versao; S.guarda(r); PE.A().pedido = PE.pedidoDe(r); PE.ACOES.fecharModal(); PE.render(); if(S.exemplo(ST.sala)) return PE.toast(msg.split('. ')[0] + '. É um exemplo: ninguém recebe aviso.'); PE.toast(msg); S.emails(); S.atualiza(true); }
   function falhou(e){
     S.indo = false; console.warn('[sala]', e && e.message);
     const x = PE.$('#peModal .pe-acts'); if(x) PE.$$('button', x).forEach(function(b){ b.disabled = false; });

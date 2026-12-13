@@ -51,12 +51,11 @@
   const pessoas = function(){ return (S.lista || []).slice().sort(function(x, y){ return x.nome.localeCompare(y.nome, 'pt'); }); };
   const temPessoa = function(){ return !!(B.quem && B.aberto === B.quem); };
   function efeito(txt, corpo, titulo){
-    const L = pessoas();
+    const L = pessoas(), E = PE.EXEMPLOS.lista, opc = function(p){ return '<option value="' + p.id + '"' + (p.id === B.quem ? ' selected' : '') + '>' + esc(p.nome) + '</option>'; };
     const n = temPessoa() && primeiro(PE.A().nome), tit = titulo || ['Efeito num plano', 'Efeito em %'];
     let h = PE.sec(n ? tit[1].replace('%', n) : tit[0], n ? txt : '');
-    if(!L.length) return h + '<div class="ini-card"><p class="pe-mini" style="margin:0">O efeito aparece com o plano de um aluno de verdade. Quando alguém pedir o plano, escolha a pessoa aqui.</p></div>';
-    h += '<div class="pe-campo pe-quem"><label for="admQuem">Ver no plano de</label><select class="pe-in" id="admQuem" data-muda="admQuem"><option value="">escolha um aluno</option>' + L.map(function(p){ return '<option value="' + p.id + '"' + (p.id === B.quem ? ' selected' : '') + '>' + esc(p.nome) + '</option>'; }).join('') + '</select></div>';
-    return h + (temPessoa() ? corpo() : B.quem ? '<p class="pe-mini">Abrindo o plano…</p>' : '<div class="ini-card"><p class="pe-mini" style="margin:0">Escolha um aluno para ver o que a regra faz no plano dele.</p></div>');
+    h += '<div class="pe-campo pe-quem"><label for="admQuem">Ver no plano de</label><select class="pe-in" id="admQuem" data-muda="admQuem"><option value="">escolha uma pessoa</option>' + (L.length ? '<optgroup label="Alunos">' + L.map(opc).join('') + '</optgroup>' : '') + '<optgroup label="Exemplos (pessoas inventadas)">' + E.map(opc).join('') + '</optgroup></select></div>';
+    return h + (temPessoa() ? corpo() : B.quem ? '<p class="pe-mini">Abrindo o plano…</p>' : '<div class="ini-card"><p class="pe-mini" style="margin:0">Escolha um aluno, ou uma pessoa de exemplo, para ver o que a regra faz no plano.</p></div>');
   }
   PE.ACOES.admQuem = function(b){
     const id = b.value || null; B.quem = id; B.aberto = null; fica(PE.render); if(!id) return;
