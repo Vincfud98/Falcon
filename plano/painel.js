@@ -1,5 +1,5 @@
 /* Falcon · Plano de estudos · o painel da equipe (12/12/2026, etapa 4). Só no painel (admin.html › Plano de estudos › O que a
-   equipe define): as 12 abas da maquete aprovada. Vem depois de sala.js, que dá a conta do prazo (PE.planoHtml, PE.AJUSTES).
+   equipe define): as 12 abas da maquete aprovada e o Guia dos Aprovados (etapa 6). Vem depois de sala.js, que dá a conta do prazo (PE.planoHtml, PE.AJUSTES).
    Cada mudança vale na tela na hora e vai para o banco (D.ctx.painel: conteudo.plano_config, plano_previstas,
    plano_estrutura_edital, plano_etiquetas); o plano de cada aluno se refaz quando ele abrir a Falcon. O "Efeito em" usa o
    plano de uma pessoa de verdade, só para ver. A aba Edital é a chave real: ela só vai para os alunos no botão Publicar. */
@@ -50,12 +50,13 @@
   // ── "Efeito em": o plano de uma pessoa que já pediu, escolhida aqui. Só para ver: nada muda no plano dela ──
   const pessoas = function(){ return (S.lista || []).slice().sort(function(x, y){ return x.nome.localeCompare(y.nome, 'pt'); }); };
   const temPessoa = function(){ return !!(B.quem && B.aberto === B.quem); };
-  function efeito(txt, corpo, titulo){
+  // semPessoa: o que aparece enquanto ninguém foi escolhido (no guia, a turma; nas outras abas, o convite para escolher)
+  function efeito(txt, corpo, titulo, semPessoa){
     const L = pessoas(), E = PE.EXEMPLOS.lista, opc = function(p){ return '<option value="' + p.id + '"' + (p.id === B.quem ? ' selected' : '') + '>' + esc(p.nome) + '</option>'; };
     const n = temPessoa() && primeiro(PE.A().nome), tit = titulo || ['Efeito num plano', 'Efeito em %'];
     let h = PE.sec(n ? tit[1].replace('%', n) : tit[0], n ? txt : '');
     h += '<div class="pe-campo pe-quem"><label for="admQuem">Ver no plano de</label><select class="pe-in" id="admQuem" data-muda="admQuem"><option value="">escolha uma pessoa</option>' + (L.length ? '<optgroup label="Alunos">' + L.map(opc).join('') + '</optgroup>' : '') + '<optgroup label="Exemplos (pessoas inventadas)">' + E.map(opc).join('') + '</optgroup></select></div>';
-    return h + (temPessoa() ? corpo() : B.quem ? '<p class="pe-mini">Abrindo o plano…</p>' : '<div class="ini-card"><p class="pe-mini" style="margin:0">Escolha um aluno, ou uma pessoa de exemplo, para ver o que a regra faz no plano.</p></div>');
+    return h + (temPessoa() ? corpo() : B.quem ? '<p class="pe-mini">Abrindo o plano…</p>' : semPessoa ? semPessoa() : '<div class="ini-card"><p class="pe-mini" style="margin:0">Escolha um aluno, ou uma pessoa de exemplo, para ver o que a regra faz no plano.</p></div>');
   }
   PE.ACOES.admQuem = function(b){
     const id = b.value || null; B.quem = id; B.aberto = null; fica(PE.render); if(!id) return;
@@ -449,4 +450,89 @@
   };
   PE.ACOES.admCoef = function(b){ PE.ADM.coef[b.dataset.v] = Math.max(0, Math.min(100, +b.value || 0)) / 100; const c = {}; ['h', 'r10', 'r5', 'f', 'v', 'e', 'c', 's'].forEach(function(k){ if(PE.ADM.coef[k] != null) c[k] = PE.ADM.coef[k]; }); mudou('Equação salva. Os planos se refazem.', 'equacao', equacao({ coef: c })); };
   PE.ACOES.admPeso = function(b){ PE.ADM.pesoProva = Object.assign({}, PE.ADM.pesoProva); PE.ADM.pesoProva[b.dataset.v] = Math.max(0, Math.round((+b.value || 0) * 100) / 10000); mudou('Peso salvo. Os planos se refazem.', 'equacao', equacao({ peso_prova: PE.ADM.pesoProva })); };
+
+  // ── o Guia dos Aprovados (etapa 6): uma ficha por ano; a que está em uso aparece no formulário, no Meu plano e nos PDFs novos ──
+  const G = PE.GUIA, guiaCfg = function(){ return clona(B.cfg.guia_aprovados) || G.padrao(); };
+  const numG = function(v){ const x = parseFloat(String(v == null ? '' : v).replace(/\s|%/g, '').replace(',', '.')); return isFinite(x) && x >= 0 ? Math.round(x * 100) / 100 : null; };
+  const mostra = function(x){ return x == null ? '' : String(x).replace('.', ','); };
+  // grava a ficha inteira. Na ficha em uso, o que se corrige já vale para todos; nas outras, só quando alguém clicar em "Usar este guia"
+  function guiaSalva(c, msg){ D.GUIA = c; fica(PE.render); return salva('guia_aprovados', c, msg); }
+  const guiaMuda = function(f, msg){ const c = guiaCfg(), y = guiaAno(c); f(c.anos[y]); guiaSalva(c, msg || (y === c.usado ? 'Guia ' + y + ' corrigido. Já vale para todos.' : 'Ficha de ' + y + ' salva. Ainda não vale para os planos.')); };
+  const guiaAno = function(c){ return c.anos[ST.guiaAno] ? +ST.guiaAno : c.usado; };
+  ADM.guia = function(){
+    const c = guiaCfg(), y = guiaAno(c), f = c.anos[y], usa = y === c.usado, cf = G.confere(f), anos = Object.keys(c.anos).map(Number).sort().reverse(), ST_ = ST.guiaMais = ST.guiaMais || {};
+    const inp = function(k, v, rot, w, aj){ return '<div class="pe-campo"><label>' + esc(rot) + '</label><input class="pe-in" style="max-width:' + (w || 130) + 'px" value="' + esc(mostra(v)) + '" data-muda="guiaCampo" data-v="' + k + '" aria-label="' + esc(rot) + '"' + (w ? '' : ' inputmode="decimal"') + '>' + (aj ? '<span class="field-help">' + aj + '</span>' : '') + '</div>'; };
+    const cartao = function(x){
+      const v = f[x.k], pct = x.tipo === 'pct' || x.tipo === 'linhasPct', un = pct ? '%' : 'pessoas'; let corpo, soma = 0;
+      if(x.l) corpo = '<div class="pe-gf">' + x.l.map(function(l){ const n = v && v[l[0]]; soma += n || 0; return '<label><span>' + esc(l[1]) + '</span><input class="pe-in pe-num" inputmode="decimal" value="' + mostra(n) + '" data-muda="guiaNum" data-v="' + x.k + '|' + l[0] + '"></label>'; }).join('') + '</div>';
+      else {
+        const L = (v || []).slice(), q = L.length; for(let i = 0; i < Math.max(ST_[y + x.k] || 0, q ? 0 : 1); i++) L.push(['', null]);
+        corpo = '<div class="pe-gl">' + L.map(function(l, i){ soma += +l[1] || 0; return '<div><input class="pe-in" value="' + esc(l[0]) + '" aria-label="' + esc(x.rot) + '" placeholder="' + esc(x.rot) + '" maxlength="80"' + (x.num ? ' inputmode="numeric"' : '') + ' data-muda="guiaLinha" data-v="' + x.k + '|' + i + '|0"><input class="pe-in pe-num" inputmode="decimal" value="' + mostra(l[1]) + '" aria-label="' + (pct ? 'Porcentagem' : 'Pessoas') + '" data-muda="guiaLinha" data-v="' + x.k + '|' + i + '|1">' + (i < q ? '<a class="pe-link" role="button" tabindex="0" data-acao="guiaTira" data-v="' + x.k + '|' + i + '">tirar</a>' : '<span></span>') + '</div>'; }).join('') + '</div><div class="pe-acts" style="margin-top:.6rem"><button class="btn-ghost pe-sm" data-acao="guiaMais" data-v="' + x.k + '">Mais uma linha</button></div>';
+      }
+      const tot = Math.round(soma * 10) / 10, ruim = soma && !x.livre && (pct ? Math.abs(soma - 100) > 1.5 : f.respostas && soma > f.respostas);
+      return '<div class="ini-card"><div class="ini-card-h">' + esc(x.t) + '<span class="ini-hint">' + un + (x.obr ? ' · obrigatório' : '') + '</span></div>' + corpo + '<p class="pe-mini' + (ruim ? ' pe-erro' : '') + '" style="margin:.7rem 0 0">' + (soma && !x.livre ? 'Soma: ' + mostra(tot) + (pct ? '%' : tot === 1 ? ' pessoa' : ' pessoas') + (ruim ? (pct ? '. O certo é 100%.' : ', e só ' + f.respostas + ' responderam.') : '.') + ' ' : '') + 'Aparece: ' + esc(x.usa) + '.</p></div>';
+    };
+    let h = '<p class="pe-lead">Uma ficha por ano do Guia dos Aprovados. Quando sair o próximo, crie a ficha dele, digite os números, confira a prévia e clique em <b>Usar este guia</b>: o formulário, o Meu plano e os PDFs novos passam a mostrar os números dele. Os anos antigos ficam guardados e formam o gráfico da média de cada turma. Um PDF já baixado não muda.</p>';
+    h += '<div class="seg pe-gseg">' + anos.map(function(a){ return '<button class="seg-btn' + (a === y ? ' is-active' : '') + '" data-acao="guiaAbre" data-v="' + a + '">' + a + (a === c.usado ? ' · em uso' : '') + '</button>'; }).join('') + '</div>' +
+      '<div class="pe-acts" style="margin:.2rem 0 1.4rem"><input class="pe-in pe-num" id="guiaNovoAno" style="width:92px" inputmode="numeric" maxlength="4" placeholder="' + (Math.max.apply(null, anos) + 1) + '" aria-label="Ano do guia novo"><button class="btn-secondary btn-sm" data-acao="guiaNovo">Criar a ficha de um ano</button></div>';
+    h += '<div class="ini-card pe-gcab"><div><b>Guia ' + y + '</b><p class="pe-mini" style="margin:.2rem 0 0">' + (usa ? 'É o guia em uso. O que você corrigir aqui já vale para todos.' : cf.falta.length ? 'Faltam, para poder usar: ' + esc(cf.falta.join('; ')) + '. Enquanto isso, a média de anos, se houver, já aparece no gráfico das turmas anteriores.' : 'A ficha tem o que precisa. Confira a prévia, no fim da página, antes de usar.') + '</p>' +
+      (cf.avisos.length ? '<p class="pe-mini pe-erro" style="margin:.4rem 0 0">Confira: ' + esc(cf.avisos.join('; ')) + '.</p>' : '') + '</div>' +
+      (usa ? '<span class="pe-tag">em uso</span>' : '<div class="pe-acts" style="margin:0"><button class="btn-primary btn-sm" data-acao="guiaUsa"' + (cf.falta.length ? ' disabled' : '') + '>Usar este guia</button><button class="btn-ghost pe-sm" data-acao="guiaApaga">Apagar a ficha</button></div>') + '</div>';
+    h += PE.sec('A ficha de ' + y, 'o que ficar em branco não aparece');
+    h += '<div class="pe-gfichas"><div class="ini-card"><div class="ini-card-h">O básico<span class="ini-hint">as duas primeiras são obrigatórias</span></div><div class="pe-duas">' + inp('respostas', f.respostas, 'Quantas pessoas responderam') + inp('media', f.media, 'Média de anos até passar') + '</div><div class="pe-duas">' +
+      inp('ate', f.ate, 'Média, até (só se for uma faixa)') + inp('idade', f.idade, 'Idade média') + '</div><div class="pe-duas">' + inp('paginas', f.paginas, 'Páginas do guia', 200, 'Ex.: 13-17. Sai na fonte dos gráficos.') + inp('paginaMedia', f.paginaMedia, 'Página da média de anos', 200) + '</div>' +
+      '<div class="pe-duas">' + inp('exterior', f.exterior, 'Estudaram no exterior (pessoas)') + inp('nota', f.nota, 'Observação da média', 420, 'Ex.: quem não trabalhou levou 3,5 anos e quem trabalhou, 5,3') + '</div></div>';
+    h += '<div class="ini-card"><div class="ini-card-h">Os mitos e a virada<span class="ini-hint">no PDF</span></div><div class="pe-campo"><label>Mitos que atrapalharam, um por linha</label><textarea class="pe-in" style="min-height:120px" data-muda="guiaCampo" data-v="mitos" aria-label="Mitos">' + esc((f.mitos || []).join('\n')) + '</textarea></div>' +
+      '<div class="pe-campo"><label>O ponto de virada mais citado</label><input class="pe-in" maxlength="200" value="' + esc(f.virada || '') + '" data-muda="guiaCampo" data-v="virada" aria-label="Ponto de virada"><span class="field-help">Completa a frase "E o que mais citaram como ponto de virada…". Ex.: foram os flashcards e a revisão sistemática, espaçada</span></div></div>';
+    h += G.campos.map(cartao).join('') + '</div><p class="pe-mini" style="margin:.9rem 0 0">Orientação sexual e identidade de gênero, que o guia também traz, ficam de fora: a plataforma não pergunta nem mostra.</p>';
+    G.ver = y; G.verCfg = c;
+    try{
+      const g = G.frases(), vazia = !G.itens(null, null).length;
+      h += efeito('com os números de ' + y, function(){ return vazia ? '' : G.html(PE.A(), PE.P, { previa: true }); }, ['Prévia', 'Prévia no plano de %'], function(){ return vazia ? '<p class="pe-mini">A prévia aparece quando a ficha tiver os primeiros números.</p>' : G.html(null, null, { previa: true }); });
+      if(!vazia && f.media) h += PE.sec('As frases que mudam', 'formulário, Meu plano e PDF') + '<div class="ini-card"><ul class="pe-lista">' + [g.abre, g.trabalho, g.naoPassei, g.serieNota].filter(Boolean).map(function(x){ return '<li><span class="pe-grow">' + esc(x) + '</span></li>'; }).join('') + '</ul></div>';
+    } finally { G.ver = null; G.verCfg = null; }
+    return h;
+  };
+  PE.ACOES.guiaAbre = function(b){ ST.guiaAno = +b.dataset.v; fica(PE.render); };
+  PE.ACOES.guiaNovo = function(){
+    const c = guiaCfg(), e = PE.$('#guiaNovoAno'), y = Math.round(+(e.value || e.placeholder)), hoje = +PE.HOJE.slice(0, 4);
+    if(!(y >= 2003 && y <= hoje + 1)){ PE.toast('Escreva o ano do guia, com quatro números.'); return; }
+    if(c.anos[y]){ ST.guiaAno = y; fica(PE.render); PE.toast('A ficha de ' + y + ' já existe. Abri ela aqui.'); return; }
+    c.anos[y] = {}; ST.guiaAno = y; e._digitando = false; guiaSalva(c, 'Ficha de ' + y + ' criada. Agora é só digitar os números.');
+  };
+  PE.ACOES.guiaCampo = function(b){
+    const k = b.dataset.v, txt = b.value.trim();
+    guiaMuda(function(f){
+      const v = k === 'mitos' ? txt.split('\n').map(function(x){ return x.trim().replace(/[;.]$/, ''); }).filter(Boolean) : ['paginas', 'paginaMedia', 'nota', 'virada'].indexOf(k) >= 0 ? txt.replace(/\.$/, '') : numG(txt);
+      if(v == null || v === '' || (Array.isArray(v) && !v.length) || v === 0) delete f[k]; else f[k] = v; if(k === 'media') delete f.cerca;
+    });
+  };
+  PE.ACOES.guiaNum = function(b){
+    const p = b.dataset.v.split('|'), v = numG(b.value);
+    guiaMuda(function(f){ const o = f[p[0]] = f[p[0]] || {}; if(v == null) delete o[p[1]]; else o[p[1]] = v; if(!Object.keys(o).length) delete f[p[0]]; });
+  };
+  PE.ACOES.guiaLinha = function(b){
+    const p = b.dataset.v.split('|'), i = +p[1], c = guiaCfg(), y = guiaAno(c), nova = i >= (c.anos[y][p[0]] || []).length, nome = p[2] === '0';
+    const v = nome ? b.value.trim() : numG(b.value);
+    // a linha nova só é gravada quando tem o nome e o número
+    if(nova){
+      const linha = b.parentNode.querySelectorAll('input'), n = linha[0].value.trim(), q = numG(linha[1].value); if(!n || !q) return;
+      linha[0]._digitando = linha[1]._digitando = false; const k = y + p[0]; if(ST.guiaMais[k]) ST.guiaMais[k]--;
+      guiaMuda(function(f){ (f[p[0]] = f[p[0]] || []).push([n, q]); }); return;
+    }
+    guiaMuda(function(f){ if(nome && !v) return; f[p[0]][i][nome ? 0 : 1] = v || 0; });
+  };
+  PE.ACOES.guiaMais = function(b){ const k = guiaAno(guiaCfg()) + b.dataset.v; ST.guiaMais[k] = (ST.guiaMais[k] || 0) + 1; fica(PE.render); const l = PE.$$('[data-muda="guiaLinha"]').filter(function(x){ return x.dataset.v.indexOf(b.dataset.v + '|') === 0 && /\|0$/.test(x.dataset.v); }); if(l.length) l[l.length - 1].focus({ preventScroll: true }); };
+  PE.ACOES.guiaTira = function(b){ const p = b.dataset.v.split('|'); guiaMuda(function(f){ f[p[0]].splice(+p[1], 1); if(!f[p[0]].length) delete f[p[0]]; }); };
+  PE.ACOES.guiaUsa = function(){
+    const c = guiaCfg(), y = guiaAno(c), cf = G.confere(c.anos[y]); if(cf.falta.length) return;
+    PE.modal(['Guia dos Aprovados', 'Usar o guia de ' + y + '?'], '<p>O formulário, o Meu plano de cada pessoa e os PDFs novos passam a mostrar os números de ' + y + '. Os PDFs que já foram baixados não mudam. O guia de ' + c.usado + ' continua guardado, e a média dele segue no gráfico das turmas.</p>' +
+      (cf.avisos.length ? '<p class="pe-erro">Antes, confira: ' + esc(cf.avisos.join('; ')) + '.</p>' : '') + '<div class="pe-acts"><button class="btn-primary btn-sm" data-acao="guiaUsaSim" data-v="' + y + '">Usar o guia de ' + y + '</button><button class="btn-ghost pe-sm" data-acao="fecharModal">Voltar à prévia</button></div>');
+  };
+  PE.ACOES.guiaUsaSim = function(b){ const c = guiaCfg(), y = +b.dataset.v, de = c.usado; PE.ACOES.fecharModal(); if(!c.anos[y] || G.confere(c.anos[y]).falta.length) return; c.usado = y; guiaSalva(c, 'Pronto: o guia de ' + y + ' vale para todos, no lugar do de ' + de + '.'); };
+  PE.ACOES.guiaApaga = function(){
+    const y = guiaAno(guiaCfg());
+    PE.modal(['Guia dos Aprovados', 'Apagar a ficha de ' + y + '?'], '<p>Os números de ' + y + ' saem do painel e do gráfico das turmas. O guia em uso não muda. Logo depois de apagar, ainda dá para desfazer pelo aviso no alto da página.</p><div class="pe-acts"><button class="btn-primary btn-sm" data-acao="guiaApagaSim" data-v="' + y + '">Apagar a ficha</button><button class="btn-ghost pe-sm" data-acao="fecharModal">Voltar</button></div>');
+  };
+  PE.ACOES.guiaApagaSim = function(b){ const c = guiaCfg(), y = +b.dataset.v; PE.ACOES.fecharModal(); if(y === c.usado || !c.anos[y]) return; delete c.anos[y]; ST.guiaAno = c.usado; guiaSalva(c, 'Ficha de ' + y + ' apagada.'); };
 })();

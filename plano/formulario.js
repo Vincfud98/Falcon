@@ -295,9 +295,11 @@
       '<div class="field" style="margin-top:1rem"><label class="label">A graduação</label>' + esc2('graduacao', { concluida: 'Já concluí', cursando: 'Estou cursando' }) + '</div>' +
       '<div class="field" style="margin-top:1rem"><label class="label">Trabalho</label>' + esc2('trabalho', { integral: 'Tempo integral', meio: 'Meio período', nao: 'Não trabalho' }) + '</div>' +
       '<div class="field" style="margin-top:1rem"><label class="label">Filhos</label>' + esc2('filhos', { nao: 'Não', sim: 'Sim' }) + '</div>' +
+      '<div class="field" style="margin-top:1rem"><label class="label">Cuida de alguém da família?</label>' + esc2('cuida', { nao: 'Não', sim: 'Sim' }) + '</div>' +
       '<div class="field" style="margin-top:1rem"><label class="label" for="metaAnos">Em quantos anos você gostaria de passar?</label><input class="pe-in pe-num" id="metaAnos" type="number" min="0.5" max="15" step="0.5" style="max-width:110px" value="' + (a.metaAnos || '') + '" data-muda="metaAnos"><span class="field-help">Opcional. É a sua vontade, não um compromisso.</span></div>');
     return h;
   };
+  PE.familiaTxt = function(a){ return [a.filhos === 'sim' ? 'tem filhos' : '', a.cuida === 'sim' ? 'cuida de alguém da família' : ''].filter(Boolean).join(' e '); };
   // anotação da reunião: graduado ou graduando
   PE.GRADUACAO = { concluida: 'graduação concluída', cursando: 'graduação em curso' };
   const NOME_FLASH = PE.NOME_FLASH = { falcon: 'na Falcon', anki: 'no Anki', remnote: 'no RemNote', quizlet: 'no Quizlet', outros: 'em outro aplicativo', nao: 'não usa' };
@@ -310,6 +312,7 @@
   ETAPA.historia = function(a){
     let h = cab('Sua história no CACD', 'Hoje o concurso tem duas fases: a objetiva (TPS) e a discursiva.');
     h += bloco('Até onde você já chegou', '', '<div class="pe-ops">' + Object.keys(PE.NIVEIS).map(function(k){ return op('nivel', k, a.nivel === k, PE.NIVEIS[k]); }).join('') + '</div>');
+    h += bloco('Desde quando você estuda para o CACD', 'Opcional. É a sua linha do tempo em "Você entre os aprovados", no Meu plano e no PDF.', '<div class="pe-ga-id" style="margin-top:0">' + PE.GUIA.desdeHtml(a) + '</div>');
     if(!a.nivel) return h;
     if(a.nivel === 'nunca') return h + '<p class="pe-mini" style="margin-top:1rem">Sem prova feita, o plano começa cada tema pelo estudo, sem diagnóstico. Quando você fizer a sua primeira prova, lance as notas aqui.</p>';
     let notas = '';
@@ -897,7 +900,8 @@
   const minSeg = function(s){ const m = Math.floor(s / 60), r = Math.round(s % 60); return m + ' min' + (r ? ' ' + r + ' s' : ''); };
   // o tempo médio de preparação dos aprovados (Guia dos Aprovados mais recente), para pôr os pés no chão sem assustar
   const tempoMedio = function(){
-    return '<div class="pe-aviso pe-media"><div><b>Em média, 6 anos.</b> Segundo o Guia dos Aprovados 2025 (p. 17), quem passou no CACD 2025 levou, em média, 6 anos desde que começou a estudar do zero. ' +
+    const g = PE.GUIA.frases(), y = PE.GUIA.ano();
+    return '<div class="pe-aviso pe-media"><div><b>Em média, ' + esc(g.media) + '.</b> Segundo o ' + esc(g.mediaPg) + ', quem passou no CACD ' + y + ' levou, em média, ' + esc(g.media) + ' desde que começou a estudar do zero. ' +
       'Quem já chega com os idiomas ou já tem familiaridade com as matérias costuma encurtar esse tempo; e quem começa do zero tem a vantagem de não ter vícios de estudo para desfazer. ' +
       'O seu plano não é uma corrida contra esse número: ele mostra o seu caminho, no seu ritmo, e se ajusta a cada passo. <span class="pe-fonte">O guia é feito pela turma de aprovados, a partir de questionários; não é dado oficial da banca.</span></div></div>';
   };
@@ -1205,8 +1209,8 @@
     const P = [
       [['Tipo de plano', esc(PE.FORM_PRAZO_TXT(a))], ['Termina em', fimTxt()],
         ['Matérias', ms ? esc(ms.map(curto).join(', ')) : 'todas as do CACD'], ['Por onde estuda', prof || nada]],
-      [['Formação', a.formacao ? esc(FORMACAO[a.formacao] + (a.graduacao ? ', ' + PE.GRADUACAO[a.graduacao] : '')) : nada], ['Trabalho', a.trabalho ? esc(TRABALHO[a.trabalho]) : nada], a.metaAnos ? ['Quer passar em', dec(a.metaAnos, a.metaAnos % 1 ? 1 : 0) + (a.metaAnos === 1 ? ' ano' : ' anos')] : null, ['Seu texto', a.apresentacao ? '"' + esc(corta(a.apresentacao, 170)) + '"' : nada]],
-      [['Até onde chegou', a.nivel ? esc(PE.NIVEIS[a.nivel]) : nada], a.nivel === 'nunca' ? null : ['Notas no TPS', (a.provas || []).length ? a.provas.map(function(p){ const x = PE.calcProva(p); return 'CACD ' + p.ano + ': ' + (x && !x.vazio && !x.erro ? dec(x.pct, 1) + '%' : 'sem nota'); }).join('; ') : nada]],
+      [['Formação', a.formacao ? esc(FORMACAO[a.formacao] + (a.graduacao ? ', ' + PE.GRADUACAO[a.graduacao] : '')) : nada], ['Trabalho', a.trabalho ? esc(TRABALHO[a.trabalho]) : nada], PE.familiaTxt(a) ? ['Família', PE.familiaTxt(a)] : null, a.metaAnos ? ['Quer passar em', dec(a.metaAnos, a.metaAnos % 1 ? 1 : 0) + (a.metaAnos === 1 ? ' ano' : ' anos')] : null, ['Seu texto', a.apresentacao ? '"' + esc(corta(a.apresentacao, 170)) + '"' : nada]],
+      [['Até onde chegou', a.nivel ? esc(PE.NIVEIS[a.nivel]) : nada], a.estudaDesde ? ['Estuda desde', esc(PE.GUIA.desdeTxt(a))] : null, a.nivel === 'nunca' ? null : ['Notas no TPS', (a.provas || []).length ? a.provas.map(function(p){ const x = PE.calcProva(p); return 'CACD ' + p.ano + ': ' + (x && !x.vazio && !x.erro ? dec(x.pct, 1) + '%' : 'sem nota'); }).join('; ') : nada]],
       [['Começa', diaLongo(a.inicio)], ['A semana começa', esc(PE.SEMANA[PE.semIni(a)])], ['Horas de estudo', hm(PE.horasSemana(a) * 60) + ' por semana, em ' + dias.length + ' dias'], ['Rende mais', a.periodo ? esc(ROT.periodo[a.periodo]) : nada]],
       [['Semana de hoje', hj ? hm(hj) + ' pintadas' : '<span class="pe-mute">não pintou (é opcional)</span>'], ['Questões', a.questoesPrep ? esc(ROT.questoesPrep[a.questoesPrep]) + (a.questoesPrep === 'nao' ? ' <span class="pe-mini">(nas unidades, só os itens de provas anteriores)</span>' : '') : nada]],
       [['Datas suas', (a.datas || []).length ? esc(a.datas.map(function(d){ return d.nome + ' (' + PE.dataCurta(d.de) + ')'; }).join('; ')) : 'nenhuma'], ['Feriados nacionais', a.feriadosModo ? esc(ROT.feriadosModo[a.feriadosModo]) + (a.feriadosModo === 'alguns' ? ': estuda em ' + esc((a.feriadosEstuda || []).join(', ') || 'nenhum') : '') : nada]],

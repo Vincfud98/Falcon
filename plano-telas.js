@@ -1,6 +1,6 @@
 /* Falcon · Plano de estudos · a entrada (12/12/2026). Carregado só por quem abre #/plano ou tem um plano pedido (index.html,
    PlanoPorta). Pede ao servidor o catálogo (aluno.plano_catalogo) e o plano da pessoa (aluno.plano_abrir), prepara os
-   dados e carrega as telas, nesta ordem: plano/dados, motor, base, casca, marcas, meu-plano, cronograma, formulario,
+   dados e carrega as telas, nesta ordem: plano/dados, motor, base, casca, marcas, guia, meu-plano, cronograma, formulario,
    ajustar, rotina. Expõe window.PlanoEstudos: montar(el, onde, ctx) desenha a página; baixar(sb, quem) adianta a rede;
    garante(ctx) deixa o plano pronto para o Início e a Rotina; casas(ctx) enche o que a página aberta tiver dele;
    mais(nomes) baixa o que só entra no clique (o PDF);
@@ -10,7 +10,7 @@
 (function(){
   'use strict';
   const V = (String((document.currentScript || {}).src || '').match(/[?&]v=([\w.-]+)/) || [])[1] || '0';
-  const TELAS = ['motor', 'base', 'casca', 'marcas', 'meu-plano', 'cronograma', 'formulario', 'ajustar', 'rotina'];
+  const TELAS = ['motor', 'base', 'casca', 'marcas', 'guia', 'meu-plano', 'cronograma', 'formulario', 'ajustar', 'rotina'];
   const DA_EQUIPE = ['exemplos', 'sala', 'painel'];
   const VALE = 120000;                                     // o que foi pedido ao servidor vale por 2 minutos
   let cat = null, pronto = null, ultima = 0, vez = 0;      // pronto = { quem, dia, assinatura } das telas que estão montadas

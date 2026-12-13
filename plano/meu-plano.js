@@ -245,9 +245,10 @@
       }],
       ['vivo', 'Unidades novas e unidades opcionais', 'o plano vivo', function(){ return vivoHtml(a); }],
       ['duas', 'As próximas duas semanas', 'tarefa por tarefa', function(){ const ate = M.iso(M.soma(M.D(PE.HOJE), 13)); return '<div class="pe-dias">' + P.dias.filter(function(d){ return d.data >= PE.HOJE && d.data <= ate; }).map(function(d){ return PE.blocoDia(d, {}); }).join('') + '</div>'; }],
+      ['aprovados', 'Você entre os aprovados', 'o ' + PE.GUIA.nome(), function(){ return PE.GUIA.html(a, P); }, true],
       ['dicas', 'Dicas do plano', 'técnicas de estudo', function(){ return dicasHtml(a); }]
     ];
-    secs.forEach(function(x){ const s = PE.secAbre(x[0], x[1], x[2], false); h += s.h; if(s.aberto) h += '<div class="pe-sec-corpo">' + x[3]() + '</div>'; });
+    secs.forEach(function(x){ const s = PE.secAbre(x[0], x[1], x[2], x[4]); h += s.h; if(s.aberto) h += '<div class="pe-sec-corpo">' + x[3]() + '</div>'; });
     h += '</div>';
     el.innerHTML = h;
   };
@@ -282,7 +283,7 @@
     t += '<p>' + (comF.length ? 'Em ' + esc(lista(comF)) + (avc ? ', a base da revisão são as unidades da Falcon, com as aulas no lugar delas. ' : ', você estuda pelas unidades da Falcon: o tempo de cada unidade é a leitura no seu ritmo mais a duração real das aulas, na ordem em que aparecem. ') : '') +
       (semF.length ? 'Em ' + esc(lista(semF)) + ', o plano segue os capítulos da estrutura curricular da Falcon: cada capítulo tem um prazo para você estudar pelo ' + esc(a.material || 'seu material') + ((a.cursos || []).length ? ' e pelos cursos que você marcou' : '') + ', na proporção do que os temas do edital ligados a ele caem na prova.' : '') + '</p>';
     t += '<p>Com ' + hm(PE.horasSemana(a) * 60) + ' por semana, ' + (a.modo === 'ciclos' ? 'em ' + PE.ciclosDe(a).length + (PE.ciclosDe(a).length === 1 ? ' ciclo' : ' ciclos') : 'com todas as matérias juntas') + ', o plano fecha em ' + PE.mesAno(P.fim) + '. ' +
-      'Para situar a caminhada: segundo o Guia dos Aprovados 2025 (p. 17), quem passou levou em média 6 anos, contando quem começou do zero. Cada pessoa tem o seu tempo, e este plano é feito para o seu. ' +
+      'Para situar a caminhada: segundo o ' + esc(PE.GUIA.frases().mediaPg) + ', quem passou levou em média ' + esc(PE.GUIA.frases().media) + ', contando quem começou do zero. Cada pessoa tem o seu tempo, e este plano é feito para o seu. <a class="pe-link" data-acao="guiaVer">Veja onde você está entre os aprovados</a>. ' +
       (acel.length ? 'Você já sai na frente: ' + acel.join(' e ') + '. ' : 'Quem já lê bem em inglês ou traz base da graduação costuma andar mais rápido. ') +
       (avc ? 'Agora o que decide é a constância e o tempo posto nos temas que mais custaram pontos. O plano se refaz sempre que a vida muda.</p>' : 'E quem começa do zero tem uma vantagem: não tem vícios de estudo para desfazer. O que decide é a constância, e o plano se refaz sempre que a vida muda.</p>');
     t += '<p class="pe-mini">Como usar: esta página mostra o plano por dentro, e o <b>Cronograma</b>, o caminho inteiro no tempo. Dúvida, fale com o mentor; para conversar com a Andrea, use o agendamento.</p>';

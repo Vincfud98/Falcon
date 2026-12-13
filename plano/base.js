@@ -151,7 +151,7 @@
   PE.pessoaNova = function(){
     const vazio = '.'.repeat(PE.SLOTS);
     return { nome: '', foto: '', planoModo: 'medida', materias: null, temporadasPlano: {}, apresentacao: '',
-      formacao: null, graduacao: null, trabalho: null, filhos: null, nivel: null, provas: [],
+      formacao: null, graduacao: null, trabalho: null, filhos: null, cuida: null, estudaDesde: null, idade: null, nivel: null, provas: [],
       idiomaProva: null, niveis: { ING: null, FRA: null, ESP: null, LP: null },
       inicio: PE.HOJE, semanaIni: 1, periodo: null, ciclosModo: 'ubique', ciclosMeus: [],
       feriadosModo: null, feriadosEstuda: [], questoesPrep: null, tipoMaterial: null, correcao: null, aquisicao: [], abertos: {},

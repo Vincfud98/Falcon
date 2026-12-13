@@ -381,6 +381,7 @@
 
     // 6. quanto tempo leva
     tempoAprovacao(a, P).forEach(function(c){ nova('Quanto tempo leva', c); });
+    entreAprovados(a, P).forEach(function(c){ nova('Você entre os aprovados', c); });
 
     // 7. bom aluno × competitivo
     const B = T.bomAluno;
@@ -599,18 +600,33 @@
     return notas.length ? folhas.concat(flui(folhas.pop(), '<span class="p4-rot">Nota da diretora · continuação</span>', notas)) : folhas;
   }
 
-  // ── quanto tempo leva (Guia dos Aprovados 2025) ──
+  // ── quanto tempo leva e você entre os aprovados (o Guia dos Aprovados em uso: plano/guia.js) ──
+  const barrasGuia = function(l, mx){ return '<div class="p4-barras">' + l.map(function(x){ return '<div class="p4-barra-lin' + (x.sua ? ' sua' : '') + '"><span>' + esc(x.t) + '</span><i><b style="width:' + (x.v / mx * 100) + '%"></b></i><em>' + esc(x.txt) + '</em>' + (x.sua ? '<small>você</small>' : '') + '</div>'; }).join('') + '</div>'; };
+  const maiorDe = function(l){ return Math.max.apply(null, l.map(function(x){ return x.v; }).concat([0.01])); };
   function tempoAprovacao(a, P){
-    const t = T.tempo, h = PE.horasSemana(a);
-    const faixa = h > 40 ? 0 : h >= 35 ? 1 : h >= 30 ? 2 : h >= 25 ? 3 : h >= 20 ? 4 : h >= 15 ? 5 : 6;
-    const max = Math.max.apply(null, t.horas.map(function(x){ return x[1]; }));
-    const barras = '<div class="p4-barras">' + t.horas.map(function(x, i){ return '<div class="p4-barra-lin' + (i === faixa ? ' sua' : '') + '"><span>' + esc(x[0]) + '</span><i><b style="width:' + (x[1] / max * 100) + '%"></b></i><em>' + dec(x[1], 1).replace(',0', '') + '%</em>' + (i === faixa ? '<small>você</small>' : '') + '</div>'; }).join('') + '</div>';
-    return [titulo('Pés no chão', t.titulo, esc(t.abre)) +
-      '<div class="p4-serie">' + t.serie.map(function(x){ return '<div><span>' + x[0] + '</span><b>' + esc(x[1]) + '</b></div>'; }).join('') + '</div><p class="p4-fonte">' + esc(t.serieNota) + '</p>' +
-      t.calma.map(function(p){ return '<p>' + esc(p) + '</p>'; }).join('') +
-      '<div class="p4-duas p4-tempo-duas"><div><h3 class="p4-h3">' + esc(t.horasTitulo) + '</h3>' + barras + '<p class="p4-fonte">' + esc(t.horasNota) + '</p></div>' +
-      '<div><div class="p4-caixa">Você planeja <b>' + hm(h * 60) + '</b> por semana; ' + dec(t.horas[faixa][1], 1).replace(',0', '') + '% dos aprovados de 2025 estudavam nessa faixa. No seu ritmo, esta temporada termina por volta de <b>' + PE.mesAno(P.fim) + '</b>.</div><p>' + esc(t.trabalho) + '</p></div></div>' +
-      '<p>' + esc(t.mitosAbre) + '</p><ul class="p4-lista p4-duas-col">' + t.mitos.map(function(m){ return '<li>' + esc(m) + ';</li>'; }).join('') + '</ul><p>' + esc(t.viradaAbre) + '</p>'];
+    const G = PE.GUIA, t = T.tempo, g = G.frases(), sr = G.serie(), h = PE.horasSemana(a), hs = G.itens(a, P).find(function(x){ return x.k === 'horas'; }), eu = hs && hs.barras.find(function(x){ return x.sua; });
+    const flash = /flashcard/i.test(g.virada) && /revis/i.test(g.virada) && a.flash !== 'nao' ? ' ' + t.viradaFlash : '';
+    return [titulo('Pés no chão', t.titulo, esc(g.abre)) +
+      (sr.length > 1 ? '<div class="p4-serie" style="--n:' + sr.length + '">' + sr.map(function(x){ return '<div><span>' + x.ano + '</span><b>' + esc(G.mediaDe(x)) + '</b></div>'; }).join('') + '</div><p class="p4-fonte">' + esc(g.serieNota) + '</p>' : '') +
+      [g.calma].concat(t.calma).map(function(p){ return '<p>' + esc(p) + '</p>'; }).join('') +
+      '<div class="p4-duas p4-tempo-duas"><div><h3 class="p4-h3">' + esc(g.horasTitulo) + '</h3>' + (hs ? barrasGuia(hs.barras, maiorDe(hs.barras)) : '') + '<p class="p4-fonte">' + esc(g.horasNota) + '</p></div>' +
+      '<div><div class="p4-caixa">Você planeja <b>' + hm(h * 60) + '</b> por semana; ' + (eu ? (eu.v >= 10 ? eu.txt + ' dos aprovados de ' + G.ano() + ' estudavam nessa faixa. ' : 'há aprovados de ' + G.ano() + ' que estudavam nessa faixa. ') : '') + 'No seu ritmo, esta temporada termina por volta de <b>' + PE.mesAno(P.fim) + '</b>.</div>' + (g.trabalho ? '<p>' + esc(g.trabalho) + '</p>' : '') + '</div></div>' +
+      (g.mitos.length ? '<p>' + esc(t.mitosAbre) + '</p><ul class="p4-lista p4-duas-col">' + g.mitos.map(function(m){ return '<li>' + esc(m) + ';</li>'; }).join('') + '</ul>' : '') + (g.virada ? '<p>' + esc(t.viradaAbre + ' ' + g.virada + '.' + flash) + '</p>' : '')];
+  }
+  // as horas e as médias das turmas já estão na folha anterior; aqui vai o resto, numa folha (se o guia do ano for comprido, o retrato passa para a seguinte)
+  function entreAprovados(a, P){
+    const G = PE.GUIA, V = T.aprovados, its = G.itens(a, P), de = function(k){ return its.find(function(x){ return x.k === k; }); }, f = G.ficha();
+    const bloco = function(k){
+      const x = de(k); if(!x) return '';
+      const corpo = x.linhas ? x.linhas.map(function(l){ return '<div class="p8-idi"><b>' + esc(l.t) + '</b><span class="p8-idi-b">' + l.partes.map(function(p){ return '<i class="' + p.k + (p.sua ? ' sua' : '') + '" style="flex:' + p.v + ' 1 0"></i>'; }).join('') + '</span><span class="p8-idi-l">' + l.partes.map(function(p){ return '<span class="' + (p.sua ? 'sua' : '') + '">' + esc(p.k === 'nenhum' ? 'nenhum' : p.t) + ' ' + p.txt + (p.sua ? ' · você' : '') + '</span>'; }).join('') + '</span></div>'; }).join('') : barrasGuia(x.barras, maiorDe(x.barras));
+      return '<h3 class="p4-h3">' + esc(x.t) + '</h3>' + corpo + (x.frase ? '<p class="p8-f">' + esc(x.linhas ? x.frase.split('. ')[0] + '.' : x.frase) + '</p>' : '');
+    };
+    const tp = de('tempo'), id = de('idade'), ret = G.retrato().filter(function(r){ return r[0] !== 'Terapia' && r[0] !== 'Quem trabalhou'; }), meus = [tp && tp.frase, a.idade && id && id.frase.replace(/^A média foi[^.]*\. /, '')].filter(Boolean);
+    const esq = bloco('trabalho') + bloco('idiomas'), dir = bloco('discursivas') + bloco('graduacao'); if(!esq && !dir && !ret.length) return [];
+    return flui(titulo(V.rot, V.titulo, esc(V.abre)) + (meus.length ? '<div class="p4-caixa">' + esc(meus.join(' ')) + '</div>' : '') +
+      '<div class="p4-duas p8-duas' + (meus.length ? ' sob' : '') + '"><div>' + esq + '</div><div>' + dir + '</div></div>', '<span class="p4-rot">Você entre os aprovados · continuação</span>', [
+      (ret.length ? '<h3 class="p4-h3">O retrato da turma</h3><dl class="p8-ret">' + ret.map(function(r){ return '<div><dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd></div>'; }).join('') + '</dl>' : '') +
+      '<p class="p4-fonte">Fonte: ' + esc(G.fonte()) + (f.respostas ? ', com ' + f.respostas + ' respostas' : '') + '. O guia é feito pela turma de aprovados; não é dado oficial da banca.</p>']);
   }
 
   // ── método e técnica ──
@@ -1115,7 +1131,7 @@
     const datas = (a.datas || []).map(function(d){ return '<li><b>' + esc(d.nome) + '</b>: ' + PE.dataCurta(d.de) + (d.ate && d.ate !== d.de ? ' a ' + PE.dataCurta(d.ate) : '') + (d.anual ? ', todo ano' : '') + '</li>'; });
     const fer = a.feriadosModo ? (V.feriados[a.feriadosModo] || '').replace('{lista}', (a.feriadosEstuda || []).join(', ')) : '';
     const ls = (a.datas || []).length, caixaD = function(li, com, fim){ return li || fim ? '<div class="p4-caixa">' + (li ? (com ? '<p>' + esc(V.datasAbre) + '</p>' : '') + '<ul class="p4-lista curta">' + li + '</ul>' : '') + (fim ? '<p>' + esc(fim) + '</p>' : '') + '</div>' : ''; };
-    const abre = titulo('Imprevistos', V.titulo, esc(V.abre)) + '<dl class="p4-casos">' + V.casos.map(function(c){ return '<div><dt>' + esc(c[0]) + '</dt><dd>' + esc(c[1]) + '</dd></div>'; }).join('') + '</dl>';
+    const abre = titulo('Imprevistos', V.titulo, esc(V.abre)) + '<dl class="p4-casos">' + V.casos.map(function(c){ return '<div><dt>' + esc(c[0]) + '</dt><dd>' + esc(c[1].replace('{naoPassei}', PE.GUIA.frases().naoPassei)) + '</dd></div>'; }).join('') + '</dl>';
     if(ls <= 12) return flui(abre, '<span class="p4-rot">As suas datas · continuação</span>', [caixaD(datas.join(''), true, fer)].filter(Boolean));
     const partes = reparte(datas, 20);
     return flui(abre, '<span class="p4-rot">As suas datas · continuação</span>', partes.map(function(l, i){ return caixaD(l.join(''), i === 0, i === partes.length - 1 ? fer : ''); }));

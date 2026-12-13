@@ -109,7 +109,7 @@
   }
   function htmlChave(){
     var k = S.k, pode = k.pode_trocar, h = '';
-    h += '<div class="pla-aviso at"><b>O plano está em testes (etapa 5 de 8).</b> O formulário, o plano, a Rotina, a Sala da diretora, as regras da equipe e o PDF já funcionam; faltam o Guia dos Aprovados e a conferência final. Deixe a chave em "Só a equipe" até os testes terminarem.</div>';
+    h += '<div class="pla-aviso at"><b>O plano está em testes (etapa 6 de 8).</b> O formulário, o plano, a Rotina, a Sala da diretora, as regras da equipe, o PDF e o Guia dos Aprovados já funcionam; faltam os livros e a conferência final. Deixe a chave em "Só a equipe" até os testes terminarem.</div>';
     h += '<div class="pla-ops" role="radiogroup" aria-label="Quem vê o plano de estudos">' + MODOS.map(function(m){
       var on = S.modo === m[0];
       return '<label class="pla-op' + (on ? ' is-on' : '') + (pode ? '' : ' is-trava') + '"><input type="radio" name="plaModo" value="' + m[0] + '"' + (on ? ' checked' : '') + (pode ? '' : ' disabled') + '><span><b>' + m[1] + (k.modo === m[0] ? '<span class="pla-tag">agora</span>' : '') + '</b><small>' + m[2] + '</small></span></label>';

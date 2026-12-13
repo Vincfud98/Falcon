@@ -1,7 +1,7 @@
 /* Falcon · Plano de estudos · os textos do PDF (etapa 5, 12/12/2026). Fontes: o método do Marcílio Falcão; o plano da Andrea
-   (a estrutura e o jeito de falar); o edital do CACD 2026 (Cebraspe, DOU de 29/01/2026); o Guia dos Aprovados 2025 (não é dado
-   oficial); e o texto aprovado sobre flashcards. Marcadores trocados por plano/pdf.js: {nome} primeiro nome; {horas} horas por
-   semana; {fim} mês e ano do fim; {revisao} a frase da revisão. */
+   (a estrutura e o jeito de falar); o edital do CACD 2026 (Cebraspe, DOU de 29/01/2026); o Guia dos Aprovados em uso (guia.js; não é
+   dado oficial); e o texto aprovado sobre flashcards. Marcadores trocados por plano/pdf.js: {nome} primeiro nome; {horas} horas por
+   semana; {fim} mês e ano do fim; {revisao} a frase da revisão; {naoPassei} o que o guia diz da 2ª fase. */
 window.PlanoPdfTextos = {
 
   // ── fontes que o PDF cita (links) ──
@@ -70,24 +70,22 @@ window.PlanoPdfTextos = {
     ]
   },
 
-  // ── o tempo médio de aprovação (Guia dos Aprovados; não é dado oficial) ──
+  // ── o tempo médio de aprovação (Guia dos Aprovados; não é dado oficial): os números e as frases com eles vêm do guia em uso
+  // (plano/guia.js, PE.GUIA.frases), que a equipe troca no painel; aqui fica só o que não depende do ano ──
   tempo: {
     titulo: 'Quanto tempo leva',
-    abre: 'Vale começar com os pés no chão. Segundo o Guia dos Aprovados 2025, feito pela turma aprovada no CACD 2025 a partir de um questionário, a preparação levou, em média, seis anos. E essa média vem crescendo nos guias das turmas anteriores.',
-    serie: [['2014', '3 anos'], ['2015', '3,4 anos'], ['2016', '4,2 a 4,6 anos'], ['2017', 'cerca de 5 anos'], ['2018', '3,5 a 5,3 anos'], ['2025', '6 anos']],
-    serieNota: 'Médias declaradas nos Guias dos Aprovados de cada turma. Em 2018, quem não trabalhou levou 3,5 anos e quem trabalhou, 5,3.',
     calma: [
-      'Antes de assustar, leia o número do jeito certo. Seis anos é a média de quem começou do zero, somando tudo: as voltas no edital, as provas feitas por experiência, as pausas da vida.',
       'Quem já chega com os idiomas, com leitura e escrita treinadas ou com familiaridade com as matérias encurta esse caminho. E quem começa do zero também tem uma vantagem real: não carrega vícios de estudo, não precisa desaprender nada e pode fazer certo desde o primeiro dia.',
       'O plano não promete prazo. Ele mostra onde você está e quanto o seu ritmo projeta. A cada ciclo, com os seus dados de verdade, a projeção fica mais precisa.'
     ],
-    horasTitulo: 'As horas de estudo dos aprovados de 2025, por semana',
-    horas: [['Mais de 40 h', 27.1], ['35 a 40 h', 25], ['30 a 35 h', 12.5], ['25 a 30 h', 10.4], ['20 a 25 h', 10.4], ['15 a 20 h', 4.2], ['Menos de 15 h', 2.1], ['Não contavam', 8.3]],
-    horasNota: 'Horas líquidas por semana. Fonte: Guia dos Aprovados 2025, p. 13-17.',
-    trabalho: 'E dá para trabalhar e passar: 38,8% dos aprovados de 2025 não trabalharam durante a preparação, 22,5% trabalharam o tempo todo e 38,8% trabalharam em parte dela. Também segundo o guia, 51% fizeram terapia em algum momento.',
-    mitos: ['que é preciso estudar 8 horas líquidas por dia', 'que é preciso "zerar" o edital', 'que é melhor esperar para começar as discursivas', 'que é preciso ler todos os livros da bibliografia', 'que a aprovação é uma fila: chega a sua vez se você esperar'],
     mitosAbre: 'Os próprios aprovados listaram, no guia, os mitos que atrapalharam:',
-    viradaAbre: 'E o que mais citaram como ponto de virada foram os flashcards e a revisão sistemática, espaçada. O plano já começa com os dois.'
+    viradaAbre: 'E o que mais citaram como ponto de virada', viradaFlash: 'O plano já começa com os dois.'
+  },
+
+  // ── você entre os aprovados (etapa 6): a pessoa nos gráficos do guia em uso ──
+  aprovados: {
+    rot: 'Quem passou', titulo: 'Você entre os aprovados',
+    abre: 'Cada pessoa fez o seu caminho, e o seu também cabe aqui. O que é seu está marcado.'
   },
 
   // ── bom aluno × CACDista competitivo (método do Marcílio; R24, R48, R52, R55, R58, R62, R69, R70) ──
@@ -204,7 +202,7 @@ window.PlanoPdfTextos = {
       ['Mudou a minha semana', 'Mudou de emprego, ganhou ou perdeu horas? Atualize a grade da semana. O plano refaz as datas da mudança em diante, sem apagar o que já foi feito.'],
       ['Quero mudar de rumo', 'Troque o prazo, o ritmo ou a duração de um ciclo quando quiser. A mudança vale daquele dia em diante, o que você já fez continua feito, e o Cronograma guarda a marca.'],
       ['Saiu o edital', 'Se você ainda não passou pelo edital inteiro, siga o plano e faça a prova por experiência. A mudança de rotina pós-edital é para quem já está competitivo.'],
-      ['Não passei', 'Faz parte: segundo o Guia dos Aprovados 2025, quase todos os aprovados passaram pela 2ª fase mais de uma vez. Os aprovados contam o que ajudou: pausar e voltar, e revisar os erros antes de começar um ciclo novo.']
+      ['Não passei', '{naoPassei} Os aprovados contam o que ajudou: pausar e voltar, e revisar os erros antes de começar um ciclo novo.']
     ],
     datasAbre: 'As datas que você nos deu já estão fora do plano:',
     feriados: { nao: 'Você não estuda nos feriados nacionais: eles já estão fora do plano.', sim: 'Você estuda nos feriados: eles contam como dias normais.', alguns: 'Você estuda só em alguns feriados: {lista}. Os outros já estão fora do plano.' }

@@ -68,6 +68,7 @@
     // ── o que a equipe cadastra ──
     D.EQUACAO = cfg.equacao || {}; D.RITMO_PLANO = cfg.ritmo_do_plano || {};
     D.CURSOS_MERCADO = cfg.cursos || []; D.TECNICAS = cfg.tecnicas || { regras: '', regrasFonte: '', lista: [] };
+    D.GUIA = cfg.guia_aprovados || null;             // sem nada no banco, vale o de 2025 (guia.js)
     D.REDACAO = cfg.redacao || { temas: [], versoes: {} }; D.TESTE_RITMO = cfg.teste_ritmo || null;
     D.BIBLIO = { obras: (cat.livros || []).map(function(l){ return { id: l[0], t: l[1], st: l[2] || '', a: l[3] || '', y: l[4] || null, m: l[5] || [], capa: l[6] || '' }; }) };
 
