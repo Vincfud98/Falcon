@@ -58,6 +58,11 @@
   // em que fases a matéria aparece
   function fasesDe(P, s){ return P.fases.filter(function(f){ return (f.mats || []).some(function(x){ return doGrupo(x, s); }); }); }
 
+  // os livros por onde começar uma matéria, sem repetir: os da matéria inteira e, depois, os de cada módulo (etapa 7)
+  function comecar(s, n){
+    const vi = {}, out = []; PE.livrosDe(s).forEach(function(g){ g.base.forEach(function(x){ if(!vi[x.o.id]){ vi[x.o.id] = 1; out.push(x); } }); });
+    return out.slice(0, n);
+  }
   // ── o mosaico da capa: capas das matérias, das unidades (quem tem a Falcon) e dos livros ──
   function mosaico(a, mats){
     const largas = [], livros = [], vistos = {};
@@ -68,8 +73,8 @@
     });
     const ids = [];
     (a.livros || []).forEach(function(l){ if(l.id) ids.push(l.id); });
-    mats.forEach(function(s){ const m = T.materias[s]; if(m && !temFalcon(a, s)) (m.esteira || []).forEach(function(id){ ids.push(id); }); });
-    mats.forEach(function(s){ const m = T.materias[s]; if(m && temFalcon(a, s)) (m.esteira || []).slice(0, 1).forEach(function(id){ ids.push(id); }); });
+    mats.forEach(function(s){ if(!temFalcon(a, s)) comecar(s, 4).forEach(function(x){ ids.push(x.o.id); }); });
+    mats.forEach(function(s){ if(temFalcon(a, s)) comecar(s, 1).forEach(function(x){ ids.push(x.o.id); }); });
     ids.forEach(function(id){ const o = PE.livroDe(id); if(o && o.capa && !vistos['l' + id]){ vistos['l' + id] = 1; livros.push(o); } });
     const tiles = []; let i = 0, j = 0, cel = 0;
     // 6 colunas x 7 linhas de células 2:3 (sobra um pouco: a capa corta)
@@ -751,12 +756,10 @@
   const IDIOMAS = ['ING', 'ESP', 'FRA'];
   // o ponto da capa que fica no centro da foto 3 por 4 (as capas são deitadas), em % da largura
   const FOCO = { HB: 58, HM: 82, PI: 44, GEO: 50, ECO: 27, DIR: 86, DIP: 57, LP: 57, ING: 42, ESP: 38, FRA: 4 };
-  // o livro que a pessoa marcou para a matéria
+  // o livro que a pessoa marcou e que serve para a matéria inteira
   function livroPara(a, s){
-    const l = (a.livros || []).find(function(x){ const o = x.id ? PE.livroDe(x.id) : null; return (o ? o.m : x.mats || []).indexOf(s) >= 0; });
-    if(!l) return null;
-    const o = l.id ? PE.livroDe(l.id) : null;
-    return o ? { o: o, t: o.t, autor: (o.a || '').split(',')[0] } : { o: null, t: l.livre || '', autor: '' };
+    const l = PE.livroDaPessoa(a, s); if(!l) return null;
+    return l.o ? { o: l.o, t: l.o.t, autor: (l.o.a || '').split(',')[0] } : { o: null, t: l.livre, autor: '' };
   }
   const gravura = function(s){ return IMG + 'grav-' + s.toLowerCase() + '.jpg'; };
   function identidade(a, P, s){
@@ -805,7 +808,7 @@
   }
   // o selo da matéria nas folhas de continuação ("os blocos"): ora à direita do título, ora à esquerda, ora no pé
   function fichaMateria(a, P, s){
-    const D = T.materias[s] || { como: [], esteira: [] }, e = T.edital, k = chaveEdital(s), cur = PE.CURSO[s] || {}, pass = TEMA === 'passaporte', cad = TEMA === 'caderno';
+    const D = T.materias[s] || { como: [] }, base = temFalcon(a, s) ? [] : comecar(s, 5), e = T.edital, k = chaveEdital(s), cur = PE.CURSO[s] || {}, pass = TEMA === 'passaporte', cad = TEMA === 'caderno';
     const itens = e.itens[k], p2 = e.prova2[k];
     const porque = (itens ? 'Na 1ª fase de 2026: ' + itens + ' dos ' + e.itensTotal + ' itens' + (s === 'DIR' || s === 'DIP' ? ' (Direito, as duas partes juntas)' : '') + '. ' : 'Não cai na 1ª fase. ') + (p2 ? 'Na 2ª fase: ' + p2 + '. ' : 'Não tem prova na 2ª fase. ') + (D.porque || '');
     // por que este tempo: os motivos do cálculo, de todas as semanas em que a matéria aparece
@@ -815,8 +818,8 @@
     const livro = l ? l.t + (l.autor ? ' (' + l.autor + ')' : '') : '';
     const material = falcon ? 'Pelas unidades da Falcon' + (cur.prof && !/revelad/i.test(cur.prof) ? ', com ' + cur.prof : '') + ': aula e texto de cada tema, as questões do Banco logo depois e o Caderno ao lado.'
       : c ? 'Pelo seu curso: ' + nomeCurso(c.nome, c.empresa) + '.' + estrutura + ', e cada aula termina com o seu caderno.' + (livro ? ' Com o livro ' + livro + '.' : '')
-      : livro ? 'Pelo livro que você marcou: ' + livro + '.' + estrutura + '.' : idi ? 'Pelas discursivas de provas antigas (resumo, versão e redação) e pelo curso de idioma que você escolher.' : 'Pelo seu material, capítulo a capítulo da estrutura curricular da Falcon. A esteira abaixo sugere uma ordem do geral ao específico.';
-    const esteira = !falcon && D.esteira && D.esteira.length ? '<div class="p4-esteira' + (pass ? ' p7-selos' : '') + '"><p>' + esc(D.esteiraAbre) + '</p><ol>' + D.esteira.map(function(x, i){ const o = PE.livroDe(x); return o ? '<li>' + (pass ? seloLivro({ o: o }, i + ORDEM_MATS.indexOf(s), 60) : '<span class="p4-livro">' + capaLivro(o) + '</span>') + '<b>' + esc(o.t) + '</b><span>' + esc((o.a || '').split(',')[0]) + (o.y ? ', ' + o.y : '') + '</span></li>' : ''; }).join('') + '</ol></div>' : '';
+      : livro ? 'Pelo livro que você marcou: ' + livro + '.' + estrutura + '.' : idi ? 'Pelas discursivas de provas antigas (resumo, versão e redação) e pelo curso de idioma que você escolher.' + (base.length ? ' Para a gramática e o vocabulário, os livros de baixo.' : '') : 'Pelo seu material, capítulo a capítulo da estrutura curricular da Falcon.' + (base.length ? ' Se ainda não tem um livro, comece por um dos de baixo.' : '');
+    const esteira = base.length ? '<div class="p4-esteira' + (pass ? ' p7-selos' : '') + '"><p>' + esc(T.biblio.esteira) + '</p><ol>' + base.map(function(x, i){ const o = x.o; return '<li>' + (pass ? seloLivro({ o: o }, i + ORDEM_MATS.indexOf(s), 60) : '<span class="p4-livro">' + capaLivro(o) + '</span>') + '<b>' + esc(o.t) + '</b><span>' + esc(PE.autores(o)) + (o.y ? ', ' + o.y : '') + '</span></li>'; }).join('') + '</ol></div>' : '';
     const id = identidade(a, P, s);
     // a capa vai numa moldura (no Caderno, a foto colada com fita)
     let topo = pass ? paginaId(a, P, s, id) : '<div class="p4-ficha-topo p7-topo' + (id.foto.grav ? ' grav' : id.foto.livro ? ' livro' : '') + '" style="--c:' + (PE.COR[s] || '#888') + '"><span class="p5-foto">' + (id.foto.livro ? fotoFicha(s, id.foto) : '<img class="p4-ficha-capa" src="' + esc(id.foto.src) + '" alt="">') + '</span><div><span class="p4-rot">Ficha da matéria</span><h2 class="p4-h">' + esc(nomeMat(s)) + '</h2><dl class="p7-dados">' + camposFicha(id.campos) + '</dl></div></div>';
@@ -1142,6 +1145,26 @@
   }
 
   // ── bibliografia e materiais ──
+  // os livros de cada módulo, matéria por matéria: para começar e para aprofundar
+  const cabObras = [{ t: 'Módulo' }, { t: 'Para começar' }, { t: 'Para aprofundar' }];
+  function livrosModulos(a, mats){
+    const B = T.biblio.modulos, com = mats.filter(function(s){ return PE.livrosDe(s).length; }); if(!com.length) return [];
+    const f = com.filter(function(s){ return temFalcon(a, s); }).length, abre = f === com.length ? B.comF : f ? B.misto : B.semF;
+    const obra = function(x){ return '<li><b>' + esc(x.o.t) + '</b> ' + esc([PE.autores(x.o), x.nota].filter(Boolean).join(' · ')) + '</li>'; };
+    const cel = function(l){ return l.length ? '<ul class="p7-obras">' + l.map(obra).join('') + '</ul>' : '<span class="p4-dim">os da matéria inteira</span>'; };
+    const out = [];
+    com.forEach(function(s){
+      const G = PE.livrosDe(s), linhas = [];
+      // um módulo com muitos livros vira mais de uma linha: assim a tabela quebra entre as folhas sem cortar ninguém ao meio
+      G.forEach(function(g){ const n = Math.max(1, Math.ceil(Math.max(g.base.length, g.mais.length) / 6)); for(let i = 0; i < n; i++) linhas.push('<tr><td>' + (i ? '' : '<b>' + esc(g.nome) + '</b>') + '</td><td>' + (i && !g.base.slice(i * 6).length ? '' : cel(g.base.slice(i * 6, i * 6 + 6))) + '</td><td>' + (g.mais.length ? g.mais.slice(i * 6).length ? cel(g.mais.slice(i * 6, i * 6 + 6)) : '' : '') + '</td></tr>'); });
+      const tab = function(l, k){ return '<h4 class="p7-obras-h">' + esc(nomeMat(s)) + (k ? ' (continuação)' : '') + '</h4>' + tabela(cabObras, l, 'obras'); };
+      let parte = [], k = 0;
+      linhas.forEach(function(l){ if(parte.length && mede([tab(parte.concat(l), k)])[0] > UTIL * 0.35){ out.push(tab(parte, k++)); parte = []; } parte.push(l); });
+      out.push(tab(parte, k));
+    });
+    out[0] = '<h3 class="p4-h3">' + esc(B.titulo) + '</h3><p>' + esc(abre) + '</p>' + out[0];
+    return out;
+  }
   function bibliografia(a, P, mats){
     const B = T.biblio;
     const meus = [];
@@ -1162,11 +1185,11 @@
     const cabe = function(x){ return mede([x])[0] <= UTIL * 0.8; };
     const partes = (meus.length ? cabe(tab(meus, 0)) ? [tab(meus, 0)] : reparte(meus, 12).map(tab) : [])
       .concat(capas.length ? cabe(mural(capas)) ? [mural(capas)] : reparte(capas, porFila * 2).map(mural) : [], [
-        semF ? '<p>' + esc(B.semFalcon) + '</p>' : '',
+        semF ? '<p>' + esc(B.semFalcon) + '</p>' : ''].concat(livrosModulos(a, mats), [
         '<h3 class="p4-h3">Fontes gratuitas e oficiais</h3><dl class="p4-fiz">' + B.gratis.map(function(g){ return '<dt>' + esc(g[0]) + '</dt><dd>' + esc(g[1]) + '</dd>'; }).join('') + '</dl>',
-        aq ? '<h3 class="p4-h3">Do jeito que você consegue os livros</h3><ul class="p4-lista">' + aq + '</ul>' : '']).filter(Boolean);
-    // cada parte fica na folha em que couber inteira
-    return flui(titulo('Do geral ao específico', B.titulo, esc(B.abre)), '<span class="p4-rot">Bibliografia · continuação</span>', partes);
+        aq ? '<h3 class="p4-h3">Do jeito que você consegue os livros</h3><ul class="p4-lista">' + aq + '</ul>' : ''])).filter(Boolean);
+    // cada parte fica na folha em que couber inteira; a tabela de uma matéria que continua na mesma folha volta a ser uma só
+    return flui(titulo('Do geral ao específico', B.titulo, esc(B.abre)), '<span class="p4-rot">Bibliografia · continuação</span>', partes).map(function(f){ return f.replace(/<\/tbody><\/table><h4 class="p7-obras-h">[^<]*\(continuação\)<\/h4><table class="p4-tab obras"><thead>.*?<\/thead><tbody>/g, ''); });
   }
 
   // ════════════ v6 (retorno 5): o conteúdo novo ════════════

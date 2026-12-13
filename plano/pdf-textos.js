@@ -209,7 +209,7 @@ window.PlanoPdfTextos = {
   },
 
   // ── por matéria: por que pesa e como estudar (R15, R20, R52-R57, R64; plano da Andrea) ──
-  // esteira = uma sequência do geral ao específico com obras da bibliografia da Falcon (ids de conteudo.sources). O de HB segue o exemplo do Marcílio.
+  // os livros de cada matéria vêm do banco (conteudo.plano_livros, etapa 7), por módulo
   materias: {
     HB: {
       porque: 'É a matéria de base do concurso e o terceiro critério de desempate.',
@@ -217,9 +217,7 @@ window.PlanoPdfTextos = {
         'Estude em ordem cronológica e mantenha uma linha do tempo do Brasil ao lado de uma do mundo: a prova adora relacionar os dois.',
         'Em História do Brasil vale fichar o livro inteiro, do começo ao fim, em vez de trechos soltos.',
         'Cada período vira um bloco com começo e fim. Quando ele termina, você faz a revisão e segue para o próximo: a matéria anda, e cada revisão traz o tema de volta.'
-      ],
-      esteiraAbre: 'O Marcílio dá o exemplo de uma esteira do geral ao específico: começar por um manual de História do Brasil, como o de Boris Fausto, e seguir para obras mais especializadas. Com obras da bibliografia da Falcon:',
-      esteira: [8, 86, 90, 27]
+      ]
     },
     HM: {
       porque: 'Cai só na 1ª fase: não há prova de História Mundial na 2ª. Por isso pesa menos no total, mas conta para passar do TPS.',
@@ -227,9 +225,7 @@ window.PlanoPdfTextos = {
         'Também em ordem cronológica, por eras, com a linha do tempo do mundo ao lado da do Brasil.',
         'Aqui não é preciso fichar livros inteiros: anote os trechos que explicam as grandes viradas e as relações entre os países.',
         'Como não há discursiva, o treino é de itens: depois de cada bloco, os itens de prova daquele tema.'
-      ],
-      esteiraAbre: 'Uma esteira possível, com obras da bibliografia da Falcon:',
-      esteira: [186, 188, 180, 191]
+      ]
     },
     PI: {
       porque: 'Tem tantos itens quanto Português na 1ª fase, prova própria na 2ª e é o segundo critério de desempate.',
@@ -237,9 +233,7 @@ window.PlanoPdfTextos = {
         'Estude por tema, não por cronologia: teoria, a política externa brasileira, as relações com cada país e região, a agenda internacional.',
         'Monte uma pasta de recortes (clipping) por tema e acompanhe as notas à imprensa e os discursos no site do Itamaraty, sem exagero: notícia lida e não usada é tempo perdido.',
         'O caderno de Política Internacional é uma apostila sua, atualizada com os fatos novos de cada mês.'
-      ],
-      esteiraAbre: 'Uma esteira possível, com obras da bibliografia da Falcon:',
-      esteira: [74, 79, 47, 260]
+      ]
     },
     GEO: {
       porque: 'Tem itens na 1ª fase e prova própria na 2ª, com o mesmo valor das outras matérias de conteúdo.',
@@ -247,9 +241,7 @@ window.PlanoPdfTextos = {
         'Estude por tema: população, economia, campo, cidade, política, ambiente.',
         'Mantenha um glossário com os termos técnicos da matéria, no fim do caderno.',
         'Use dados oficiais e atualizados (IBGE, IPEA): a prova cobra o Brasil de hoje, e um número velho pode custar o item.'
-      ],
-      esteiraAbre: 'Uma esteira possível, com obras da bibliografia da Falcon:',
-      esteira: [127, 56, 130]
+      ]
     },
     ECO: {
       porque: 'Tem itens na 1ª fase e prova própria na 2ª. É a matéria que mais assusta quem vem de outras áreas, e por isso o plano dá a ela o tempo da sua dificuldade.',
@@ -257,9 +249,7 @@ window.PlanoPdfTextos = {
         'Estude por módulos, nesta ordem: Microeconomia, Macroeconomia, Economia Internacional e, por fim, a economia brasileira.',
         'Mantenha um glossário de termos e um caderno com os gráficos e as contas refeitos à mão: em Economia, entender é conseguir refazer.',
         'Para a parte mais técnica, ajuda ler em etapas: passar os olhos, fazer perguntas, ler, recitar e revisar.'
-      ],
-      esteiraAbre: 'Uma esteira possível, com obras da bibliografia da Falcon (a primeira é o Manual do Candidato da FUNAG):',
-      esteira: [69, 66, 233, 55]
+      ]
     },
     DIR: {
       porque: 'Na prova, Direito é uma matéria só, com itens na 1ª fase e prova própria na 2ª. Dos 35 temas do edital de Direito, 21 são de Direito Internacional (cerca de 60%) e 14 de Direito Interno.',
@@ -267,9 +257,7 @@ window.PlanoPdfTextos = {
         'Siga a ordem do edital: noções introdutórias, Direito Constitucional e Direito Administrativo.',
         'Mantenha um glossário de termos e confira se o material está atualizado: lei nova muda a resposta (licitações, por exemplo, seguem a Lei 14.133/2021).',
         'O caderno de Direito é curto e preciso: o conceito, o artigo e o exemplo.'
-      ],
-      esteiraAbre: 'Uma esteira possível, com obras da bibliografia da Falcon:',
-      esteira: [259, 40, 245]
+      ]
     },
     DIP: {
       porque: 'É a maior parte de Direito: 21 dos 35 temas do edital (cerca de 60%). Conta nos itens de Direito da 1ª fase e nas discursivas de Direito da 2ª.',
@@ -277,9 +265,7 @@ window.PlanoPdfTextos = {
         'Siga a ordem do edital: fundamentos, fontes e solução de controvérsias, organizações internacionais e regimes especiais.',
         'Mantenha um glossário: em Direito Internacional, saber o nome exato de cada instituto e de cada tratado vale itens.',
         'Os tratados e as decisões das cortes internacionais rendem bons flashcards: nomes, datas e o que cada um decidiu.'
-      ],
-      esteiraAbre: 'Uma esteira possível, com obras da bibliografia da Falcon:',
-      esteira: [253, 257]
+      ]
     },
     LP: {
       porque: 'Tem 40 itens na 1ª fase (um sexto da prova), a redação e o resumo na 2ª, e é o primeiro critério de desempate.',
@@ -287,9 +273,7 @@ window.PlanoPdfTextos = {
         'Português atravessa o plano inteiro, em três frentes: a gramática, as leituras brasileiras e a redação.',
         'Faça uma gramática pessoal com os seus erros: cada erro corrigido num texto seu vira uma regra anotada, com o exemplo.',
         'A banca cobra quase perfeição. Por isso a escrita começa cedo, e cada texto é corrigido com calma, um ou dois dias depois de escrito.'
-      ],
-      esteiraAbre: '',
-      esteira: []
+      ]
     },
     ING: {
       porque: 'Tem 30 itens na 1ª fase e, na 2ª, a redação e a versão para o inglês.',
@@ -297,9 +281,7 @@ window.PlanoPdfTextos = {
         'Todo dia, em doses curtas: idioma não se aprende em sessões longas de vez em quando.',
         'Treine o que a prova cobra, que é escrita: tradução, resumo, versão e redação, das mais simples às completas. A prova não tem conversação nem listening: todo o seu tempo vai para a escrita.',
         'Faça um dicionário pessoal por área (economia, direito, política) e uma gramática dos seus erros.'
-      ],
-      esteiraAbre: '',
-      esteira: []
+      ]
     },
     ESP: {
       porque: 'Não cai na 1ª fase. Na 2ª, vale 100 pontos, como qualquer outra prova. Em 2026, o candidato fazia só um dos dois idiomas, espanhol ou francês, escolhido na inscrição.',
@@ -307,9 +289,7 @@ window.PlanoPdfTextos = {
         'Todo dia, em doses curtas, alternando com o inglês na semana.',
         'O treino é de escrita: resumo e versão, começando pelos textos curtos e simples.',
         'Mantenha algum contato com o idioma que você não escolheu: se ele voltar a ser cobrado, você não parte do zero.'
-      ],
-      esteiraAbre: '',
-      esteira: []
+      ]
     }
   },
 
@@ -317,7 +297,10 @@ window.PlanoPdfTextos = {
   biblio: {
     titulo: 'Bibliografia e materiais',
     abre: 'Livro bom é livro lido no prazo do bloco. Por isso a regra é a mesma para todas as matérias: comece pelo mais geral e siga para o mais específico. As camadas de detalhe vêm depois, com as revisões e com as próximas temporadas.',
-    semFalcon: 'Nas matérias em que você não tem a Falcon, o plano segue o material que você nos informou, na ordem da estrutura curricular da Falcon, capítulo a capítulo. Onde você não tem material, há uma sugestão de esteira na ficha de cada matéria.',
+    semFalcon: 'Nas matérias em que você não tem a Falcon, o plano segue o material que você nos informou, na ordem da estrutura curricular da Falcon, capítulo a capítulo. Onde você não tem material, a ficha de cada matéria diz por quais livros começar.',
+    esteira: 'Por onde começar, do mais geral ao mais específico. A lista de cada módulo está na Bibliografia.',
+    modulos: { titulo: 'Os livros de cada módulo', comF: 'As unidades da Falcon vêm primeiro, e o plano não pede nenhum destes livros. Eles são para quando você quiser ir além num módulo ou tirar uma dúvida.',
+      semF: 'Em cada módulo, um livro da coluna "Para começar" basta. Os outros são para quando você quiser ir além.', misto: 'Nas matérias com a Falcon, as unidades vêm primeiro e os livros são para ir além. Nas outras, um livro da coluna "Para começar" basta.' },
     gratis: [
       ['Manuais do Candidato da FUNAG', 'Gratuitos no site da FUNAG, escritos para o CACD.'],
       ['Guias de Estudo', 'Trazem as melhores respostas das discursivas de cada ano: o melhor modelo do que a banca espera.'],

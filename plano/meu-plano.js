@@ -394,6 +394,19 @@
     const a = PE.A();
     a.diagRes = PE.diagSoma(a); a.diagAplicado = PE.HOJE; PE.recalcular('Os pesos das matérias agora usam os seus acertos no diagnóstico.'); window.scrollTo(0, 0); };
 
+  // os livros da matéria (etapa 7): os da matéria inteira e os do módulo de agora; o resto abre com um clique
+  function livrosFicha(a, P, s){
+    const G = PE.livrosDe(s); if(!G.length) return '';
+    const sg = PE.SIG[s] || s, per = (PE.periodos(a, P) || {})[sg] || [], r = per.find(function(x){ return x.ini && x.fim >= PE.HOJE; }), agora = r && r.capId != null ? PE.moduloDe(s, r.capId) : null;
+    const k = 'fl:' + sg, tudo = !!ST.abrir[k], perto = G.filter(function(g){ return g.id === null || g.id === agora; }), ver = tudo || !perto.length ? G : perto;
+    const tem = function(o){ return (a.livros || []).some(function(l){ return +l.id === o.id; }); };
+    const linha = function(x, rot){ return '<li>' + PE.capaLivro(x.o, 34) + '<div class="pe-grow"><b>' + esc(x.o.t) + '</b><div class="pe-mini">' + esc([PE.autores(x.o), x.o.y, x.nota].filter(Boolean).join(' · ')) + '</div></div>' + (tem(x.o) ? '<span class="pe-tag at">você tem</span>' : '') + '<span class="pe-tag' + (rot ? ' ok' : '') + '">' + (rot ? 'para começar' : 'para aprofundar') + '</span></li>'; };
+    return '<span class="pe-rot">Livros</span><p class="pe-mini" style="margin:.2rem 0 0">' + (a.falcon[sg] ? 'O plano não pede nenhum deles: as unidades vêm primeiro. São para ir além ou tirar uma dúvida.' : 'Um livro para começar basta. Os outros ficam para quando quiser ir além.') + '</p>' +
+      ver.map(function(g){ return '<div class="pe-fl"><h4>' + esc(g.nome) + (g.id !== null && g.id === agora ? ' <span class="pe-mini">o módulo de agora</span>' : '') + '</h4><ul class="pe-livros">' + g.base.map(function(x){ return linha(x, 1); }).join('') + g.mais.map(function(x){ return linha(x, 0); }).join('') + '</ul></div>'; }).join('') +
+      (perto.length && perto.length < G.length ? '<p style="margin:.7rem 0 1rem"><a class="pe-link" role="button" tabindex="0" data-acao="livrosTudo" data-v="' + k + '">' + (tudo ? 'mostrar só o módulo de agora' : 'mostrar os livros de todos os módulos') + '</a></p>' : '');
+  }
+  PE.ACOES.livrosTudo = function(b){ ST.abrir[b.dataset.v] = !ST.abrir[b.dataset.v]; const y = window.scrollY; PE.render(); window.scrollTo(0, y); };
+
   // a ficha de cada matéria (retorno 2, ponto 1; como a "Ficha Política Internacional" do dono)
   function fichaHtml(a, P){
     const mats = ['HB', 'HM', 'PI', 'GEO', 'ECO', 'DIR', 'DIP', 'LP', 'LPL', 'RED'].filter(function(s){ return (P.filas[s] || []).some(function(t){ return P.quando[t.id]; }); });
@@ -416,6 +429,7 @@
     const revs = P.fases.filter(function(f){ return f.tipo === 'revisao' && (f.mats || []).indexOf(s) >= 0; });
     h += '<span class="pe-rot">Etapas</span><div class="pe-etapas">' + ets.map(function(e){ return '<div class="pe-etapa"><b>' + e.ok + '<small> / ' + e.tot + '</small></b><span>' + esc(e.n) + '</span><i><em style="width:' + Math.round(e.ok / e.tot * 100) + '%"></em></i></div>'; }).join('') +
       revs.map(function(f){ return '<div class="pe-etapa"><b style="font-size:1rem">' + PE.dataCurta(f.ini) + '</b><span>' + esc(f.nome) + '</span><i><em style="width:' + (PE.HOJE > f.fim ? 100 : 0) + '%"></em></i></div>'; }).join('') + '</div>';
+    h += livrosFicha(a, P, s);
     // registro (retorno 3, ponto 4): linha do tempo, a data à esquerda e cada tarefa numa linha, com o ícone
     // do tipo; a observação do dia embaixo, em itálico. "Velocidade" saiu (ponto 3).
     const reg = [];
@@ -870,8 +884,8 @@
     if(a.falcon[sg]){ const c = PE.CURSO[sg]; return caixa(foto(c.capa), 'O seu curso · Falcon', PE.NOME[sg], 'com ' + c.prof, div); }
     const c = PE.cursoDe(a, s);
     if(c) return caixa(c.capa ? foto(c.capa) : sem, 'O seu curso', c.nome, c.empresa, 'o plano vai módulo a módulo, até o capítulo');
-    const li = (a.livros || []).find(function(x){ const o = x.id ? PE.livroDe(x.id) : null; return (o ? o.m : x.mats || []).indexOf(sg) >= 0; }), o = li && li.id ? PE.livroDe(li.id) : null;
-    if(li) return caixa(o && o.s != null ? PE.capaLivro(o, 44) : sem, 'O seu livro', o ? o.t : li.livre, o ? o.a : '', 'o plano vai módulo a módulo, até o capítulo');
+    const li = PE.livroDaPessoa(a, s), o = li && li.o;
+    if(li) return caixa(o ? PE.capaLivro(o, 44) : sem, 'O seu livro', o ? o.t : li.livre, o ? o.a : '', 'o plano vai módulo a módulo, até o capítulo');
     return caixa(sem, 'O seu material', a.material || 'O seu material', '', 'o plano vai módulo a módulo, até o capítulo');
   };
 

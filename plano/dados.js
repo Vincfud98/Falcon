@@ -112,7 +112,10 @@
     D.CURSOS_MERCADO = cfg.cursos || []; D.TECNICAS = cfg.tecnicas || { regras: '', regrasFonte: '', lista: [] };
     D.GUIA = cfg.guia_aprovados || null;             // sem nada no banco, vale o de 2025 (guia.js)
     D.REDACAO = cfg.redacao || { temas: [], versoes: {} }; D.TESTE_RITMO = cfg.teste_ritmo || null;
-    D.BIBLIO = { obras: (cat.livros || []).map(function(l){ return { id: l[0], t: l[1], st: l[2] || '', a: l[3] || '', y: l[4] || null, m: l[5] || [], capa: l[6] || '' }; }) };
+    D.BIBLIO = { obras: (cat.livros || []).map(function(l){ return { id: l[0], t: String(l[1]).replace(/\s*:\s*$/, ''), st: l[2] || '', a: l[3] || '', y: l[4] || null, m: l[5] || [], capa: l[6] || '' }; }) };
+    // os livros de cada módulo, na ordem da equipe (conteudo.plano_livros). mod nulo = a matéria inteira; parcial = cobre só uma parte do módulo
+    const obra = {}; D.BIBLIO.obras.forEach(function(o){ obra[o.id] = o; });
+    D.LIVROS = {}; (cat.livros_plano || []).forEach(function(l){ if(obra[l[2]]) (D.LIVROS[l[0]] = D.LIVROS[l[0]] || []).push({ mod: l[1], o: obra[l[2]], base: !!l[3], nota: l[4] || '', parcial: !!l[5] }); });
 
     // ── capa, professor e foto de cada matéria, como estão na plataforma ──
     D.CURSO = {}; D.CAPA_IDIOMA = {};

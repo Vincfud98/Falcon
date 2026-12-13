@@ -297,15 +297,50 @@
     return '<span class="pe-capa pe-capa-tipo" style="' + m + '" role="img" aria-label="' + esc(o.t) + '"><b>' + esc(o.t) + '</b><i>' + esc((o.a || '').split(',')[0]) + '</i></span>';
   };
   PE.livroDe = function(id){ return (window.PlanoDados.BIBLIO.obras || []).find(function(o){ return o.id === +id; }); };
-  PE.livroDaMateria = function(a, sig){
-    const sg = PE.SIG[sig] || sig;
-    for(let i = 0; i < (a.livros || []).length; i++){
-      const l = a.livros[i], o = l.id ? PE.livroDe(l.id) : null, mats = o ? o.m : l.mats || [];
-      if(mats.indexOf(sg) >= 0) return o ? o.t + (o.a ? ' (' + o.a.split(',')[0] + ')' : '') : l.livre;
-    }
-    return null;
+  // ── os livros de cada módulo (etapa 7): primeiro os de começar, depois os de aprofundar ──
+  PE.autores = function(o){ const l = String(o.a || '').split(', ').filter(Boolean); return l.length > 2 ? l[0] + ' e outros' : l.join(' e '); };
+  PE.livroTxt = function(o){ const a = PE.autores(o); return '"' + o.t + '"' + (a ? ', de ' + a : ''); };
+  PE.livrosDe = function(sig){
+    const s = PE.SIG[sig] || sig, L = (window.PlanoDados.LIVROS || {})[s] || [];
+    return [{ id: null, mod: 'A matéria inteira' }].concat((window.PlanoDados.ESTRUTURA || {})[s] || []).map(function(m){
+      const l = L.filter(function(x){ return x.mod === m.id; });
+      return { id: m.id, nome: m.mod, base: l.filter(function(x){ return x.base; }), mais: l.filter(function(x){ return !x.base; }) };
+    }).filter(function(g){ return g.base.length || g.mais.length; });
   };
-  PE.materialDe = function(a, sig){ const c = PE.cursoDe(a, sig); if(c) return c.nome + (c.empresa ? ' (' + c.empresa + ')' : ''); const l = PE.livroDaMateria(a, sig); return l ? 'livro ' + l : a.material || 'seu material'; };
+  // o módulo de um capítulo (módulo sem capítulos: o id é o do módulo, negativo) ou de um nome de módulo
+  PE.moduloDe = function(sig, cap, nome){
+    const m = ((window.PlanoDados.ESTRUTURA || {})[PE.SIG[sig] || sig] || []).find(function(x){ return cap != null ? x.caps.some(function(c){ return String(c.id) === String(cap); }) : nome != null && PE.modNome(sig, x.mod) === PE.modNome(sig, nome); });
+    return m ? m.id : null;
+  };
+  // o livro que a tarefa indica num módulo: o primeiro de começar que cobre o módulo inteiro; sem ele, o da matéria inteira
+  PE.livroDoModulo = function(sig, mod){
+    const g = PE.livrosDe(sig), de = function(id){ const x = g.find(function(y){ return y.id === id; }); return x ? x.base.find(function(y){ return !y.parcial; }) : null; };
+    const x = (mod != null && de(mod)) || de(null); return x ? x.o : null;
+  };
+  // o livro da pessoa para uma matéria ou, com mod, para um módulo dela: { o: obra, livre: nome escrito, parcial: cobre só uma parte }.
+  // A lista da equipe diz onde cada obra serve: História do Brasil também está cadastrada em Economia, mas não é por ela que se
+  // estuda Microeconomia. A obra que não está em lista nenhuma, e a que a pessoa escreveu, valem na matéria delas
+  PE.livroDaPessoa = function(a, sig, mod){
+    const sg = PE.SIG[sig] || sig, L = window.PlanoDados.LIVROS || {}, acha = [];
+    (a.livros || []).forEach(function(x){
+      const o = x.id ? PE.livroDe(x.id) : null, poe = function(n, parcial){ acha.push({ n: n, o: o, livre: o ? '' : x.livre || '', parcial: !!parcial }); };
+      if((o ? o.m : x.mats || []).indexOf(sg) < 0) return;
+      if(!o || !Object.keys(L).some(function(k){ return L[k].some(function(l){ return l.o.id === o.id; }); })){ poe(2); return; }
+      (L[sg] || []).forEach(function(l){
+        if(l.o.id !== o.id) return;
+        if(l.mod === null){ if(!l.parcial) poe(l.base ? 1 : 3); } else if(l.mod === mod) poe(l.parcial ? 4 : 0, l.parcial);
+      });
+    });
+    return acha.sort(function(x, y){ return x.n - y.n; })[0] || null;
+  };
+  PE.livroNome = function(l){ return l.o ? l.o.t + (l.o.a ? ' (' + PE.autores(l.o) + ')' : '') : l.livre; };
+  // mod: o módulo da tarefa. Quem não tem curso nem livro que sirva recebe também o livro por onde começar
+  PE.materialDe = function(a, sig, mod){
+    const c = PE.cursoDe(a, sig); if(c) return c.nome + (c.empresa ? ' (' + c.empresa + ')' : '');
+    const l = PE.livroDaPessoa(a, sig, mod), o = mod === undefined || l && !l.parcial ? null : PE.livroDoModulo(sig, mod);
+    if(l) return 'livro ' + PE.livroNome(l) + (l.parcial ? ', no que ele cobre' + (o ? ', e por ' + PE.livroTxt(o) : '') : '');
+    return (a.material || 'seu material') + (o ? ', ou por ' + PE.livroTxt(o) : '');
+  };
 
   // ── estado da tela ──
   const ST = PE.ST = { persona: 'eu', papel: 'aluno', aba: 'plano', ticks: {}, diaVer: PE.HOJE, calMes: PE.HOJE.slice(0, 7), abrir: {}, sala: null, adm: 'unidades', form: 0, macroVer: 'HB' };
@@ -1444,10 +1479,10 @@
     else if(t.tipo === 'topico' && t.cap != null){
       // v6 (D5): sem a Falcon, o capítulo da estrutura da Falcon, no material da pessoa (o edital vai em t.ed)
       titulo = 'Estudar no seu material: ' + t.titulo;
-      det = 'pelo ' + PE.materialDe(a, t.sig) + ', com notas no Caderno; tempo do capítulo ' + hm(t.min) + ', hoje ' + hm(it.min);   // os tópicos do edital vão na linha "No edital" das telas e do PDF (g.ed), não aqui
+      det = 'pelo ' + PE.materialDe(a, t.sig, PE.moduloDe(t.sig, t.cap)) + ', com notas no Caderno; tempo do capítulo ' + hm(t.min) + ', hoje ' + hm(it.min);   // os tópicos do edital vão na linha "No edital" das telas e do PDF (g.ed), não aqui
     }
-    else if(t.tipo === 'topico' && t.modulo){ titulo = (t.parcial ? 'Completar ' : 'Estudar ') + t.titulo; det = (t.parcial ? 'o que as unidades ainda não cobrem, ' : '') + 'pelo ' + PE.materialDe(a, t.sig) + '; tempo do bloco ' + hm(t.min) + ', hoje ' + hm(it.min) + ' (temas do edital ' + t.cod + ')'; }
-    else if(t.tipo === 'topico'){ titulo = (t.parcial ? 'Completar ' : 'Estudar ') + t.titulo + ' (edital ' + t.cod + ')'; det = (t.parcial ? 'o que as unidades ainda não cobrem, ' : '') + 'pelo ' + PE.materialDe(a, t.sig) + '; tempo do bloco ' + hm(t.min) + ', hoje ' + hm(it.min); }
+    else if(t.tipo === 'topico' && t.modulo){ titulo = (t.parcial ? 'Completar ' : 'Estudar ') + t.titulo; det = (t.parcial ? 'o que as unidades ainda não cobrem, ' : '') + 'pelo ' + PE.materialDe(a, t.sig, PE.moduloDe(t.sig, null, t.mod)) + '; tempo do bloco ' + hm(t.min) + ', hoje ' + hm(it.min) + ' (temas do edital ' + t.cod + ')'; }
+    else if(t.tipo === 'topico'){ titulo = (t.parcial ? 'Completar ' : 'Estudar ') + t.titulo + ' (edital ' + t.cod + ')'; det = (t.parcial ? 'o que as unidades ainda não cobrem, ' : '') + 'pelo ' + PE.materialDe(a, t.sig, PE.moduloDe(t.sig, null, t.mod)) + '; tempo do bloco ' + hm(t.min) + ', hoje ' + hm(it.min); }
     else if(t.refaz){ titulo = 'Questões de prova do bloco · ' + t.titulo; det = faixa(t.itens) + ': todas as do bloco' + ((a._cortes || []).indexOf('ult5') >= 0 ? ' nas últimas 5 provas' : (a._cortes || []).indexOf('ult10') >= 0 ? ' nas últimas 10 provas' : '') + ', também as que você já resolveu, ' + PE.ondeRefaz(a, t) + '; leia o comentário de cada erro'; }
     else if(t.tipo === 'itens' && t.cap != null){ titulo = 'Itens de prova do capítulo ' + t.titulo; det = faixa(t.itens) + (a.banco ? ', no Banco de questões (filtro do edital ' + t.cod + ')' : ', pelos cadernos de prova no site da banca'); }
     else if(t.tipo === 'itens'){ titulo = 'Itens de prova de ' + t.titulo; det = faixa(t.itens) + (a.banco ? ', no Banco de questões (filtro do edital ' + t.cod + ', todos os anos)' : ', pelos cadernos de prova no site da banca'); }
@@ -1546,7 +1581,9 @@
   PE.avisoPrevista = function(t){
     const onde = t.macro && !t.ementa ? t.macro : '', banco = PE.A().banco;
     if(t.tipo === 'questoes') return 'a unidade ainda vai sair; se o dia chegar antes dela, resolva as questões de prova do tema ' + (banco ? 'no Banco de questões' + (onde ? ' (filtro do edital ' + onde + ')' : '') : 'nos cadernos de prova' + (onde ? ' (edital ' + onde + ')' : ''));
-    return 'a unidade ainda vai sair; se o dia chegar antes dela, estude o tema pelo seu material' + (onde ? ', no edital ' + onde : '');
+    const p = PE.prevUn(t.sig, t.un) || {}, mod = PE.moduloDe(t.sig, p.cap, p.mod || p.era || t.mod), a = PE.A(), o = PE.livroDoModulo(t.sig, mod);
+    const tem = PE.cursoDe(a, t.sig) || PE.livroDaPessoa(a, t.sig, mod);      // quem já tem curso ou livro estuda por ele
+    return 'a unidade ainda vai sair; se o dia chegar antes dela, estude o tema pelo ' + (tem ? PE.materialDe(a, t.sig, mod) : 'seu material' + (o ? ' ou por ' + PE.livroTxt(o) : '')) + (onde ? ', no edital ' + onde : '');
   };
   PE.rotLeitura = function(t){ return function(i0, i1, tot){ return PE.faixaPar(t.sig, t.un, i0, i1, tot); }; };
 

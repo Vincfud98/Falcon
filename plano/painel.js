@@ -1,5 +1,5 @@
 /* Falcon · Plano de estudos · o painel da equipe (12/12/2026, etapa 4). Só no painel (admin.html › Plano de estudos › O que a
-   equipe define): as 12 abas da maquete aprovada e o Guia dos Aprovados (etapa 6). Vem depois de sala.js, que dá a conta do prazo (PE.planoHtml, PE.AJUSTES).
+   equipe define): as 12 abas da maquete aprovada, o Guia dos Aprovados (etapa 6) e os Livros por módulo (etapa 7). Vem depois de sala.js, que dá a conta do prazo (PE.planoHtml, PE.AJUSTES).
    Cada mudança vale na tela na hora e vai para o banco (D.ctx.painel: conteudo.plano_config, plano_previstas,
    plano_estrutura_edital, plano_etiquetas); o plano de cada aluno se refaz quando ele abrir a Falcon. O "Efeito em" usa o
    plano de uma pessoa de verdade, só para ver. A aba Edital é a chave real: ela só vai para os alunos no botão Publicar. */
@@ -253,6 +253,90 @@
   PE.ACOES.admObraNova = function(b){ const e = etq(b.dataset.v); PE.ACOES.fecharModal(); B.novaObra(e, function(obra){ if(obra && obra.id) mudaEtq(e.id, { source_id: obra.id }, 'Obra criada e ligada à etiqueta.'); }); };
   PE.ACOES.admEtqTira = function(b){ mudaEtq(b.dataset.v, { oculta: true }, 'A etiqueta saiu da busca. Ela continua no plano de quem escreveu.'); };
   PE.ACOES.admEtqVolta = function(b){ mudaEtq(b.dataset.v, { oculta: false }, 'A etiqueta voltou para a busca.'); };
+
+  // ── os livros de cada módulo (etapa 7): a lista de cada matéria, na ordem em que o aluno vê. A equipe troca, ordena e aprova;
+  //    enquanto o plano não abre para os alunos, a lista vai inteira para a equipe ver; depois, só o que está aprovado (o banco separa) ──
+  const ORIGEM = { marcilio: 'indicação do Marcílio', unidades: 'das referências das unidades', equipe: 'posto pela equipe' };
+  const matLivros = function(){ const com = {}; B.estante.forEach(function(l){ com[l.subject_id] = 1; }); return PE.MATS.concat(Object.keys(D.SIG_ID).filter(function(s){ return PE.MATS.indexOf(s) < 0 && com[D.SIG_ID[s]]; })); };
+  const doGrupo = function(s, mod, papel){ return B.estante.filter(function(l){ return l.subject_id === D.SIG_ID[s] && (l.module_id || null) === (mod || null) && (!papel || l.papel === papel); }).sort(function(x, y){ return x.ordem - y.ordem || x.id - y.id; }); };
+  const estante = function(id){ return B.estante.find(function(l){ return l.id === +id; }); };
+  const nomeGrupo = function(s, mod){ const m = (D.ESTRUTURA[s] || []).find(function(x){ return x.id === mod; }); return m ? m.mod : 'A matéria inteira'; };
+  const gravou = function(p, msg){ return p.then(function(){ PE.ACOES.fecharModal(); return B.refaz(); }).then(function(){ window.PlanoPE.toast(msg); }, function(e){ PE.ACOES.fecharModal(); if(e && e.code === '23505'){ PE.toast('Este livro já está neste módulo.'); return; } falhou(e); }); };
+  ADM.modulos = function(){
+    const MS = matLivros(); if(MS.indexOf(ST.admLivMat) < 0) ST.admLivMat = B.livMat && MS.indexOf(B.livMat) >= 0 ? B.livMat : MS.indexOf(ST.admMat) >= 0 ? ST.admMat : MS[0];
+    const s = ST.admLivMat, todos = B.estante.filter(function(l){ return l.subject_id === D.SIG_ID[s]; }), falta = todos.filter(function(l){ return !l.aprovado; });
+    const grupos = [null].concat((D.ESTRUTURA[s] || []).map(function(m){ return m.id; }).filter(function(id){ return id > 0; }));
+    let h = '<p class="pe-lead">O que o aluno vê em cada módulo: por onde começar e o que ler para aprofundar. Vale no PDF do plano, na ficha da matéria e nas tarefas de quem estuda por livro. O primeiro de "Para começar" é o que a tarefa indica. A lista veio das indicações do Marcílio e das referências das unidades. <b>Só o que estiver aprovado vai para os alunos</b>; enquanto o plano é só da equipe, aparece tudo.</p>' +
+      '<div class="seg" style="margin-bottom:1rem;flex-wrap:wrap">' + MS.map(function(x){ return '<button class="seg-btn' + (x === s ? ' is-active' : '') + '" data-acao="admLivMat" data-v="' + x + '">' + x + '</button>'; }).join('') + '</div>' +
+      '<div class="pe-acts" style="margin:0 0 1rem;align-items:center"><span class="pe-mini">' + esc(PE.NOME[s] || s) + ': ' + todos.length + (todos.length === 1 ? ' indicação, ' : ' indicações, ') + (falta.length ? (todos.length - falta.length) + (todos.length - falta.length === 1 ? ' aprovada.' : ' aprovadas.') : 'todas aprovadas.') + '</span>' + (falta.length ? '<button class="btn-ghost pe-sm" data-acao="livAprova" data-v="">Aprovar a matéria inteira</button>' : '') + '</div>';
+    const linha = function(l, i, n){
+      const o = PE.livroDe(l.source_id) || { t: 'Obra ' + l.source_id, a: '' }, seta = function(d, desliga){ return '<button class="icon-btn pe-liv-s" data-acao="livMove" data-v="' + l.id + '|' + d + '" aria-label="' + (d < 0 ? 'Subir' : 'Descer') + ' ' + esc(o.t) + '"' + (desliga ? ' disabled' : '') + '><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="' + (d < 0 ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6') + '"/></svg></button>'; };
+      return '<li>' + PE.capaLivro(o, 34) + '<div class="pe-grow"><b>' + esc(o.t) + '</b><span class="pe-mini" style="display:block">' + esc([PE.autores(o), o.y, l.nota].filter(Boolean).join(' · ')) + '</span><span class="pe-mini pe-mute" style="display:block">' + esc([ORIGEM[l.origem] || '', l.parcial ? 'cobre só uma parte' : '', l.obs].filter(Boolean).join(' · ')) + '</span></div>' +
+        '<span class="pe-liv-a">' + seta(-1, i === 0) + seta(1, i === n - 1) + '<button class="pe-tag pe-tag-b' + (l.aprovado ? ' ok' : ' at') + '" data-acao="livAprova" data-v="' + l.id + '" title="' + (l.aprovado ? 'Clique para voltar a conferir' : 'Clique para aprovar') + '">' + (l.aprovado ? 'aprovado' : 'a aprovar') + '</button><a class="pe-link" role="button" tabindex="0" data-acao="livEdita" data-v="' + l.id + '">editar</a></span></li>';
+    };
+    h += grupos.map(function(mod){
+      const b = doGrupo(s, mod, 'base'), m = doGrupo(s, mod, 'aprofundar'), v = s + '|' + (mod || ''), fg = b.concat(m).filter(function(l){ return !l.aprovado; });
+      const parte = function(t, l){ return l.length ? '<span class="pe-rot">' + t + '</span><ul class="pe-livros">' + l.map(function(x, i){ return linha(x, i, l.length); }).join('') + '</ul>' : ''; };
+      return '<div class="ini-card pe-adm-emp"><div class="ini-card-h"><span>' + esc(nomeGrupo(s, mod)) + '</span>' + (fg.length ? '<button class="btn-ghost pe-sm" style="margin-left:auto" data-acao="livAprova" data-v="' + v + '">Aprovar ' + (fg.length === 1 ? 'este' : 'estes ' + fg.length) + '</button>' : '') + '</div>' +
+        (b.length || m.length ? parte('Para começar', b) + parte('Para aprofundar', m) : '<p class="pe-mini" style="margin:0">Nenhum livro só deste módulo. ' + (mod ? 'Vale a lista da matéria inteira.' : 'O aluno vê só os dos módulos.') + '</p>') +
+        '<div class="pe-acts" style="margin-top:.8rem"><button class="btn-ghost pe-sm" data-acao="livPoe" data-v="' + v + '">Pôr um livro aqui</button></div></div>';
+    }).join('');
+    return h;
+  };
+  PE.ACOES.admLivMat = function(b){ B.livMat = ST.admLivMat = b.dataset.v; PE.render(); };
+  // v = o id de um livro (aprova ou volta a conferir), "SIGLA|módulo" (o módulo) ou vazio (a matéria aberta)
+  PE.ACOES.livAprova = function(b){
+    const v = b.dataset.v, um = /^\d+$/.test(v) ? estante(v) : null, p = v.split('|');
+    if(um){ b.disabled = true; gravou(B.mudaLivro(um.id, { aprovado: !um.aprovado }), um.aprovado ? 'Voltou para "a aprovar".' : 'Aprovado.'); return; }
+    const l = (v ? doGrupo(p[0], +p[1] || null) : B.estante.filter(function(x){ return x.subject_id === D.SIG_ID[ST.admLivMat]; })).filter(function(x){ return !x.aprovado; }); if(!l.length) return;
+    b.disabled = true; gravou(B.mudaLivro(l.map(function(x){ return x.id; }), { aprovado: true }), l.length === 1 ? 'Aprovado.' : l.length + ' livros aprovados.');
+  };
+  // a ordem nova é gravada inteira: cada livro da parte recebe o lugar dele
+  PE.ACOES.livMove = function(b){
+    const p = b.dataset.v.split('|'), l = estante(p[0]); if(!l) return; const g = doGrupo(PE_SIG(l.subject_id), l.module_id, l.papel), i = g.indexOf(l), j = i + (+p[1]); if(j < 0 || j >= g.length) return;
+    g.splice(i, 1); g.splice(j, 0, l); b.disabled = true;
+    gravou(Promise.all(g.map(function(x, k){ return x.ordem === k + 1 ? null : B.mudaLivro(x.id, { ordem: k + 1 }); })), 'Ordem salva.');
+  };
+  const PE_SIG = function(id){ return Object.keys(D.SIG_ID).find(function(s){ return D.SIG_ID[s] === id; }); };
+  const fimDa = function(s, mod, papel){ return doGrupo(s, mod, papel).reduce(function(t, x){ return Math.max(t, x.ordem); }, 0) + 1; };
+  PE.ACOES.livEdita = function(b){
+    const l = estante(b.dataset.v); if(!l) return; const o = PE.livroDe(l.source_id) || { t: 'Obra ' + l.source_id, a: '' }, s = PE_SIG(l.subject_id);
+    const op = function(v, t){ return '<option value="' + v + '"' + (l.papel === v ? ' selected' : '') + '>' + t + '</option>'; };
+    PE.modal(['Livros por módulo · ' + nomeGrupo(s, l.module_id), o.t], '<p class="pe-mini" style="margin:0 0 1rem">' + esc([PE.autores(o), o.y].filter(Boolean).join(' · ')) + '</p>' +
+      '<div class="pe-campo"><label for="livPapel">Onde entra</label><select class="pe-in" id="livPapel">' + op('base', 'Para começar') + op('aprofundar', 'Para aprofundar') + '</select></div>' +
+      '<div class="pe-campo"><label for="livNota">Nota para o aluno</label><input class="pe-in" id="livNota" maxlength="80" value="' + esc(l.nota || '') + '"><p class="pe-mini" style="margin:.3rem 0 0">Curta, ao lado do livro: "para a literatura", "a primeira metade", "grátis no site da FUNAG".</p></div>' +
+      '<div class="pe-campo"><label for="livObs">Observação da equipe</label><input class="pe-in" id="livObs" maxlength="240" value="' + esc(l.obs || '') + '"><p class="pe-mini" style="margin:.3rem 0 0">O aluno não vê.</p></div>' +
+      '<label class="pe-caixa"><input type="checkbox" id="livParcial"' + (l.parcial ? ' checked' : '') + '><span>Cobre só uma parte, ou um assunto: a tarefa indica o próximo da lista</span></label>' +
+      '<div class="pe-acts"><button class="btn-primary" data-acao="livSalva" data-v="' + l.id + '">Salvar</button><button class="btn-ghost" data-acao="livTroca" data-v="' + l.id + '">Trocar por outro livro</button><button class="btn-ghost" data-acao="livTira" data-v="' + l.id + '">Tirar da lista</button><button class="btn-ghost" data-acao="fecharModal">Cancelar</button></div>');
+  };
+  PE.ACOES.livSalva = function(b){
+    const l = estante(b.dataset.v); if(!l) return; const papel = PE.$('#livPapel').value, m = { papel: papel, nota: PE.$('#livNota').value.trim() || null, obs: PE.$('#livObs').value.trim() || null, parcial: PE.$('#livParcial').checked };
+    if(papel !== l.papel) m.ordem = fimDa(PE_SIG(l.subject_id), l.module_id, papel);
+    b.disabled = true; gravou(B.mudaLivro(l.id, m), 'Livro salvo.');
+  };
+  PE.ACOES.livTira = function(b){ const l = estante(b.dataset.v); if(!l) return; const o = PE.livroDe(l.source_id);
+    PE.modal(['Livros por módulo', 'Tirar da lista'], '<p class="pe-lead">"' + esc(o ? o.t : '') + '" sai de ' + esc(nomeGrupo(PE_SIG(l.subject_id), l.module_id)) + ' em todos os planos. A obra continua na Bibliografia.</p><div class="pe-acts"><button class="btn-primary" data-acao="livTiraOk" data-v="' + l.id + '">Tirar</button><button class="btn-ghost" data-acao="fecharModal">Cancelar</button></div>'); };
+  PE.ACOES.livTiraOk = function(b){ b.disabled = true; gravou(B.tiraLivro(+b.dataset.v), 'Livro tirado da lista.'); };
+  // pôr ou trocar: v = "SIGLA|módulo" (um livro a mais) ou o id da linha (outro livro no lugar, com a mesma posição)
+  const escolhas = function(v, txt){ const L = parecidas(txt); return L.length ? '<ul class="pe-livros">' + L.map(function(o){ return '<li>' + PE.capaLivro(o, 26) + '<span class="pe-grow">' + esc(o.t) + '<span class="pe-mini" style="display:block">' + esc([PE.autores(o), o.y].filter(Boolean).join(' · ')) + '</span></span><button class="btn-ghost pe-sm" data-acao="livEste" data-v="' + v + '" data-o="' + o.id + '">É este</button></li>'; }).join('') + '</ul>' : txt.trim() ? '<p class="pe-mini" style="margin:.6rem 0 0">Nada parecido na Bibliografia. Dá para cadastrar a obra.</p>' : ''; };
+  const procura = function(v, titulo, frase){
+    PE.modal(['Livros por módulo', titulo], '<p class="pe-lead">' + frase + '</p><div class="pe-campo"><label for="livQ">Procure pelo título ou pelo autor</label><input class="pe-in" id="livQ" data-escreve="livBusca" data-v="' + v + '" autocomplete="off"><div id="livL"></div></div>' +
+      '<div class="pe-acts"><button class="btn-ghost" data-acao="livNova" data-v="' + v + '">Cadastrar a obra</button><button class="btn-ghost" data-acao="fecharModal">Cancelar</button></div>');
+    PE.$('#livQ').focus();
+  };
+  PE.ACOES.livPoe = function(b){ const p = b.dataset.v.split('|'); procura(b.dataset.v, 'Pôr um livro', 'Entra em ' + esc(nomeGrupo(p[0], +p[1] || null)) + ', em "Para aprofundar". Depois, em editar, dá para passar para "Para começar".'); };
+  PE.ACOES.livTroca = function(b){ const l = estante(b.dataset.v), o = l && PE.livroDe(l.source_id); if(!l) return; procura(String(l.id), 'Trocar o livro', 'O livro que você escolher fica no lugar de "' + esc(o ? o.t : '') + '".'); };
+  PE.ACOES.livBusca = function(b){ PE.$('#livL').innerHTML = escolhas(b.dataset.v, b.value); };
+  const poeNoLugar = function(v, obra){
+    const l = /^\d+$/.test(v) ? estante(v) : null, p = v.split('|');
+    if(l) return gravou(B.mudaLivro(l.id, { source_id: obra, origem: 'equipe', nota: null, obs: null, parcial: false, aprovado: false }), 'Livro trocado. Confira e aprove.');
+    return gravou(B.poeLivro({ subject_id: D.SIG_ID[p[0]], module_id: +p[1] || null, source_id: obra, papel: 'aprofundar', ordem: fimDa(p[0], +p[1] || null, 'aprofundar'), origem: 'equipe' }), 'Livro na lista. Confira e aprove.');
+  };
+  PE.ACOES.livEste = function(b){ b.disabled = true; poeNoLugar(b.dataset.v, +b.dataset.o); };
+  PE.ACOES.livNova = function(b){
+    const v = b.dataset.v, l = /^\d+$/.test(v) ? estante(v) : null, s = l ? PE_SIG(l.subject_id) : v.split('|')[0], t = PE.$('#livQ').value.trim();
+    PE.ACOES.fecharModal(); B.novaObra({ titulo: t, materias: [s] }, function(obra){ if(obra && obra.id) poeNoLugar(v, obra.id); });
+  };
 
   // ── a chave do tamanho das previstas de HM: as duas opções, com o fim do plano de uma pessoa em cada uma ──
   function chaveHM(){
