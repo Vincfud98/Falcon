@@ -393,7 +393,7 @@
     (P.semanas || []).forEach(function(w){ nova('A sua semana', paginaCiclo(a, P, w)); });
 
     // 11. a ordem do dia
-    nova('A ordem do dia', ordemDoDia(a, P, fase));
+    ordemDoDia(a, P, fase).forEach(function(h){ nova('A ordem do dia', h); });
 
     // 12. quadro das matérias
     nova('O peso de cada matéria', quadroMaterias(a, P));
@@ -641,10 +641,11 @@
         }).join('') + '</ol>';
       }
     }
-    return titulo('O seu dia', E.titulo, esc(E.abre)) +
+    // com muitas sessões por dia, o exemplo passa inteiro para a folha seguinte
+    return flui(titulo('O seu dia', E.titulo, esc(E.abre)) +
       '<div class="p4-piramide">' + E.piramide.map(function(p, i){ return '<div class="p4-degrau d' + i + '"><b>' + esc(p[0]) + '</b><span>' + esc(p[1]) + '</span><em>' + esc(p[2]) + '</em></div>'; }).join('') + '</div>' +
       '<ol class="p4-lista">' + E.regras.map(function(r){ return '<li>' + esc(r) + '</li>'; }).join('') + '</ol>' +
-      (a.periodo ? '<div class="p4-caixa">' + esc(E.periodo[a.periodo]) + '</div>' + mao({ manha: 'a manhã é sua', tarde: 'o começo da tarde é seu', noite: 'a noite é sua', varia: 'a ordem vale todo dia' }[a.periodo] || '', 'dir') : '') + exemplo;
+      (a.periodo ? '<div class="p4-caixa">' + esc(E.periodo[a.periodo]) + '</div>' + mao({ manha: 'a manhã é sua', tarde: 'o começo da tarde é seu', noite: 'a noite é sua', varia: 'a ordem vale todo dia' }[a.periodo] || '', 'dir') : ''), '<span class="p4-rot">O seu dia · continuação</span>', exemplo ? [exemplo] : []);
   }
   // o horário de início de cada sessão, pela grade pintada (mesma conta da semana)
   function inicios(d, a){
@@ -673,15 +674,18 @@
     // o visto do ciclo: no canto da folha (clássico e caderno); no Passaporte, um visto colado com o carimbo de
     // entrada, e o de saída no pé da folha
     const pass = TEMA === 'passaporte' && f.ini;
-    const corpo = (f.ini && !pass ? '<div class="p4-visto-canto">' + visto(f) + '</div>' : '') + titulo('A sua semana', w.nome, esc(obj)) +
+    const monta = function(px){ return (f.ini && !pass ? '<div class="p4-visto-canto">' + visto(f) + '</div>' : '') + titulo('A sua semana', w.nome, esc(obj)) +
       (pass ? vistoColado(a, P, f, tot, ordem.map(function(s){ return nomeSig(s) + ' ' + hm(porSig[s]); }).join(' · ')) : f.ini ? '<p class="p4-datas">' + PE.dataLonga(f.ini) + ' a ' + PE.dataLonga(f.fim) + ' · ' + semanasEntre(f.ini, f.fim) + ' semanas · ' + hm(tot) + ' por semana</p>' : '') +
       (pass ? '<div class="p5-saida">' + carimbo('saida', f.fim, nomeCurto(f)) + '</div>' : '') +
       // no Passaporte, as matérias e as horas vão no visto
       (pass ? '' : '<div class="p4-chips">' + chips + '</div>') +
-      '<div class="p4-rolar">' + PE.semanaHtml(w.sem, a, 13) + '</div>' +
+      '<div class="p4-rolar">' + PE.semanaHtml(w.sem, a, px) + '</div>' +
       // no Passaporte, a revisão do ciclo leva o carimbo de trânsito (oval verde) no canto da caixa
       (r ? '<div class="p4-caixa' + (pass ? ' p6-com-car' : '') + '">' + (pass ? transito(r.ini, r.fim, 'revisão do ciclo') : '') + '<b>Depois: ' + esc(r.nome) + '</b>, de ' + PE.dataCurta(r.ini) + ' a ' + PE.dataCurta(r.fim) + ' (' + semanasEntre(r.ini, r.fim) + ' semanas). ' + esc(T.ciclos.objetivos.revisao) + '</div>' : '') +
-      (f.tipo === 'final' ? '<div class="p4-caixa">Os simulados entram no seu dia mais longo da semana, no tempo da prova. Cada um leva o nome da prova antiga que você menos viu até ali; o primeiro é um simulado inédito.</div>' : '');
+      (f.tipo === 'final' ? '<div class="p4-caixa">Os simulados entram no seu dia mais longo da semana, no tempo da prova. Cada um leva o nome da prova antiga que você menos viu até ali; o primeiro é um simulado inédito.</div>' : ''); };
+    // quem estuda da manhã à noite tem uma grade com mais linhas: a altura da meia hora encolhe até a folha caber
+    let px = 13, corpo = monta(px);
+    while(px > 8 && mede([corpo])[0] > UTIL) corpo = monta(--px);
     // v7 (R7-14): a revisão da semana deste ciclo, passo a passo, quando cabe na folha (inteira, ela está em Revisões)
     const rv = f.ini ? proximaRevisao(P, f.ini > PE.HOJE ? f.ini : PE.HOJE, f.fim, ['REV', 'EVO']) : null;
     const com = rv ? corpo + '<h3 class="p4-h3">' + (rv.sig === 'REV' ? 'A revisão da semana, passo a passo' : 'A evocação do dia, passo a passo') + ' · ' + PE.dataCurta(rv.data) + '</h3>' + passos(rv.g) : '';
