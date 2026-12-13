@@ -326,15 +326,16 @@
     });
   }
 
-  // pedaços inteiros repartidos pelas folhas: `abre` começa a primeira; `segue`, as outras
-  function flui(abre, segue, partes){
+  // pedaços inteiros repartidos pelas folhas: `abre` começa a primeira; `segue`, as outras. Com `junta`, os pedaços vizinhos que
+  // viram um só na mesma folha (linhas de uma tabela) são medidos já juntos, e a folha enche até o fim
+  function flui(abre, segue, partes, junta){
     const alt = mede([abre, segue].concat(partes)), cheia = UTIL - (TEMA === 'caderno' ? PA : 0), fs = [[abre]]; let usado = alt[0], tem = 0;
     partes.forEach(function(p, i){
-      const h = alt[2 + i];
-      if(usado + h > cheia && (tem || alt[1] < alt[0])){ fs.push([segue]); usado = alt[1]; tem = 0; }
-      fs[fs.length - 1].push(p); usado += h; tem++;
+      const h = junta && tem ? mede([junta(fs[fs.length - 1].join('') + p)])[0] - usado : alt[2 + i];
+      if(usado + h > cheia && (tem || alt[1] < alt[0])){ fs.push([segue]); usado = alt[1] + alt[2 + i]; tem = 0; } else usado += h;
+      fs[fs.length - 1].push(p); tem++;
     });
-    return fs.map(function(f){ return f.join(''); });
+    return fs.map(function(f){ return junta ? junta(f.join('')) : f.join(''); });
   }
   // quantos itens de uma lista cabem na folha: monta(n) devolve a folha com os n primeiros
   function cabem(n, monta){ let lo = 0, hi = n; const teto = UTIL - (TEMA === 'caderno' ? PA : 0); while(lo < hi){ const k = Math.ceil((lo + hi) / 2); if(mede([monta(k)])[0] <= teto) lo = k; else hi = k - 1; } return lo; }
@@ -1158,9 +1159,7 @@
       // um módulo com muitos livros vira mais de uma linha: assim a tabela quebra entre as folhas sem cortar ninguém ao meio
       G.forEach(function(g){ const n = Math.max(1, Math.ceil(Math.max(g.base.length, g.mais.length) / 6)); for(let i = 0; i < n; i++) linhas.push('<tr><td>' + (i ? '' : '<b>' + esc(g.nome) + '</b>') + '</td><td>' + (i && !g.base.slice(i * 6).length ? '' : cel(g.base.slice(i * 6, i * 6 + 6))) + '</td><td>' + (g.mais.length ? g.mais.slice(i * 6).length ? cel(g.mais.slice(i * 6, i * 6 + 6)) : '' : '') + '</td></tr>'); });
       const tab = function(l, k){ return '<h4 class="p7-obras-h">' + esc(nomeMat(s)) + (k ? ' (continuação)' : '') + '</h4>' + tabela(cabObras, l, 'obras'); };
-      let parte = [], k = 0;
-      linhas.forEach(function(l){ if(parte.length && mede([tab(parte.concat(l), k)])[0] > UTIL * 0.35){ out.push(tab(parte, k++)); parte = []; } parte.push(l); });
-      out.push(tab(parte, k));
+      linhas.forEach(function(l, k){ out.push(tab([l], k)); });
     });
     out[0] = '<h3 class="p4-h3">' + esc(B.titulo) + '</h3><p>' + esc(abre) + '</p>' + out[0];
     return out;
@@ -1188,8 +1187,9 @@
         semF ? '<p>' + esc(B.semFalcon) + '</p>' : ''].concat(livrosModulos(a, mats), [
         '<h3 class="p4-h3">Fontes gratuitas e oficiais</h3><dl class="p4-fiz">' + B.gratis.map(function(g){ return '<dt>' + esc(g[0]) + '</dt><dd>' + esc(g[1]) + '</dd>'; }).join('') + '</dl>',
         aq ? '<h3 class="p4-h3">Do jeito que você consegue os livros</h3><ul class="p4-lista">' + aq + '</ul>' : ''])).filter(Boolean);
-    // cada parte fica na folha em que couber inteira; a tabela de uma matéria que continua na mesma folha volta a ser uma só
-    return flui(titulo('Do geral ao específico', B.titulo, esc(B.abre)), '<span class="p4-rot">Bibliografia · continuação</span>', partes).map(function(f){ return f.replace(/<\/tbody><\/table><h4 class="p7-obras-h">[^<]*\(continuação\)<\/h4><table class="p4-tab obras"><thead>.*?<\/thead><tbody>/g, ''); });
+    // cada módulo fica na folha em que couber inteiro; os que caem na mesma folha voltam a ser uma tabela só
+    return flui(titulo('Do geral ao específico', B.titulo, esc(B.abre)), '<span class="p4-rot">Bibliografia · continuação</span>', partes,
+      function(f){ return f.replace(/<\/tbody><\/table><h4 class="p7-obras-h">[^<]*\(continuação\)<\/h4><table class="p4-tab obras"><thead>.*?<\/thead><tbody>/g, ''); });
   }
 
   // ════════════ v6 (retorno 5): o conteúdo novo ════════════
