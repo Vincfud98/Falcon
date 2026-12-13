@@ -1,8 +1,10 @@
-/* Falcon · Admin · Plano de estudos (SQL 223), etapa 1 (12/12/2026). Super-aba "Plano de estudos", grupo Plano, em duas telas (o grupo O que a equipe define é do plano-equipe.js):
+/* Falcon · Admin · Plano de estudos (SQL 223), etapa 1 (12/12/2026). Super-aba "Plano de estudos", grupo Plano, em três telas (o grupo O que a equipe define é do plano-equipe.js):
    · Quem vê: a chave (só a equipe, pessoas escolhidas, quem tem a matéria, todos os alunos). Todos da equipe leem;
      só o superadmin troca, e quem confere é o banco (conteudo.plano_acesso, conteudo.plano_pessoas).
    · O que o plano lê: o retrato das unidades, parágrafos, aulas, itens, discursivas e previstas de cada matéria, do mesmo
      jeito que o plano do aluno recebe (aluno.plano_catalogo). Só leitura.
+   · De quem é o PDF: a pessoa escreve o código impresso no arquivo e vê quem o salvou (aluno.verificar_compilacao, que só
+     responde a quem tem o Pedagógico). Vale para o plano e para todo arquivo que a Falcon compila.
    Script comum (sem módulo), carregado no fim do admin.html. Expõe window.PlanoAdmin.abrir(el, tela). */
 (function(){
   'use strict';
@@ -57,6 +59,12 @@
     '.pla-dentro th{font-size:.56rem}',
     '.pla-tag{display:inline-block;font-size:.54rem;letter-spacing:.12em;text-transform:uppercase;padding:.14rem .4rem;border-radius:2px;border:1px solid var(--accent-border-soft);color:var(--text-mute);margin-left:.45rem;white-space:nowrap;vertical-align:1px}',
     '.pla-tag.at{border-color:var(--amber);color:var(--amber)}',
+    '.pla-cod{font-family:var(--mono);letter-spacing:.08em;text-transform:uppercase}',
+    '.pla-cod::placeholder{text-transform:none}',
+    '.pla-dono{margin:0;font-family:var(--serif);font-weight:400;font-size:1.5rem;line-height:1.2;color:var(--text)}',
+    '.pla-dados{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.45rem 1.2rem;margin:1rem 0 0;font-size:.86rem;line-height:1.5}',
+    '.pla-dados dt{color:var(--text-mute)}',
+    '.pla-dados dd{margin:0;color:var(--text-dim);overflow-wrap:anywhere}',
     '.pla-erro{color:var(--error,#e87878);font-size:.84rem;margin-top:.7rem}'
   ].join('\n');
 
@@ -67,7 +75,7 @@
     ['todos', 'Todos os alunos', 'Toda conta ativa vê o item "Plano" e faz o seu.']
   ];
 
-  var S = { el: null, tela: 'acesso', k: null, modo: null, mats: [], cat: null, erro: '', ocupado: false, confirma: false, aberta: null, email: '' };
+  var S = { el: null, tela: 'acesso', k: null, modo: null, mats: [], cat: null, erro: '', ocupado: false, confirma: false, aberta: null, email: '', cod: '', dono: null };
 
   function sb(){ return window._sb; }
   function cont(){ return sb().schema('conteudo'); }
@@ -101,7 +109,7 @@
   }
   function htmlChave(){
     var k = S.k, pode = k.pode_trocar, h = '';
-    h += '<div class="pla-aviso at"><b>O plano está em testes (etapa 4 de 8).</b> O formulário, o plano, a Rotina, a Sala da diretora e as regras da equipe já funcionam; faltam o PDF, o Guia dos Aprovados e a conferência final. Deixe a chave em "Só a equipe" até os testes terminarem.</div>';
+    h += '<div class="pla-aviso at"><b>O plano está em testes (etapa 5 de 8).</b> O formulário, o plano, a Rotina, a Sala da diretora, as regras da equipe e o PDF já funcionam; faltam o Guia dos Aprovados e a conferência final. Deixe a chave em "Só a equipe" até os testes terminarem.</div>';
     h += '<div class="pla-ops" role="radiogroup" aria-label="Quem vê o plano de estudos">' + MODOS.map(function(m){
       var on = S.modo === m[0];
       return '<label class="pla-op' + (on ? ' is-on' : '') + (pode ? '' : ' is-trava') + '"><input type="radio" name="plaModo" value="' + m[0] + '"' + (on ? ' checked' : '') + (pode ? '' : ' disabled') + '><span><b>' + m[1] + (k.modo === m[0] ? '<span class="pla-tag">agora</span>' : '') + '</b><small>' + m[2] + '</small></span></label>';
@@ -201,9 +209,53 @@
       '<p class="pla-nota" style="margin-top:1rem;max-width:860px">Cada item conta uma vez por unidade, mesmo quando a questão aparece em dois lugares dela, e as anuladas ficam de fora. Subtítulo não conta como parágrafo. O retrato se refaz sozinho quando algo muda nas unidades, nas questões ou no edital' + (c.feito_em ? '; este é de ' + quando(c.feito_em) : '') + '.</p>';
   }
 
+  // ── de quem é o PDF ──
+  var ARQUIVOS = { plano: 'Plano de estudos', texto: 'Texto de uma unidade', news: 'The Peregrine Herald', raiox: 'Raio-X', caderno: 'Caderno', cadernos: 'Cadernos', destaques: 'Destaques', 'dossie-notas': 'Notas', 'prova-objetiva': 'Prova objetiva', 'prova-discursiva': 'Prova discursiva' };
+  var TEMAS = { classico: 'Falcon clássico', caderno: 'Caderno', passaporte: 'Passaporte' };
+  // aceita o código sozinho, a linha inteira da faixa do passaporte ou a linha do pé da folha. O código não usa as letras
+  // I, L, O e U: quem as lê no papel viu 1, 1 e 0
+  function lerCodigo(t){
+    var s = String(t || '').toUpperCase().replace(/\s+/g, ''), m = /UBQ[^A-Z0-9]*([A-Z0-9]{12})/.exec(s), c = m ? m[1] : s.replace(/[^A-Z0-9]/g, '').replace(/^UBQ/, '');
+    c = c.replace(/[IL]/g, '1').replace(/O/g, '0');
+    return c.length === 12 ? 'UBQ-' + c : '';
+  }
+  async function recorte(d){
+    var r = String(d.recorte || ''), m;
+    if(d.tipo === 'plano' && (m = /^plano-(.*)-([a-z]+)$/.exec(r))) return 'tema ' + (TEMAS[m[2]] || m[2]) + (/^exemplo/.test(m[1]) ? ' · plano de exemplo' : '');
+    if(d.tipo === 'texto' && (m = /^unidade:u?(\d+)$/.exec(r))){ var u = await cont().from('units').select('title').eq('id', Number(m[1])).maybeSingle(); return (u.data && u.data.title) || 'unidade ' + m[1]; }
+    if(d.tipo === 'news') return r.replace(/^news-/, 'nº ');
+    if(/^prova-/.test(d.tipo) && r.indexOf('|') > 0) return r.replace(/^cacd/, 'CACD').split('|').join(' · ').replace(/,(?=\S)/g, ', ');
+    return '';
+  }
+  async function procurar(){
+    var c = lerCodigo(S.cod); S.erro = ''; S.dono = null;
+    if(!c){ S.erro = 'O código tem 12 letras e números depois de UBQ. Confira e escreva de novo.'; pintar(); return; }
+    S.ocupado = true; pintar();
+    try{
+      var r = await sb().schema('aluno').rpc('verificar_compilacao', { p_code: c });
+      if(r.error) throw r.error;
+      var d = (r.data || [])[0];
+      if(!d) S.erro = 'Nenhum arquivo tem o código ' + c + '. Confira letra por letra.';
+      else{
+        var p = await sb().schema('crm').from('app_users').select('email, full_name').eq('id', d.usuario).maybeSingle();
+        S.dono = { cod: c, nome: (p.data && p.data.full_name) || d.quem || 'Conta apagada', email: (p.data && p.data.email) || '', que: ARQUIVOS[d.tipo] || d.tipo, rec: await recorte(d), quando: d.quando };
+      }
+    }catch(e){ S.erro = 'Não consegui consultar agora: ' + motivo(e); }
+    S.ocupado = false; pintar();
+  }
+  function htmlCodigo(){
+    var d = S.dono;
+    return '<div class="pla-cx" style="margin-top:0"><h3>Código do arquivo</h3><div class="pla-linha"><input class="field-input pla-cod" type="text" id="plaCod" aria-label="Código do arquivo" placeholder="UBQ e mais 12 letras e números" autocomplete="off" autocapitalize="characters" spellcheck="false" value="' + esc(S.cod) + '"><button class="btn" type="button" data-pla="procurar"' + (S.ocupado ? ' disabled' : '') + '>' + (S.ocupado ? 'Procurando…' : 'Ver de quem é') + '</button></div>' +
+      '<p class="pla-nota" style="margin-top:.8rem">No passaporte, o código abre a segunda linha da faixa do pé de toda folha, depois de UBQ. Nos outros arquivos, está na linha miúda da licença, depois de "Verificação". Pode colar a linha inteira.</p>' +
+      (S.erro ? '<div class="pla-erro" role="alert">' + esc(S.erro) + '</div>' : '') + '</div>' +
+      (d ? '<div class="pla-cx" role="status"><h3>Quem salvou</h3><p class="pla-dono">' + esc(d.nome) + '</p><dl class="pla-dados">' + (d.email ? '<dt>E-mail</dt><dd>' + esc(d.email) + '</dd>' : '') +
+        '<dt>Arquivo</dt><dd>' + esc(d.que) + (d.rec ? ', ' + esc(d.rec) : '') + '</dd><dt>Salvo em</dt><dd>' + esc(quando(d.quando)) + '</dd><dt>Código</dt><dd>' + esc(d.cod) + '</dd></dl></div>' : '');
+  }
+
   // ── tela ──
   function pintar(){
     if(!S.el) return;
+    if(S.tela === 'codigo'){ S.el.innerHTML = '<div class="pla">' + htmlCodigo() + '</div>'; return; }
     S.el.innerHTML = '<div class="pla">' + (S.tela === 'acesso' ? (S.k ? htmlChave() : '') : (S.cat ? htmlCatalogo() : '')) + '</div>';
   }
   function ligar(el){
@@ -215,13 +267,15 @@
       else if(a === 'cancelar'){ S.confirma = false; pintar(); }
       else if(a === 'incluir') incluir();
       else if(a === 'tirar') tirar(b.dataset.v);
+      else if(a === 'procurar') procurar();
       else if(a === 'materia'){ S.aberta = S.aberta === b.dataset.v ? null : b.dataset.v; pintar(); }
     });
     el.addEventListener('keydown', function(ev){
       if(ev.key === 'Enter' && ev.target.id === 'plaEmail'){ ev.preventDefault(); incluir(); }
+      else if(ev.key === 'Enter' && ev.target.id === 'plaCod'){ ev.preventDefault(); if(!S.ocupado) procurar(); }
       else if((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('tr[data-pla]')){ ev.preventDefault(); ev.target.click(); }
     });
-    el.addEventListener('input', function(ev){ if(ev.target.id === 'plaEmail') S.email = ev.target.value; });
+    el.addEventListener('input', function(ev){ if(ev.target.id === 'plaEmail') S.email = ev.target.value; else if(ev.target.id === 'plaCod') S.cod = ev.target.value; });
     el.addEventListener('change', function(ev){
       var t = ev.target;
       if(t.name === 'plaModo'){ S.modo = t.value; S.confirma = false; S.erro = ''; pintar(); }
@@ -230,7 +284,8 @@
   }
   async function abrir(el, tela){
     if(!el) return;
-    css(); ligar(el); S.el = el; S.tela = tela === 'catalogo' ? 'catalogo' : 'acesso'; S.erro = '';
+    css(); ligar(el); S.el = el; S.tela = tela === 'catalogo' || tela === 'codigo' ? tela : 'acesso'; S.erro = '';
+    if(S.tela === 'codigo'){ S.cod = ''; S.dono = null; S.ocupado = false; pintar(); return; }
     el.innerHTML = '<div class="loading">Carregando</div>';
     var minha = S.tela;
     try{

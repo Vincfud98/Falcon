@@ -3,7 +3,10 @@
    números saem do mesmo cálculo das telas (PE.P); os textos, de plano/pdf-textos.js; o estilo, de plano-pdf.css.
    O documento vive numa página própria dentro da janela (um iframe): o que se vê na prévia é o que vai para o papel, sem a
    cara do site nem o tamanho de letra que a pessoa escolheu nele. As folhas se dividem por altura medida (a régua).
-   Imprimir ou salvar segue a rota do Compilar (CompileLicenca): CPF, código de verificação e marca d'água.
+   Imprimir ou salvar segue a rota do Compilar (CompileLicenca): CPF e código de verificação no pé de cada folha. Sem marca
+   d'água (pedido do dono, 12/12/2026: o plano já é da pessoa, com o nome dela): quem responde pelo arquivo é o código, único
+   em cada um e gravado no servidor. No Passaporte ele também abre a segunda linha da faixa de máquina, na capa e em todas as
+   folhas. De quem é um código: Admin › Plano de estudos › De quem é o PDF (admin-plano.js).
    Carregado só no clique (plano-telas.js, PlanoEstudos.mais). A cara é a da maquete aprovada (v7). */
 (function(){
   'use strict';
@@ -82,11 +85,14 @@
   const linha44 = function(s){ return (s + '<'.repeat(44)).slice(0, 44); };
   const nomeMaq = function(a){ const partes = String(a.nome || '').split(' '), sob = partes.slice(1).join(' ') || partes[0]; return maq(sob) + '<<' + maq(partes[0]); };
   const aammdd = function(k){ return String(k || '').replace(/-/g, '').slice(2); };
+  // o código do arquivo (UBQ-XXXXXXXXXXXX) abre a segunda linha, como o número no passaporte de verdade. Ele nasce só quando a
+  // pessoa salva: a prévia deixa o lugar em branco ("<"), do mesmo tamanho, e pdfImprimir o preenche
+  const COD_VAZIO = '<!--cod-->' + esc('UBQ' + '<'.repeat(14)), codMaq = function(c){ return esc((maq(c) + '<'.repeat(17)).slice(0, 17)); };
   function mrz(a, P){
     const l1 = linha44('P<CACD' + nomeMaq(a));
-    const l2 = linha44(maq(a.inicio.replace(/-/g, '')) + '<UBQ<' + maq(P.fim.replace(/-/g, '')));
+    const datas = (maq(a.inicio.replace(/-/g, '')) + '<' + maq(P.fim.replace(/-/g, '')) + '<'.repeat(27)).slice(0, 27);
     // o "<" vai escapado: solto, o navegador o lê como começo de uma etiqueta HTML e a linha some
-    return '<div class="p4-mrz" aria-hidden="true"><span>' + esc(l1) + '</span><span>' + esc(l2) + '</span></div>';
+    return '<div class="p4-mrz" aria-hidden="true"><span>' + esc(l1) + '</span><span>' + COD_VAZIO + esc(datas) + '</span></div>';
   }
   // o visto de cada ciclo: chip no clássico, marca à mão no caderno, carimbo no passaporte
   function visto(f){
@@ -468,7 +474,7 @@
   const caixa = function(){ return PE.$('#peModal .modal-body'); };
   const barra = function(){
     const tema = ST.pdfTema || 'classico', equipe = !!(D.ctx || {}).sala;
-    return '<p class="pe-lead">Escolha o tema: o conteúdo é o mesmo nos três. ' + (equipe ? 'É a prévia que o aluno vê; só ele baixa o arquivo, que sai com a identificação dele.' : 'O arquivo sai com o seu nome, o seu e-mail e o seu CPF, como os outros PDFs da Falcon. Na janela de impressão, escolha "Salvar como PDF".') + '</p>' +
+    return '<p class="pe-lead">Escolha o tema: o conteúdo é o mesmo nos três. ' + (equipe ? 'É a prévia que o aluno vê; só ele baixa o arquivo, que sai com a identificação dele.' : 'O arquivo sai com o seu nome, o seu e-mail, o seu CPF e um código que é só dele: é pelo código que a equipe sabe quem salvou. Na janela de impressão, escolha "Salvar como PDF".') + '</p>' +
       '<div class="pe-pdf-barra"><div><span class="pe-pdf-rot">Tema do PDF</span><div class="seg" role="tablist">' + TEMAS.map(function(t){ return '<button class="seg-btn' + (t.id === tema ? ' is-active' : '') + '" data-acao="pdfTema" data-v="' + t.id + '" role="tab" aria-selected="' + (t.id === tema) + '">' + esc(t.nome) + '</button>'; }).join('') + '</div></div>' +
       (equipe ? '' : '<button class="btn-ghost pe-sm" data-acao="pdfImprimir" disabled>' + ico.imprimir + 'Imprimir ou salvar</button>') +
       '<p class="pe-pdf-ideia">' + esc(TEMAS.find(function(t){ return t.id === tema; }).ideia) + '</p></div>';
@@ -527,9 +533,11 @@
     const w = L.abrirJanela('o plano'); if(!w) return;
     const tema = TEMAS.find(function(t){ return t.id === r.tema; }).nome, ref = 'plano-' + (PE.planoId() || 'exemplo') + '-' + r.tema;
     window._compileIdentity('plano', ref, r.html).then(function(ident){
+      // sem o código não há como saber de quem é o arquivo: ele não sai
+      if(!ident || !ident.ok || !ident.code){ L.fechar(w); PE.toast('Não consegui registrar o seu arquivo agora. Confira a internet e clique em Imprimir ou salvar de novo.'); return; }
       const lic = L.montar(ident), nome = 'Plano de estudos · ' + r.nome + ' · ' + tema;
-      const html = cabecaDoc(nome, lic.metaTags) + '<style>' + lic.css + '.print-wm{z-index:4 !important}</style><script>' + AJUSTE + '<\/script></head><body class="p4-papel"><!-- ' + esc(lic.forense) + ' -->' + lic.marca +
-        '<button type="button" class="p4-imprime" onclick="window.print()">Imprimir ou salvar em PDF</button>' + r.html.split(LIC).join('<div class="p4-lic">' + esc(lic.linha) + '</div>') + '</body></html>';
+      const html = cabecaDoc(nome, lic.metaTags) + '<script>' + AJUSTE + '<\/script></head><body class="p4-papel"><!-- ' + esc(lic.forense) + ' -->' +
+        '<button type="button" class="p4-imprime" onclick="window.print()">Imprimir ou salvar em PDF</button>' + r.html.split(LIC).join('<div class="p4-lic">' + esc(lic.linha) + '</div>').split(COD_VAZIO).join(codMaq(ident.code)) + '</body></html>';
       if(!L.imprimir(w, html, 20000)) PE.toast('A janela do plano foi fechada antes de ficar pronta. Clique em Imprimir ou salvar de novo.');
     }).catch(function(e){ console.error('[plano] pdf', e); L.fechar(w); PE.toast('Não consegui montar o arquivo agora. Tente de novo.'); });
   };
