@@ -92,9 +92,11 @@
     return window.PlanoPE.noDiaADia();
   }
   // a Sala da diretora e o painel (admin.html): nada disto é da pessoa que está na tela, então nenhum dos ouvintes de baixo
-  // que salvam ou conferem o dia age (pronto fica vazio). Só recarrega se o catálogo mudou ou se o dia virou
+  // que salvam ou conferem o dia age (pronto fica vazio). Só recarrega se o catálogo mudou ou se o dia virou. doZero = depois de
+  // desfazer: o banco volta a ser igual ao da última leitura (a mesma assinatura), mas a memória já levou a mudança
   let eq = null;
-  async function equipe(ctx){
+  async function equipe(ctx, doZero){
+    if(doZero){ cat = null; eq = null; }
     await catalogo(ctx.sb);
     if(!(eq && window.PlanoPE && eq.assinatura === cat.assinatura && eq.dia === hoje())){ const a = cat.assinatura; await telas(ctx, DA_EQUIPE); eq = { assinatura: a, dia: hoje() }; }
     return window.PlanoPE;

@@ -108,7 +108,7 @@
     try{
       await Promise.all([carregar(), tela === 'painel' ? B.carrega() : S.carrega()]);
       if(eu !== vez) return;
-      const PE = await window.PlanoEstudos.equipe(contexto());
+      const PE = await window.PlanoEstudos.equipe(contexto(), fica);
       if(eu !== vez) return;
       window.PlanoDados.ctx = Object.assign(window.PlanoDados.ctx, { sala: S, painel: B });
       el.className = 'pe-raiz pe-equipe'; el.innerHTML = '<div id="peFaixa" hidden></div><nav class="prov-tabs pe-abas" id="peAbas" aria-label="O plano do aluno" hidden></nav><div id="peTela"></div>';
