@@ -1202,10 +1202,113 @@
       (c.linhas ? '<p>' + c.linhas + '</p>' : '') + '<p>' + esc(c.outra) + '</p><p>Nota zero: fuga ao tema, texto em branco, ' + c.cgpl[0] + ' zerada ou marca que identifique você.</p>' +
       '<span class="pe-fonte">Edital do CACD 2026 (Cebraspe), item 6.2 e Anexo IV.</span></details>';
   }
+  // ── a correção dos exercícios (etapa da IA, 13/12): a função corrigir-idioma-discursiva marca os erros e faz a conta do
+  // edital. A nota fica em a.redacao.notas (uma por exercício em cada plano: quem confere é o banco, SQL 234) e o nível de
+  // cada língua, em a.redacao.niveis, que vale no lugar do declarado (PE.nivelDe). Nota e nível são coisas separadas (pedido 23):
+  // a nota é a conta do edital; o nível é o Quadro Europeu (A1 a C2), e em português, a régua da própria 2ª fase
+  const pts = function(x){ return String(Math.round((+x || 0) * 100) / 100).replace('.', ','); };
+  const notaDe = PE.redNota = function(a, k){ const n = ((a.redacao || {}).notas || {})[k]; return n && n.cgpl && n.partes ? n : null; };
+  const linguaDoEx = function(k){ return k.replace('V_', ''); };
+  // com dois exercícios da mesma língua (a redação e a versão de inglês), vale a média na escala europeia; se ela cai entre
+  // dois níveis, vale o de baixo. Sem a leitura do nível (ela pode falhar sozinha), segue o que a pessoa marcou
+  const CEFR = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'], DO_CEFR = { A1: 'basico', A2: 'basico', B1: 'intermediario', B2: 'intermediario', C1: 'avancado', C2: 'fluente' };
+  function nivelDosExercicios(r, lg){
+    const nv = Object.keys(r.notas).filter(function(x){ return linguaDoEx(x) === lg; }).map(function(x){ return r.notas[x].nv; }).filter(Boolean);
+    if(!nv.length) return null;
+    const eu = nv.filter(function(x){ return x.cefr; }); if(!eu.length) return { nivel: nv[0].nivel, cefr: '' };
+    const c = CEFR[Math.floor(eu.reduce(function(s, x){ return s + CEFR.indexOf(x.cefr); }, 0) / eu.length)];
+    return { nivel: DO_CEFR[c], cefr: c };
+  }
+  function guardaNota(a, k, res, texto){
+    const r = a.redacao, lg = linguaDoEx(k), n = Object.assign({}, res.idioma, { texto: undefined, resumo: res.summary || '', fortes: res.pontos_fortes || [], em: PE.HOJE });
+    r.notas = Object.assign({}, r.notas); r.notas[k] = n;
+    if(texto) r.textos[k] = texto;
+    const nv = nivelDosExercicios(r, lg);
+    if(nv){ r.niveis = Object.assign({}, r.niveis); r.niveis[lg] = nv.nivel; r.cefr = Object.assign({}, r.cefr); r.cefr[lg] = nv.cefr; }
+    r.feito = true;
+  }
+  const ctxP = function(){ return window.PlanoDados.ctx || {}; };
+  const tira = function(qual, k){ if(ST[qual]) delete ST[qual][k]; };
+  const poe = function(qual, k, v){ ST[qual] = ST[qual] || {}; ST[qual][k] = v; };
+  // chegou nota: o nível muda o tempo de idioma, então o plano se refaz; a tela só se redesenha neste passo
+  function chegou(){ if(ST.aba === 'form' && IDS[ST.form] === 'redacao') refaz(); else { PE.recalcular(null, true); if(PE.render) PE.render(); } PE.gravaDepois(); }
+  const VIVA = 4 * 60000;                                  // no banco, uma correção parada há 4 minutos não vale mais
+  // o que o servidor já corrigiu e não chegou a esta tela (a página foi fechada no meio, ou foi em outro aparelho)
+  function buscaCorrecoes(a, sempre){
+    const c = ctxP(), id = PE.planoId && PE.planoId(), falta = exercicios(a).some(function(e){ return !notaDe(a, e.k) && contaPal((a.redacao.textos || {})[e.k]) >= 30; });
+    if(c.soLer || !c.sb || !id || (!sempre && (ST.redBuscou || !falta))) return Promise.resolve(false);
+    ST.redBuscou = true;
+    return Promise.resolve(c.sb.schema('aluno').from('plano_ia').select('chave,situacao,texto,resultado,inicio').eq('plano_id', id).eq('acao', 'redacao')).then(function(r){
+      if(r.error) throw r.error;
+      const x = A(); let veio = 0, espera = 0;
+      (r.data || []).forEach(function(l){
+        if(l.situacao === 'pronta' && l.resultado && l.resultado.idioma){ tira('redIndo', l.chave); tira('redErro', l.chave); if(!notaDe(x, l.chave)){ guardaNota(x, l.chave, l.resultado, l.texto); veio++; } }
+        else if(l.situacao === 'andamento' && Date.now() - Date.parse(l.inicio) < VIVA){ poe('redIndo', l.chave, 1); espera++; }
+        else tira('redIndo', l.chave);
+      });
+      if(espera) setTimeout(function(){ buscaCorrecoes(A(), true); }, 8000);
+      if(veio) chegou(); else if(espera) PE.render();
+      return veio > 0 || espera > 0;
+    }).catch(function(e){ console.warn('[plano] correções', e && e.message); return false; });
+  }
+  const FALHOU = 'Não consegui corrigir agora. O seu texto está guardado: tente de novo daqui a pouco.';
+  async function corrige(k, texto){
+    const c = ctxP(), erro = function(m){ tira('redIndo', k); poe('redErro', k, m || FALHOU); PE.render(); };
+    tira('redErro', k); poe('redIndo', k, 1); const y = window.scrollY; PE.render(); window.scrollTo(0, y);
+    try {
+      // o texto e o plano precisam estar salvos antes: a correção pertence a este plano
+      for(let n = 0; n < 4; n++){ if(!(await PE.grava())) return erro('Não consegui salvar o seu texto. Confira a internet e tente de novo.'); if(!PE.porSalvar()) break; }
+      const id = PE.planoId(); if(!id) return erro();
+      const r = await c.sb.functions.invoke('corrigir-idioma-discursiva', { body: { contexto: 'plano', plano_id: id, exercicio: k, essay_text: texto } });
+      let d = r.data; if(r.error && r.error.context && r.error.context.json) d = await r.error.context.json().catch(function(){ return null; });
+      if(d && d.idioma){ tira('redIndo', k); guardaNota(A(), k, d, texto); chegou(); PE.toast('A correção do exercício ficou pronta.'); return; }
+      // já corrigido, em andamento, ou a resposta não é da função (a conexão caiu no meio): o banco sabe. Sem nada lá, o erro
+      const dela = d && d.mensagem;
+      if(!dela || d.error === 'ja_corrigido' || d.error === 'em_andamento'){ if(await buscaCorrecoes(A(), true)) return; }
+      erro(dela);
+    } catch(e){ console.warn('[plano] correção', e && e.message); erro(); }
+  }
+  // de onde vem o nível: os três aspectos do Quadro Europeu, cada um com a evidência do texto; em português, a régua da prova
+  function nivelHtml(n){
+    const v = n.nv; if(!v) return '';
+    return '<div class="ci-sec pe-nota-sec"><p class="ci-rot">O nível que o texto mostra</p>' + (v.cefr
+      ? '<ul class="pe-nv-asp">' + v.aspectos.map(function(x){ return '<li>' + PE.nivelTag(DO_CEFR[x.cefr], x.cefr) + '<div><b>' + esc(x.rot.charAt(0).toUpperCase() + x.rot.slice(1)) + '</b><span>' + esc(x.porque) + '</span></div></li>'; }).join('') + '</ul>' +
+        '<p class="pe-mini">O nível do texto é a média dos três. A nota conta os erros, como a banca; o nível olha o que você já consegue fazer na língua. Por isso os dois podem não andar juntos. É uma estimativa, tirada de um texto só. <span class="pe-fonte">Quadro Europeu Comum de Referência para as Línguas, Conselho da Europa, volume complementar de 2020.</span></p>'
+      : '<p class="pe-mini">O Quadro Europeu (A1 a C2) é para língua estrangeira. Em português, o nível sai da nota, comparada com a 2ª fase: ' + REGUA_LP + '. É uma estimativa, tirada de um texto só. <span class="pe-fonte">' + FONTE_LP + '</span></p>') + '</div>';
+  }
+  const REGUA_LP = 'básico até 59 de 100, intermediário de 60 a 85, avançado de 86 a 95 e fluente acima disso';
+  const FONTE_LP = '60 é a média que o edital exige na 2ª fase. 86 e 95,75 vêm das notas de Português do CACD 2025 (Cebraspe, edital nº 10, 339 pessoas): três em cada quatro tiraram 86 ou mais, e 95,75 é a média das 50 maiores notas da fase.';
+  // o que é cada nível, para quem marca sem fazer o exercício
+  const O_QUE = [['basico', 'A1 e A2', 'Você escreve frases simples e curtas sobre coisas do dia a dia, com expressões que já decorou.'],
+    ['intermediario', 'B1 e B2', 'No B1, você escreve um texto seguido sobre assuntos que conhece. No B2, já argumenta com clareza sobre temas gerais, embora com erros e algumas voltas.'],
+    ['avancado', 'C1', 'Você diz com clareza tudo o que quer em textos acadêmicos e profissionais, com vocabulário amplo e poucos erros.'],
+    ['fluente', 'C2', 'Você escreve com precisão e naturalidade sobre qualquer assunto e escolhe a palavra pela nuance.']];
+  function oQueEhCadaNivel(){
+    return '<details class="pe-crit pe-nv-oq"><summary>O que é cada nível</summary><ul class="pe-nv-asp">' + O_QUE.map(function(x){ return '<li>' + PE.nivelTag(x[0]) + '<div><b>' + x[1] + '</b><span>' + x[2] + '</span></div></li>'; }).join('') + '</ul>' +
+      '<p>Em inglês, espanhol e francês, a régua é o <b>Quadro Europeu Comum de Referência</b>, o mesmo do DELF, do DELE e dos exames de Cambridge. <span class="pe-fonte">Conselho da Europa, volume complementar de 2020; os textos acima são um resumo nosso.</span></p>' +
+      '<p>Em <b>português</b>, que é a sua língua, a régua é a 2ª fase do CACD: ' + REGUA_LP + '. <span class="pe-fonte">' + FONTE_LP + '</span></p></details>';
+  }
+  // a nota, parte por parte, como no edital; embaixo, o que cada erro foi
+  function notaHtml(e, n){
+    const c = critDe(e), g = n.cgpl, CI = window.CorrecaoIdioma, ne = g.ne + (g.ne === 1 ? ' erro' : ' erros');
+    const conta = 'NE = ' + ne + (g.ne ? ' (−' + pts(g.desconto_erros) + ')' : '') + (c.omissoes ? '; omissões: ' + g.o1 + ' do tipo 1 e ' + g.o2 + ' do tipo 2' + (g.desconto_omissoes ? ' (−' + pts(g.desconto_omissoes) + ')' : '') : '');
+    return '<div class="pe-nota-ed"><div class="pe-nota-ed-h"><span class="pe-rot" style="margin:0">Nota pelo critério do edital</span><b>' + pts(n.total) + ' <small>de ' + pts(n.max) + '</small></b>' + (n.nv ? PE.nivelTag(n.nv.nivel, n.nv.cefr) : '') + '</div>' +
+      (n.resumo ? '<p class="pe-nota-res">' + esc(n.resumo) + '</p>' : '') +
+      '<div class="pe-tabwrap"><table class="pe-tab pe-nota-tab"><thead><tr><th>Parte</th><th>O que conta</th><th class="n">Máximo</th><th class="n">Nota</th></tr></thead><tbody>' +
+      n.partes.map(function(p){ return '<tr><td><b>' + esc(p.sig) + '</b></td><td class="dim">' + esc(p.rot) + (p.comentario ? '<span class="pe-nota-com">' + esc(p.comentario) + '</span>' : '') + '</td><td class="n dim">' + pts(p.max) + '</td><td class="n">' + pts(p.nota) + '</td></tr>'; }).join('') +
+      '<tr><td><b>' + esc(g.sig) + '</b></td><td class="dim">' + pts(g.max) + ' − 0,5 × NE' + (c.omissoes ? ' − omissões' : '') + '<span class="pe-nota-conta">' + conta + '</span></td><td class="n dim">' + pts(g.max) + '</td><td class="n">' + pts(g.nota) + '</td></tr>' +
+      '</tbody><tfoot><tr><td colspan="2">Total</td><td class="n">' + pts(n.max) + '</td><td class="n"><b>' + pts(n.total) + '</b></td></tr></tfoot></table></div>' +
+      (CI ? '<div class="pe-nota-regra">' + CI.regra(n) + '</div>' : '') + (c.linhas ? '<p class="pe-mini" style="margin:.4rem 0 0">O exercício é mais curto que a prova: a nota usa as mesmas partes e a mesma conta, sem o desconto por linha.</p>' : '') +
+      nivelHtml(n) +
+      (n.fortes && n.fortes.length ? '<div class="ci-sec pe-nota-sec"><p class="ci-rot">O que já está bom</p><ul class="pe-nota-ok">' + n.fortes.map(function(x){ return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>' : '') +
+      (CI ? '<div class="pe-nota-sec">' + CI.listas(n) + '</div>' : '') + '</div>';
+  }
+  PE.redNotaHtml = notaHtml;
   ETAPA.redacao = function(a){
     const r = a.redacao = a.redacao || { feito: false, niveis: {}, textos: {} };
     r.textos = r.textos || {}; r.niveis = r.niveis || {};
-    let h = cab('Idiomas e redação', 'Primeiro, o idioma adicional e o seu nível em cada língua. Depois, se quiser, exercícios curtos com temas e textos de provas reais: você escreve, compara com o que a banca pede e marca o nível. O nível muda o tempo de idioma no plano; a diretora pedagógica vê tudo.');
+    buscaCorrecoes(a);
+    let h = cab('Idiomas e redação', 'Primeiro, o idioma adicional e o seu nível em cada língua. Depois, se quiser, exercícios curtos com temas e textos de provas reais: a nota sai pelo critério do edital, e o nível do exercício vale no lugar do que você marcou. O nível muda o tempo de idioma no plano; a diretora pedagógica vê tudo.');
     return h + blocoIdioma(a) + blocoNivel(a) + blocoExercicios(a);
   };
   PE.ESTRAT_IDIOMA = { melhor: 'Aprimorar o que já sabe melhor', pior: 'Desenvolver o que sabe menos', ambos: 'Os dois idiomas, por enquanto' };
@@ -1222,14 +1325,14 @@
   }
   // o "Meu nível" (ponto 10): para quem não faz os exercícios; com o exercício feito, vale o do exercício
   function blocoNivel(a){
-    const NIV = ['basico', 'intermediario', 'avancado', 'fluente'];
+    const NIV = ['basico', 'intermediario', 'avancado', 'fluente'], CEFR_DE = { basico: 'A1 A2', intermediario: 'B1 B2', avancado: 'C1', fluente: 'C2' };
     const linhas = ['LP', 'ING', 'ESP', 'FRA'].map(function(s){
       const d = (a.niveis || {})[s], v = nivelDe(a, s), usa = s === 'LP' || s === 'ING' || PE.idiomas2(a).indexOf(s) >= 0;
-      const fonte = v.fonte === 'teste' ? '<span class="pe-tag ok">vale o exercício: ' + esc(NV_ROT(v.nivel)) + '</span>' : v.fonte === 'declarado' && d !== 'nenhum' ? '<span class="pe-mini">vale o que você marcou</span>' : '<span class="pe-mini">sem resposta: o plano usa ' + esc(NV_ROT(v.nivel === 'nenhum' ? 'basico' : v.nivel)) + '</span>';
+      const fonte = v.fonte === 'teste' ? '<span class="pe-niv-ex">vale o exercício ' + PE.nivelTag(v.nivel, ((a.redacao || {}).cefr || {})[s]) + '</span>' : v.fonte === 'declarado' && d !== 'nenhum' ? '<span class="pe-mini">vale o que você marcou</span>' : '<span class="pe-mini">sem resposta: o plano usa ' + esc(NV_ROT(v.nivel === 'nenhum' ? 'basico' : v.nivel)) + '</span>';
       return '<div class="pe-niv' + (usa ? '' : ' fora') + '"><span class="pe-niv-nome">' + BANDEIRA[BAND_L[s]] + '<b>' + NOME_L[s] + '</b>' + (usa ? '' : '<small>fora do seu plano</small>') + '</span>' +
-        '<div class="seg">' + NIV.map(function(n){ return '<button class="seg-btn' + (d === n ? ' is-active' : '') + '" data-acao="nivelDecl" data-v="' + s + '|' + n + '">' + ROT.nivelIdioma[n] + '</button>'; }).join('') + '</div>' + fonte + '</div>';
+        '<div class="seg">' + NIV.map(function(n){ return '<button class="seg-btn pe-nv-b pe-nv-' + n + (d === n ? ' is-active' : '') + '" data-acao="nivelDecl" data-v="' + s + '|' + n + '">' + ROT.nivelIdioma[n] + (s === 'LP' ? '' : ' <small>' + CEFR_DE[n] + '</small>') + '</button>'; }).join('') + '</div>' + fonte + '</div>';
     }).join('');
-    return bloco('Meu nível', 'Marque como você se vê hoje em cada língua. Na dúvida, faça o exercício dela logo abaixo, compare com o que a banca pede e volte aqui.', '<div class="pe-nivs">' + linhas + '</div>');
+    return bloco('Meu nível', 'Para quem não faz os exercícios. Se você fizer o exercício de uma língua, vale o nível do exercício, como aparece em cada língua; o que você marcou fica guardado para a diretora ver.', '<div class="pe-nivs">' + linhas + '</div>' + oQueEhCadaNivel());
   }
   PE.ACOES.nivelDecl = function(b){
     const p = b.dataset.v.split('|'), a = A();
@@ -1238,7 +1341,7 @@
   };
   function blocoExercicios(a){
     const r = a.redacao, ex = exercicios(a), cmp = a.idiomaProva === 'nsei', nt = ex.length + (cmp ? 1 : 0), i = Math.min(ST.redIdx || 0, nt - 1), atual = ex[i];
-    const feito = function(e){ return !!((r.prontos || {})[e.k] && r.textos[e.k]); };
+    const feito = function(e){ return !!notaDe(a, e.k); };
     let h = '<section class="pe-fbloco"><h3>Exercícios (opcional)</h3><p class="pe-mini" style="margin:-.2rem 0 .8rem">Um de cada vez, com temas e textos de provas reais. Pode pular e voltar depois.</p>';
     h += '<nav class="pe-red-passos pe-red-passos5">' + ex.map(function(e, k){ return '<button class="pe-red-p' + (k === i ? ' on' : '') + (feito(e) ? ' ok' : '') + '" data-acao="redIdx" data-v="' + k + '">' + BANDEIRA[e.band] + '<span><small>' + e.n + '</small>' + esc(e.t) + '</span></button>'; }).join('') +
       (cmp ? '<button class="pe-red-p' + (i === ex.length ? ' on' : '') + (r.estrategia ? ' ok' : '') + '" data-acao="redIdx" data-v="' + ex.length + '">' + BANDEIRA.ES + BANDEIRA.FR + '<span><small>' + String(ex.length + 1).padStart(2, '0') + '</small>Comparar e decidir</span></button>' : '') + '</nav>';
@@ -1248,30 +1351,37 @@
     else h += '<p class="pe-red-cmd">' + esc(atual.cmd) + '</p><div class="pe-red-orig">' + atual.pt.map(function(p){ return '<p>' + esc(p) + '</p>'; }).join('') + '<span class="pe-fonte">Texto da prova. Fonte citada na prova: ' + esc(atual.fonte) + '</span></div>';
     h += criterioHtml(atual, a);
     const txt = r.textos[atual.k] || '', n = contaPal(txt), alvo = atual.lim || contaPal(atual.pt.join(' '));
-    h += '<textarea class="pe-in pe-red-txt" id="redTxt" data-k="' + atual.k + '" data-lim="' + (atual.lim || 0) + '" data-alvo="' + alvo + '" placeholder="Escreva aqui">' + esc(txt) + '</textarea>' +
+    const nota = notaDe(a, atual.k), indo = !nota && !!(ST.redIndo || {})[atual.k], erro = !nota && !indo && (ST.redErro || {})[atual.k];
+    h += '<textarea class="pe-in pe-red-txt" id="redTxt" data-k="' + atual.k + '" data-lim="' + (atual.lim || 0) + '" data-alvo="' + alvo + '" placeholder="Escreva aqui"' + (nota || indo ? ' readonly' : '') + '>' + esc(txt) + '</textarea>' +
       '<div class="pe-red-rod"><span class="pe-red-conta' + (atual.lim && n > atual.lim ? ' passou' : '') + '" id="redConta">' + n + (atual.lim ? ' de ' + atual.lim + ' palavras' : ' palavras (o texto da prova tem ' + alvo + ')') + '</span>' +
-      '<button class="btn-primary btn-sm" data-acao="redPronto" data-v="' + atual.k + '">' + (feito(atual) ? 'Guardar de novo' : 'Terminei: comparar') + '</button></div>';
-    if(feito(atual)){
-      const lg = atual.k.replace('V_', ''), d = (a.niveis || {})[lg];
-      h += '<div class="pe-nota-ed pe-compara"><span class="pe-rot">Agora, compare</span><p class="pe-mini">' + (atual.padrao ? 'Abra o padrão de resposta da banca, logo abaixo, e ponha ao lado do seu texto: o que faltou, o que saiu diferente, os erros de língua.' : 'Releia o seu texto com os critérios da banca, logo acima: o tema, os argumentos, a análise e os erros de língua.') + ' Depois, marque o seu nível em ' + NOME_L[lg].toLowerCase() + '.</p>' +
-        '<div class="seg">' + ['basico', 'intermediario', 'avancado', 'fluente'].map(function(n){ return '<button class="seg-btn' + (d === n ? ' is-active' : '') + '" data-acao="nivelDecl" data-v="' + lg + '|' + n + '">' + ROT.nivelIdioma[n] + '</button>'; }).join('') + '</div></div>';
-      if(atual.padrao) h += '<details class="pe-red-pad"><summary>Ver o padrão de resposta da banca</summary>' + atual.padrao.map(function(p){ return '<p>' + esc(p) + '</p>'; }).join('') + (atual.nota ? '<span class="pe-fonte">' + esc(atual.nota) + '</span>' : '') + '</details>';
-    }
+      (nota ? '<span class="pe-mini">Corrigido em ' + PE.dataCurta(nota.em) + '</span>' : '<button class="btn-primary btn-sm" data-acao="redCorrige" data-v="' + atual.k + '"' + (indo ? ' disabled' : '') + '>' + (indo ? 'Corrigindo' : 'Corrigir') + '</button>') + '</div>';
+    if(indo) h += '<p class="pe-mini pe-red-indo" role="status"><i class="pe-gira" aria-hidden="true"></i>A correção leva cerca de um minuto. Pode seguir para outro exercício ou outro passo: a nota aparece aqui.</p>';
+    else if(erro) h += '<p class="pe-mini pe-red-erro" role="alert">' + esc(erro) + '</p>';
+    else if(!nota) h += '<p class="pe-mini" style="margin:.5rem 0 0">Cada exercício é corrigido uma vez: releia antes de mandar. A correção não gasta os seus Falcoins.</p>';
+    if(nota) h += notaHtml(atual, nota);
+    if(atual.padrao && nota) h += '<details class="pe-red-pad"><summary>Ver o padrão de resposta da banca</summary>' + atual.padrao.map(function(p){ return '<p>' + esc(p) + '</p>'; }).join('') + (atual.nota ? '<span class="pe-fonte">' + esc(atual.nota) + '</span>' : '') + '</details>';
     h += '</div><div class="pe-acts" style="justify-content:flex-end"><button class="btn-ghost" data-acao="redIdx" data-v="' + (i + 1 < nt ? i + 1 : 0) + '">' + (i + 1 < nt ? 'Pular este exercício' : 'Voltar ao primeiro') + '</button></div>';
     return h + '</section>';
   }
   // "Ainda não sei": as duas versões lado a lado, com a nota de cada uma, e a estratégia enquanto não decide
   function comparacao(a, ex){
-    const r = a.redacao, idx = {};
+    const r = a.redacao, idx = {}, col = {};
     ex.forEach(function(e, k){ if(e.k === 'V_ESP' || e.k === 'V_FRA') idx[e.k.slice(2)] = k; });
-    let h = '<div class="pe-red"><div class="pe-red-cab">' + BANDEIRA.ES + BANDEIRA.FR + '<div><span class="pe-rot" style="margin:0">Espanhol e francês, lado a lado</span><span class="pe-mini">A mesma versão de prova, nos dois idiomas.</span></div></div><div class="pe-cmp">';
+    let h = '<div class="pe-red"><div class="pe-red-cab">' + BANDEIRA.ES + BANDEIRA.FR + '<div><span class="pe-rot" style="margin:0">Espanhol e francês, lado a lado</span><span class="pe-mini">A mesma versão de prova, nos dois idiomas, com a nota pelo critério do edital.</span></div></div><div class="pe-cmp">';
     ['ESP', 'FRA'].forEach(function(s){
-      const ok = (r.prontos || {})['V_' + s] && r.textos['V_' + s], v = nivelDe(a, s);
+      const n = notaDe(a, 'V_' + s), v = nivelDe(a, s);
+      if(n) col[s] = n;
       h += '<div class="pe-cmp-col"><div class="pe-cmp-h">' + BANDEIRA[BAND_L[s]] + '<b>' + NOME_L[s] + '</b></div>' +
-        (ok ? '<span class="pe-tag">nível ' + esc(NV_ROT(v.nivel)) + '</span><p class="pe-cmp-txt">' + esc(r.textos['V_' + s]) + '</p>'
-          : '<p class="pe-mini">Você ainda não fez a versão para o ' + NOME_L[s].toLowerCase() + '. Nível que vale hoje: ' + esc(NV_ROT(v.nivel)) + (v.fonte === 'declarado' ? ' (o que você marcou)' : v.fonte === 'padrao' ? ' (padrão)' : '') + '.</p><button class="btn-secondary btn-sm" data-acao="redIdx" data-v="' + idx[s] + '">Fazer a versão</button>') + '</div>';
+        (n ? '<div class="pe-cmp-nota"><b>' + pts(n.total) + '</b> de ' + pts(n.max) + '</div>' + (n.nv ? PE.nivelTag(n.nv.nivel, n.nv.cefr) : '') +
+          '<dl class="pe-cmp-dl"><dt>Fidelidade</dt><dd>' + pts(n.partes[0].nota) + ' de ' + pts(n.partes[0].max) + '</dd><dt>' + esc(n.cgpl.sig) + '</dt><dd>' + pts(n.cgpl.nota) + ' de ' + pts(n.cgpl.max) + '</dd><dt>NE</dt><dd>' + n.cgpl.ne + (n.cgpl.ne === 1 ? ' erro' : ' erros') + '</dd><dt>Omissões</dt><dd>' + n.cgpl.o1 + ' do tipo 1, ' + n.cgpl.o2 + ' do tipo 2</dd></dl>' +
+          '<button class="btn-ghost btn-sm" data-acao="redIdx" data-v="' + idx[s] + '">Ver a correção</button>'
+          : '<p class="pe-mini">Você ainda não fez a versão para o ' + NOME_L[s].toLowerCase() + '. Nível que vale hoje: ' + PE.nivelTag(v.nivel) + (v.fonte === 'declarado' ? ' (o que você marcou)' : v.fonte === 'padrao' ? ' (padrão)' : '') + '.</p><button class="btn-secondary btn-sm" data-acao="redIdx" data-v="' + idx[s] + '">Fazer a versão</button>') + '</div>';
     });
     h += '</div>';
+    if(col.ESP && col.FRA){
+      const d = col.ESP.total - col.FRA.total;
+      h += '<p class="pe-efeito"><b>' + (d === 0 ? 'Empate na versão.' : 'Na versão, você foi melhor em ' + (d > 0 ? 'espanhol' : 'francês') + '.') + '</b> ' + (d === 0 ? 'A estratégia abaixo desempata.' : 'A diferença é de ' + pts(Math.abs(d)) + (Math.abs(d) === 1 ? ' ponto' : ' pontos') + ' em ' + pts(col.ESP.max) + '. Um exercício só não decide sozinho: converse com a diretora no acompanhamento.') + '</p>';
+    }
     const NV = PE.NIVEL_N || { nenhum: 0, basico: 1, intermediario: 2, avancado: 3, fluente: 4 };
     const melhor = (NV[nivelDe(a, 'FRA').nivel] || 0) > (NV[nivelDe(a, 'ESP').nivel] || 0) ? 'FRA' : 'ESP', pior = melhor === 'FRA' ? 'ESP' : 'FRA', e = r.estrategia;
     const OPC = [
@@ -1297,13 +1407,15 @@
     });
   }
   PE.ACOES.redIdx = function(b){ ST.redIdx = +b.dataset.v; const y = window.scrollY; PE.render(); window.scrollTo(0, y); };
-  // o exercício terminado: o texto fica guardado e aparece o que comparar. O nível é o que a pessoa marcar (a.niveis)
-  PE.ACOES.redPronto = function(b){
+  // manda o exercício para a correção. O texto sai da caixa; enquanto corrige, ele fica travado
+  PE.ACOES.redCorrige = function(b){
     const a = A(), r = a.redacao, k = b.dataset.v, t = PE.$('#redTxt');
-    r.textos[k] = t ? t.value : r.textos[k];
-    if(contaPal(r.textos[k]) < 30){ PE.toast('Escreva pelo menos algumas linhas antes de comparar.'); return; }
-    r.prontos = Object.assign({}, r.prontos); r.prontos[k] = true; r.feito = true;
-    refaz();
+    if(t && t.dataset.k === k) r.textos[k] = t.value;
+    const texto = String(r.textos[k] || '').trim();
+    if((ST.redIndo || {})[k] || notaDe(a, k)) return;
+    if(contaPal(texto) < 30){ PE.toast('Escreva pelo menos algumas linhas antes de corrigir.'); return; }
+    if(ctxP().soLer){ PE.toast('Aqui é só para ver: o texto não vai para a correção.'); return; }
+    return corrige(k, texto);
   };
   PE.ACOES.idiomaProva = function(b){ A().idiomaProva = b.dataset.v; ST.redIdx = 0; refaz(); };
   PE.ACOES.estrategia = function(b){ const a = A(); a.redacao.estrategia = b.dataset.v; refaz(); PE.toast('Estratégia registrada. A diretora vê a sua escolha.'); };
@@ -1321,8 +1433,8 @@
     const hj = a.hoje && a.hoje.grade ? a.hoje.grade.reduce(function(t, g){ return t + g.split('').filter(function(c){ return c !== '.'; }).length * 30; }, 0) : 0;
     const tecs = Object.keys(a.tecnicas || {}).filter(function(x){ return a.tecnicas[x]; }).map(function(id){ const t = window.PlanoDados.TECNICAS.lista.find(function(x){ return x.id === id; }); return t ? t.nome : id; });
     const cic = a.modo !== 'ciclos' ? 'Integrado' : a.ciclosModo === 'meus' ? 'Em ciclos, os seus: ' + PE.ciclosDe(a).map(function(c){ return c.nome; }).join('; ') : 'Em ciclos (Ciclo Ubique)';
-    const ex = exercicios(a), feitos = ex.filter(function(e){ return (r.prontos || {})[e.k] && (r.textos || {})[e.k]; });
-    const niv = ['LP', 'ING'].concat(PE.idiomas2(a)).map(function(s){ const v = nivelDe(a, s); return NOME_L[s] + ' ' + NV_ROT(v.nivel) + ' <span class="pe-mini">(' + (v.fonte === 'teste' ? 'exercício' : v.fonte === 'declarado' ? 'você marcou' : 'padrão') + ')</span>'; }).join('; ');
+    const ex = exercicios(a), feitos = ex.filter(function(e){ return !!notaDe(a, e.k); });
+    const niv = ['LP', 'ING'].concat(PE.idiomas2(a)).map(function(s){ const v = nivelDe(a, s); return NOME_L[s] + ' ' + PE.nivelTag(v.nivel, v.fonte === 'teste' ? ((a.redacao || {}).cefr || {})[s] : '') + ' <span class="pe-mini">(' + (v.fonte === 'teste' ? 'exercício' : v.fonte === 'declarado' ? 'você marcou' : 'padrão') + ')</span>'; }).join('; ');
     const ms = a.materias, conteudo = matsConteudo(a), com = conteudo.filter(function(s){ return a.falcon[s]; }), sem = conteudo.filter(function(s){ return !a.falcon[s]; });
     const prof = [com.length ? '<b>' + esc(com.join(', ')) + '</b>: com a Falcon, unidade por unidade' : null,
       sem.length ? '<b>' + esc(sem.join(', ')) + '</b>: no seu material, capítulo por capítulo' : null].filter(Boolean).join('<br>');
@@ -1340,7 +1452,7 @@
       [['Jeito', esc(cic)], durs.length ? ['Duração escolhida', esc(durs.join('; '))] : null, ['Flashcards', a.flash === 'nao' ? 'não usa' : esc(NOME_FLASH[a.flash]) + (a.flash !== 'falcon' ? ', ' + a.cartoes + ' cartões por dia' : '')], ['Discursivas', (a.discModo || 'brainstorm') === 'redigir' ? 'brainstorm e texto inteiro' : 'só o brainstorm agora'],
         ['Correção profissional', a.correcao ? esc(ROT.correcao[a.correcao]) : nada], ['Questões antes de ler', a.qAntes ? 'quer o lembrete' : 'sem lembrete'], ['Técnicas', tecs.length ? esc(tecs.join(', ')) : 'nenhuma']],
       [['Teste de ritmo', a.teste ? 'feito, com ' + a.teste.acertos + ' de ' + TESTE().itens.length + ' itens certos' : 'pulou por enquanto: dá para fazer a qualquer hora'], ['Uma unidade média', 'cerca de ' + unidadeTxt(a)]],
-      [['Idioma adicional', (a.idiomaProva ? esc(ROT.idiomaProva[a.idiomaProva]) : nada) + (a.idiomaProva === 'nsei' ? (r.estrategia ? '; estratégia: ' + esc(PE.ESTRAT_IDIOMA[r.estrategia].toLowerCase()) : '; sem estratégia') : '')], ['Nível', niv], ['Exercícios', feitos.length + ' de ' + ex.length + ' feitos']]
+      [['Idioma adicional', (a.idiomaProva ? esc(ROT.idiomaProva[a.idiomaProva]) : nada) + (a.idiomaProva === 'nsei' ? (r.estrategia ? '; estratégia: ' + esc(PE.ESTRAT_IDIOMA[r.estrategia].toLowerCase()) : '; sem estratégia') : '')], ['Nível', niv], ['Exercícios', feitos.length ? esc(feitos.map(function(e){ const n = notaDe(a, e.k); return e.t + ': ' + pts(n.total) + ' de ' + pts(n.max); }).join('; ')) : 'nenhum (é opcional)']]
     ];
     return P.map(function(campos, i){
       return '<section class="pe-ck-card"><header><span class="pe-ck-n">' + (i + 1) + '</span><h3>' + esc(PASSOS[i][0]) + '</h3><button class="btn-ghost pe-sm" data-acao="passo" data-v="' + i + '">Alterar</button></header>' +

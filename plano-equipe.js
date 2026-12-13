@@ -17,7 +17,8 @@
   function carregar(){
     if(arquivos) return arquivos;
     const pega = function(tag, attrs){ return new Promise(function(sim, nao){ const el = document.createElement(tag); Object.assign(el, attrs); el.onload = function(){ sim(); }; el.onerror = function(){ el.remove(); nao(new Error('não baixou ' + (attrs.src || attrs.href))); }; document.head.appendChild(el); }); };
-    arquivos = Promise.all([pega('link', { rel: 'stylesheet', href: 'plano-equipe.css?v=' + V }), pega('script', { src: 'plano-telas.js?v=' + V })]).catch(function(e){ arquivos = null; throw e; });
+    arquivos = Promise.all([pega('link', { rel: 'stylesheet', href: 'plano-equipe.css?v=' + V }), pega('script', { src: 'plano-telas.js?v=' + V }),
+      pega('link', { rel: 'stylesheet', href: 'correcao-idioma.css?v=2' }), pega('script', { src: 'correcao-idioma.js?v=3' })]).catch(function(e){ arquivos = null; throw e; });
     return arquivos;
   }
 

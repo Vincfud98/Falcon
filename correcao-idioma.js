@@ -1,12 +1,25 @@
 /* Correção das discursivas de idiomas (Português, Inglês, Espanhol e Francês), 13/12/2026.
+   O texto do aluno volta marcado e numerado, com uma cor por natureza do erro (as três do edital), e a lista embaixo
+   traz a troca, a regra e o dicionário para conferir (pedido 23: o jeito da professora Selene).
    A Edge Function corrigir-idioma-discursiva marca os erros e faz a conta do edital; aqui fica só a tela e a
-   escolha de qual correção usar. Serve ao banco, às unidades e aos simulados (cartão da avaliação).
+   escolha de qual correção usar. Serve ao banco, às unidades e aos simulados (cartão da avaliação) e aos exercícios
+   do plano de estudos (plano/formulario.js e a Sala da diretora), que têm a tabela deles e usam regra() e listas().
    LIGADO_ALUNOS: enquanto for false, só a equipe usa a correção nova; o aluno continua na anterior. */
 (function(){
   'use strict';
   const LIGADO_ALUNOS = false;
   const IDS = { '9': 'LP', '10': 'ING', '11': 'ESP', '12': 'FRA' };
   const ROT = { gramatica: 'gramática', regencia: 'regência', ortografia: 'ortografia', vocabulario: 'vocabulário', colocacao: 'idiomaticidade', pontuacao: 'pontuação', registro: 'registro' };
+  // as três naturezas de erro do edital: cada tipo entra em uma
+  const NAT = { gramatica: 'mor', regencia: 'mor', pontuacao: 'mor', ortografia: 'ort', vocabulario: 'voc', colocacao: 'voc', registro: 'voc' };
+  const ROT_NAT = { mor: 'morfossintaxe', ort: 'ortografia', voc: 'propriedade vocabular' };
+  const natDe = function(e){ return NAT[e.tipo] || 'mor'; };
+  // onde conferir. O endereço é montado aqui, com a palavra que a correção indicou; nunca vem pronto da IA
+  const DIC = {
+    ING: ['Longman', 'https://www.ldoceonline.com/dictionary/', function(v){ return v.replace(/[\s']+/g, '-'); }],
+    ING_COL: ['dicionário de colocações', 'https://www.freecollocation.com/search?word=', function(v){ return v.split(/\s+/).pop(); }],
+    ESP: ['dicionário da RAE', 'https://dle.rae.es/'], FRA: ['Larousse', 'https://www.larousse.fr/dictionnaires/francais/'], LP: ['Priberam', 'https://dicionario.priberam.org/']
+  };
   const ZERO = {
     fuga_ao_tema: 'O texto fugiu do tema. Pelo edital, a prova recebe zero.',
     lingua_errada: 'O texto não está na língua pedida. Pelo edital, a prova recebe zero.',
@@ -35,11 +48,38 @@
   // qual Edge Function corrige esta questão
   function usa(item, materia){ return (LIGADO_ALUNOS || equipe()) && !!linguaDe(item, materia); }
 
-  function erroHtml(e, i){
-    return '<li class="ci-erro"' + (i >= MOSTRA ? ' hidden data-ci-resto' : '') + '>' +
-      '<span class="ci-troca"><span class="ci-de">' + esc(e.trecho) + '</span> <span class="ci-seta" aria-label="o certo">→</span> <span class="ci-para">' + esc(e.correcao) + '</span></span>' +
+  function dicionario(e, lingua){
+    const v = String(e.verbete || '').trim().toLowerCase(); if(!v || v.length > 40 || /[<>"\/\\?#&%]/.test(v)) return '';
+    const d = DIC[lingua === 'ING' && e.tipo === 'colocacao' ? 'ING_COL' : lingua]; if(!d) return '';
+    return ' <a class="ci-dic" target="_blank" rel="noopener noreferrer" href="' + esc(d[1] + encodeURIComponent(d[2] ? d[2](v) : v)) + '">Conferir “' + esc(v) + '” no ' + esc(d[0]) + '</a>';
+  }
+  // a troca: quase sempre é outra forma; às vezes é só tirar; às vezes não dá para saber o que a pessoa quis dizer
+  const para = function(e){ return e.correcao === '?' ? '<i>o que você quis dizer?</i>' : !e.correcao ? '<i>tirar</i>' : esc(e.correcao); };
+  function erroHtml(e, i, lingua, num){
+    const n = natDe(e);
+    return '<li class="ci-erro ci-' + n + (num ? ' num' : '') + '" data-ci-erro="' + (i + 1) + '"' + (i >= MOSTRA ? ' hidden data-ci-resto' : '') + '>' +
+      (num ? '<button type="button" class="ci-n" data-ci-ver="' + (i + 1) + '" aria-label="Ver o erro ' + (i + 1) + ' no texto">' + (i + 1) + '</button>' : '') +
+      '<span class="ci-troca"><span class="ci-de">' + esc(e.trecho) + '</span> <span class="ci-seta" aria-label="o certo">→</span> <span class="ci-para">' + para(e) + '</span></span>' +
       '<span class="ci-tipo">' + esc(ROT[e.tipo] || e.tipo) + (e.vezes > 1 ? ' · ' + e.vezes + ' vezes, conta uma' : '') + '</span>' +
-      (e.motivo || e.do_portugues ? '<p class="ci-motivo">' + esc(e.motivo) + (e.do_portugues ? ' <span class="ci-pt">Veio do português.</span>' : '') + '</p>' : '') + '</li>';
+      (e.motivo || e.do_portugues || e.verbete ? '<p class="ci-motivo">' + esc(e.motivo) + (e.do_portugues ? ' <span class="ci-pt">Veio do português.</span>' : '') + dicionario(e, lingua) + '</p>' : '') + '</li>';
+  }
+
+  // o texto da pessoa, com cada erro marcado e numerado. Dois erros no mesmo pedaço dividem a marca
+  const temMarcas = function(d){ return !!(d.texto && (d.erros || []).length && d.erros.every(function(e){ return Array.isArray(e.onde) && e.onde.length; })); };
+  function textoMarcado(d){
+    const marcas = []; d.erros.forEach(function(e, i){ e.onde.forEach(function(o){ if(o[1] > o[0]) marcas.push({ i: o[0], f: o[1], n: [i + 1], nat: natDe(e) }); }); });
+    marcas.sort(function(a, b){ return a.i - b.i || a.f - b.f; });
+    const lista = []; marcas.forEach(function(m){ const u = lista[lista.length - 1];
+      if(u && m.i < u.f){ if(m.f <= u.f){ u.n = u.n.concat(m.n); return; } m.i = u.f; }
+      lista.push(m); });
+    let h = '', em = 0;
+    lista.forEach(function(m){
+      h += esc(d.texto.slice(em, m.i)) + '<span class="ci-m ci-' + m.nat + '" role="button" tabindex="0" data-ci-m="' + m.n.join(' ') + '" aria-label="' + esc(d.texto.slice(m.i, m.f) + ': erro ' + m.n.join(' e ')) + '">' + esc(d.texto.slice(m.i, m.f)) + '<sup>' + m.n.join(', ') + '</sup></span>';
+      em = m.f;
+    });
+    const conta = { mor: 0, ort: 0, voc: 0 }; d.erros.forEach(function(e){ conta[natDe(e)]++; });
+    return '<div class="ci-sec"><p class="ci-rot">O seu texto, marcado</p><div class="ci-leg">' + Object.keys(conta).filter(function(k){ return conta[k]; }).map(function(k){ return '<span class="ci-' + k + '"><i></i>' + ROT_NAT[k] + ' <b>' + conta[k] + '</b></span>'; }).join('') + '</div>' +
+      '<div class="ci-texto">' + h + esc(d.texto.slice(em)) + '</div><p class="ci-mini">Toque em uma marca para ver a regra; toque no número da lista para voltar ao texto.</p></div>';
   }
 
   // a nota, linha a linha, como no edital
@@ -52,17 +92,18 @@
       '</tbody><tfoot><tr><td colspan="2">Total</td><td class="n">' + pts(d.max) + '</td><td class="n">' + pts(d.total) + '</td></tr></tfoot></table></div>';
   }
 
-  // tudo o que a correção de idioma acrescenta ao cartão, no lugar dos "trechos que custaram nota"
-  function html(d){
-    if(!d || !d.cgpl || !Array.isArray(d.partes)) return '';
-    const erros = d.erros || [], om = d.omissoes || [], av = d.avisos || [];
-    let h = '<div class="ci-nota"><p class="ci-rot">Nota pelo critério do edital de 2026</p>' + tabela(d);
-    if(d.zero) h += '<p class="ci-zero">' + esc(ZERO[d.zero] || 'Pelo edital, a prova recebe zero.') + '</p>';
-    h += '<p class="ci-mini">Cada erro de língua tira 0,5. O mesmo erro na mesma palavra conta uma vez. Escrever de forma simples não tira ponto.' +
+  // embaixo da tabela: por que zerou, se zerou, e como se conta cada erro
+  function regra(d){
+    return (d.zero ? '<p class="ci-zero">' + esc(ZERO[d.zero] || 'Pelo edital, a prova recebe zero.') + '</p>' : '') +
+      '<p class="ci-mini">Cada erro de língua tira 0,5. O mesmo erro na mesma palavra conta uma vez. Escrever de forma simples não tira ponto.' +
       (d.analogia ? ' O edital de 2026 não traz este formato de questão: usamos a conta mais próxima.' : '') + '</p>' +
-      (d.aviso ? '<p class="ci-mini">' + esc(d.aviso) + '</p>' : '') + '</div>';
-    h += '<div class="ci-sec"><p class="ci-rot">Erros de língua<small>' + erros.length + '</small></p>' +
-      (erros.length ? '<ul class="ci-erros">' + erros.map(erroHtml).join('') + '</ul>' + (erros.length > MOSTRA ? '<button type="button" class="ci-mais" data-ci-mais>Ver os outros ' + (erros.length - MOSTRA) + '</button>' : '')
+      (d.aviso ? '<p class="ci-mini">' + esc(d.aviso) + '</p>' : '');
+  }
+  // os erros, o que ficou sem traduzir e os avisos
+  function listas(d, num){
+    const erros = d.erros || [], om = d.omissoes || [], av = d.avisos || [];
+    let h = '<div class="ci-sec"><p class="ci-rot">Erros de língua<small>' + erros.length + '</small></p>' +
+      (erros.length ? '<ul class="ci-erros">' + erros.map(function(e, i){ return erroHtml(e, i, d.lingua === 'ING' && d.tipo === 'traducao' ? 'LP' : d.lingua, num); }).join('') + '</ul>' + (erros.length > MOSTRA ? '<button type="button" class="ci-mais" data-ci-mais>Ver os outros ' + (erros.length - MOSTRA) + '</button>' : '')
         : '<p class="ci-mini">Nenhum erro marcado.</p>') + '</div>';
     if(om.length) h += '<div class="ci-sec"><p class="ci-rot">O que ficou sem traduzir<small>' + om.length + '</small></p><ul class="ci-erros">' + om.map(function(o){
       return '<li class="ci-erro"><span class="ci-troca">' + esc(o.original) + '</span><span class="ci-tipo">−' + (o.tipo === 2 ? '1,0' : '0,5') + '</span>' + (o.motivo ? '<p class="ci-motivo">' + esc(o.motivo) + '</p>' : '') + '</li>'; }).join('') + '</ul></div>';
@@ -70,11 +111,32 @@
       return '<li class="ci-erro"><span class="ci-troca">' + esc(a.trecho) + (a.correcao ? ' <span class="ci-seta">→</span> ' + esc(a.correcao) : '') + '</span>' + (a.motivo ? '<p class="ci-motivo">' + esc(a.motivo) + '</p>' : '') + '</li>'; }).join('') + '</ul></div>';
     return h;
   }
-  document.addEventListener('click', function(ev){
-    const b = ev.target && ev.target.closest ? ev.target.closest('[data-ci-mais]') : null; if(!b) return;
-    const sec = b.closest('.ci-sec'); if(sec) sec.querySelectorAll('[data-ci-resto]').forEach(function(li){ li.hidden = false; });
-    b.remove();
-  });
+  // tudo o que a correção de idioma acrescenta ao cartão, no lugar dos "trechos que custaram nota"
+  function html(d){
+    if(!d || !d.cgpl || !Array.isArray(d.partes)) return '';
+    const num = temMarcas(d);
+    return '<div class="ci-raiz" data-ci-raiz><div class="ci-nota"><p class="ci-rot">Nota pelo critério do edital de 2026</p>' + tabela(d) + regra(d) + '</div>' + (num ? textoMarcado(d) : '') + listas(d, num) + '</div>';
+  }
+  const abreResto = function(sec){ sec.querySelectorAll('[data-ci-resto]').forEach(function(li){ li.hidden = false; }); const b = sec.querySelector('[data-ci-mais]'); if(b) b.remove(); };
+  // leva a tela até o alvo e acende o alvo por um instante
+  function mostra(els){
+    if(!els.length) return;
+    const calmo = window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches;
+    els[0].scrollIntoView({ block: 'center', behavior: calmo ? 'auto' : 'smooth' });
+    els.forEach(function(el){ el.classList.remove('ci-acesa'); void el.offsetWidth; el.classList.add('ci-acesa'); setTimeout(function(){ el.classList.remove('ci-acesa'); }, 2200); });
+  }
+  function aciona(alvo){
+    const mais = alvo.closest('[data-ci-mais]'); if(mais){ abreResto(mais.closest('.ci-sec')); return true; }
+    const raiz = alvo.closest('[data-ci-raiz]'); if(!raiz) return false;
+    const m = alvo.closest('[data-ci-m]');
+    if(m){ const ns = m.dataset.ciM.split(' '), lis = ns.map(function(n){ return raiz.querySelector('[data-ci-erro="' + n + '"]'); }).filter(Boolean);
+      if(lis.some(function(l){ return l.hidden; })) abreResto(lis[0].closest('.ci-sec')); mostra(lis); return true; }
+    const v = alvo.closest('[data-ci-ver]');
+    if(v){ mostra([].filter.call(raiz.querySelectorAll('[data-ci-m]'), function(x){ return x.dataset.ciM.split(' ').indexOf(v.dataset.ciVer) >= 0; })); return true; }
+    return false;
+  }
+  document.addEventListener('click', function(ev){ if(ev.target && ev.target.closest) aciona(ev.target); });
+  document.addEventListener('keydown', function(ev){ if((ev.key === 'Enter' || ev.key === ' ') && ev.target && ev.target.matches && ev.target.matches('[data-ci-m]') && aciona(ev.target)) ev.preventDefault(); });
 
-  window.CorrecaoIdioma = { FUNCAO: 'corrigir-idioma-discursiva', linguaDe: linguaDe, usa: usa, html: html, ligadoAlunos: LIGADO_ALUNOS };
+  window.CorrecaoIdioma = { FUNCAO: 'corrigir-idioma-discursiva', linguaDe: linguaDe, usa: usa, html: html, regra: regra, listas: listas, ligadoAlunos: LIGADO_ALUNOS };
 })();

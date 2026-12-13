@@ -265,9 +265,10 @@
     const r = a.redacao;
     let red = '';
     if(!r) red = '<p class="pe-mini">Não fez os exercícios.</p>';
-    else red = PE.redExercicios(a).map(function(e){ const tx = (r.textos || {})[e.k], nv = (r.niveis || {})[e.k.replace('V_', '')];
-      return '<div class="pe-vb-red"><div class="pe-red-cab">' + (PE.BANDEIRA[e.band] || '') + '<div><b>' + e.n + ' · ' + esc(e.t) + '</b><span class="pe-mini" style="display:block">' + (tx ? PE.contaPal(tx) + ' palavras' : 'sem texto') + (nv ? ' · nível ' + PE.NIVEL_IDIOMA[nv] : '') + '</span></div></div>' + (tx ? '<div class="pe-vb-txt">' + esc(tx).replace(/\n/g, '<br>') + '</div>' : '') + '</div>'; }).join('');
-    const nivel = function(s){ const v = PE.FORM_NIVEL(a, s), d = (a.niveis || {})[s]; return esc(PE.NIVEL_IDIOMA[v.nivel] || v.nivel) + ' <span class="pe-mini">(' + (v.fonte === 'teste' ? 'exercício' + (d && d !== v.nivel ? '; marcou ' + esc(PE.NIVEL_IDIOMA[d] || d) : '') : v.fonte === 'declarado' ? 'marcou no formulário' : 'não respondeu: padrão') + ')</span>'; };
+    else red = PE.redExercicios(a).map(function(e){ const tx = (r.textos || {})[e.k], nota = PE.redNota(a, e.k), nv = nota && nota.nv ? PE.nivelTag(nota.nv.nivel, nota.nv.cefr) : '';
+      return '<div class="pe-vb-red"><div class="pe-red-cab">' + (PE.BANDEIRA[e.band] || '') + '<div><b>' + e.n + ' · ' + esc(e.t) + '</b><span class="pe-mini" style="display:block">' + (tx ? PE.contaPal(tx) + ' palavras' : 'sem texto') + (nota ? ' · nota ' + dec(nota.total, 1) + ' de ' + nota.max : '') + '</span></div>' + nv + '</div>' + (tx ? '<div class="pe-vb-txt">' + esc(tx).replace(/\n/g, '<br>') + '</div>' : '') +
+        (nota ? '<details class="pe-vb-cor"><summary>Ver a correção</summary>' + PE.redNotaHtml(e, nota) + '</details>' : '') + '</div>'; }).join('');
+    const nivel = function(s){ const v = PE.FORM_NIVEL(a, s), d = (a.niveis || {})[s]; return PE.nivelTag(v.nivel, v.fonte === 'teste' && r && r.cefr ? r.cefr[s] : '') + ' <span class="pe-mini">(' + (v.fonte === 'teste' ? 'exercício' + (d && d !== v.nivel ? '; marcou ' + esc(PE.NIVEL_IDIOMA[d] || d) : '') : v.fonte === 'declarado' ? 'marcou no formulário' : 'não respondeu: padrão') + ')</span>'; };
     red = dl([['Idioma adicional', rot('idiomaProva', a.idiomaProva)], a.idiomaProva === 'nsei' ? ['Estratégia', r && r.estrategia ? esc(PE.ESTRAT_IDIOMA[r.estrategia]) : '<span class="pe-mute">não escolheu</span>'] : null,
       ['Português', nivel('LP')], ['Inglês', nivel('ING')]].concat(PE.idiomas2(a).map(function(s){ return [PE.NOME[s], nivel(s)]; }))) + red;
     h += passo(num('redacao'), esc(tit('redacao')), red + aberto('redacao'));

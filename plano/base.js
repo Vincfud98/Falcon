@@ -280,6 +280,11 @@
 
   PE.NIVEIS = { nunca: 'Nunca fiz a prova', semestudo: 'Fiz a prova sem estudar', primeira: 'Estudei e não passei da 1ª fase', segunda: 'Passei para a 2ª fase' };
   PE.NIVEL_IDIOMA = { nenhum: 'não sei', basico: 'básico', intermediario: 'intermediário', avancado: 'avançado', fluente: 'fluente' };
+  // a etiqueta do nível, com a cor dele. O código (A1 a C2) é o do Quadro Europeu e só existe quando veio de um exercício
+  PE.nivelTag = function(nivel, cefr){
+    const ok = { basico: 1, intermediario: 1, avancado: 1, fluente: 1 }[nivel];
+    return '<span class="pe-tag' + (ok ? ' pe-nv pe-nv-' + nivel : '') + '">' + (cefr ? '<b>' + PE.esc(cefr) + '</b> ' : '') + PE.esc(PE.NIVEL_IDIOMA[nivel] || nivel) + '</span>';
+  };
 
   PE.cursoDe = function(a, sig){
     // o curso de fora que a pessoa marcou para a matéria (o da lista do mercado ou o que ela escreveu)
