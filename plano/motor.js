@@ -894,10 +894,13 @@
       d = soma(d, 1);
     }
     function marca(t, k){ const w = quando[t.id] = quando[t.id] || { ini: k, fim: k }; w.fim = k; }
+    // a tarefa que adianta quando a primeira da fila não cabe no tempo: a próxima que se divide. A revisão do fim do bloco
+    // (t.sessoes) fecha a busca: ela ocupa dias inteiros, na vez dela, e nada passa à frente
+    function aFrente(q){ const j = q.findIndex(function(y, i){ return i > 0 && (y.t.sessoes || y.t.divide && y.t.min > 0); }); return j > 0 && !q[j].t.sessoes ? j : -1; }
     function podeUsar(s, cap){
       const q = restam[s] || [];
       if(!sobra(s) || !q.length) return false;
-      return q[0].t.divide || q[0].falta <= cap || q.some(function(y, i){ return i > 0 && y.t.divide && y.t.min > 0; });
+      return q[0].t.divide || q[0].falta <= cap || aFrente(q) > 0;
     }
     function encher(ses, q, cap, forca, k){   // forca = dividir até o que não se divide (reservado; hoje não usado)
       let livre = cap, esperou = false;
@@ -909,7 +912,7 @@
           // sessão longa); enquanto isso, a próxima leitura ou lista da fila adianta e usa o tempo
           const fresca = livre >= cap;
           if(!fresca || maxSes(ses.sig) >= x.falta){
-            const j = livre >= 10 ? q.findIndex(function(y, i){ return i > 0 && y.t.divide && y.t.min > 0; }) : -1;
+            const j = livre >= 10 ? aFrente(q) : -1;
             if(j > 0){
               const y = q[j], u2 = Math.min(livre, y.falta);
               ses.itens.push({ t: y.t, min: u2, de: y.feito, ate: y.feito + u2, fim: y.feito + u2 >= y.t.min, adiantada: true });

@@ -1,6 +1,6 @@
 /* Falcon · Plano de estudos · o Formulário (da maquete aprovada, v7): 11 passos, que se salvam sozinhos (casca.js). Com o plano em
-   andamento, as mudanças grandes ficam num rascunho até a pessoa confirmar. O que é de IA (ler o texto, corrigir os exercícios)
-   está desligado: a pessoa marca à mão e compara com o padrão de resposta da banca. */
+   andamento, as mudanças grandes ficam num rascunho até a pessoa confirmar. O texto do passo 2 pode
+   preencher os outros passos (PE.ACOES.autoLer), e os exercícios do passo 10 são corrigidos pelo critério do edital. */
 (function(){
   'use strict';
   const PE = window.PlanoPE, M = PE.M, esc = PE.esc, ST = PE.ST, hm = PE.hm, dec = PE.dec;
@@ -290,10 +290,11 @@
   // ── 1. texto livre ──
   ETAPA.texto = function(a){
     const ex = ['Tenho filhos?', 'Cuido da casa?', 'Sou casado(a)?', 'Já li o edital?', 'Meu tempo livre', 'Minha formação', 'Já me formei?', 'Meu trabalho', 'O que eu quero'];
-    let h = cab('Conte sobre você, do seu jeito', 'Escreva como se estivesse conversando com a sua mentora. A diretora pedagógica lê este texto do jeito que você escreveu. Os botões abaixo são lembretes do que costuma ajudar.');
+    const pode = !emAndamento(PE.A()) && !ctxP().soLer;
+    let h = cab('Conte sobre você, do seu jeito', 'Escreva como se estivesse conversando com a sua mentora. ' + (pode ? 'A plataforma lê o texto e preenche os próximos passos; depois você confere cada um antes de pedir o plano.' : 'A diretora pedagógica lê este texto do jeito que você escreveu.') + ' Os botões abaixo são lembretes do que costuma ajudar.');
     h += '<div class="pe-ops" style="margin-bottom:.7rem">' + ex.map(function(x){ return '<button class="pe-chip" data-acao="dica" data-v="' + esc(x) + '">' + esc(x) + '</button>'; }).join('') + '</div>';
-    h += '<textarea class="pe-in" id="txtLivre" data-muda="txtLivre" data-escreve="txtLivre" style="min-height:220px">' + esc(a.apresentacao) + '</textarea>';
-    // sem a leitura automática do texto (a IA entra depois), estas respostas se marcam aqui; o resto está nos outros passos
+    h += '<textarea class="pe-in" id="txtLivre" data-muda="txtLivre" data-escreve="txtLivre" style="min-height:220px">' + esc(a.apresentacao) + '</textarea>' + (pode ? autoHtml(a) : '');
+    // o que só existe neste passo; o resto do que a pessoa contou vai para os passos seguintes
     const esc2 = function(campo, o){ return '<div class="pe-ops">' + Object.keys(o).map(function(k){ return op('sobre', campo + '|' + k, String(a[campo]) === k, o[k]); }).join('') + '</div>'; };
     h += bloco('Sobre você', 'O plano usa a formação e a meta; a diretora pedagógica lê o resto. Pode deixar em branco o que não quiser contar.',
       '<div class="field"><label class="label">Sua formação</label>' + esc2('formacao', FORMACAO) + '</div>' +
@@ -312,6 +313,132 @@
   PE.ACOES.txtLivre = function(b){ A().apresentacao = b.value; };
   PE.ACOES.sobre = function(b){ const p = b.dataset.v.split('|'), a = A(); a[p[0]] = a[p[0]] === p[1] ? null : p[1]; refaz(); };
   PE.ACOES.metaAnos = function(b){ const v = +String(b.value).replace(',', '.'); A().metaAnos = v ? Math.max(0.5, Math.min(15, Math.round(v * 2) / 2)) : null; refaz(); };
+
+  // ── o preenchimento automático (Andrea, maquete v7; no ar em 13/12/2026) ──
+  // A função preencher-formulario-plano lê o texto e devolve só o que a pessoa disse. Aqui, cada resposta entra no campo que
+  // está em branco; o que a pessoa já marcou à mão fica. a.auto guarda o que veio do texto: com ele a tela mostra a lista,
+  // "Desfazer" tira só isso, e um texto novo substitui o que o anterior tinha posto (nunca o que a pessoa mudou depois).
+  const canon = function(x){ return JSON.stringify(x == null ? null : x, function(k, v){ return v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v).sort().reduce(function(o, y){ o[y] = v[y]; return o; }, {}) : v; }); };
+  const SEM = { flash: 'falcon', modo: 'ciclos' };   // os campos que já nascem com uma resposta
+  const gradeVazia = function(){ return Array(7).fill('.'.repeat(PE.SLOTS)); };
+  const autoLe = function(a, k){ return k.indexOf('niveis.') === 0 ? (a.niveis || {})[k.slice(7)] : k === 'prazo' ? (a.planoModo === 'prazo' ? a.duracao : null) : a[k]; };
+  const autoVago = function(a, k){ const v = autoLe(a, k); return k === 'grade' ? !/[^.]/.test((v || []).join('')) : v == null || v === (SEM[k] || ''); };
+  function autoPoe(a, k, v){
+    if(k.indexOf('niveis.') === 0){ a.niveis = Object.assign({}, a.niveis); a.niveis[k.slice(7)] = v; }
+    else if(k === 'prazo'){ a.planoModo = v ? 'prazo' : 'medida'; a.duracao = v; }
+    else a[k] = v;
+    if(k === 'ponto' && v === 'meio' && !a.estudado) a.estudado = jaNovo(a);
+  }
+  // como cada resposta aparece na lista
+  const AUTO = {
+    formacao: ['Formação', function(v){ return FORMACAO[v]; }], graduacao: ['Graduação', function(v){ return { concluida: 'concluída', cursando: 'em curso' }[v]; }], trabalho: ['Trabalho', function(v){ return TRABALHO[v]; }],
+    filhos: ['Filhos', simNao], cuida: ['Cuida de alguém da família', simNao], metaAnos: ['Quer passar em', function(v){ return anosTxt(v); }],
+    prazo: ['Plano', function(v){ return 'até a prova de ' + v.ateProva; }], materias: ['Matérias', function(v){ return v.map(curto).join(', '); }],
+    ponto: ['No edital', function(v){ return { comeco: 'começando agora', meio: 'já estuda, ainda sem fechar', volta: 'já estudou inteiro' }[v]; }], nivel: ['No CACD', function(v){ return PE.NIVEIS[v]; }],
+    estudaDesde: ['Estuda desde', function(v){ return v.length === 4 ? v : PE.mesAno(v + '-01'); }], idade: ['Idade', function(v){ return v.n + ' anos'; }],
+    grade: ['Sua semana', function(v){ const e = v.reduce(function(t, g){ return t + PE.gradeMin(g); }, 0), w = v.reduce(function(t, g){ return t + PE.gradeMin(g, 'w'); }, 0); return [e ? hm(e) + ' de estudo' : '', w ? hm(w) + ' de trabalho' : ''].filter(Boolean).join(' e '); }],
+    periodo: ['Rende mais', function(v){ return ROT.periodo[v].toLowerCase(); }], questoesPrep: ['Questões', function(v){ return { objetivas: 'objetivas', discursivas: 'discursivas', ambas: 'objetivas e discursivas', poucas: 'poucas', nao: 'não faz' }[v]; }],
+    feriadosModo: ['Estuda nos feriados', simNao], flash: ['Flashcards', function(v){ return NOME_FLASH[v]; }], modo: ['Jeito', function(v){ return v === 'integrado' ? 'todas as matérias na semana' : 'em ciclos'; }],
+    correcao: ['Correção profissional', simNao], idiomaProva: ['Idioma adicional', function(v){ return ROT.idiomaProva[v].toLowerCase(); }],
+    provas: ['Provas', function(v){ return v.map(function(p){ return 'CACD ' + p.ano; }).join(', '); }], datas: ['Datas', function(v){ return v.map(function(d){ return d.nome + ' (' + PE.dataCurta(d.de) + (d.ate !== d.de ? ' a ' + PE.dataCurta(d.ate) : '') + ')'; }).join(', '); }],
+    cursos: ['Cursos', function(v){ return v.map(function(c){ const r = c.ref ? refC(c.ref) : null; return r ? r.empresa + ' · ' + (c.mats || r.mats).map(curto).join(', ') : c.livre; }).join('; '); }],
+    livros: ['Livros', function(v){ return v.map(function(l){ const o = l.id ? PE.livroDe(l.id) : null; return o ? o.t : l.livre; }).join('; '); }]
+  };
+  function simNao(v){ return v === 'sim' ? 'sim' : 'não'; }
+  const autoNome = function(k){ return k.indexOf('niveis.') === 0 ? [NOME_L[k.slice(7)].charAt(0).toUpperCase() + NOME_L[k.slice(7)].slice(1), function(v){ return ROT.nivelIdioma[v].toLowerCase(); }] : AUTO[k]; };
+  // o que veio do texto e continua como veio
+  function autoItens(a){
+    const x = a.auto || {}, l = [];
+    Object.keys(x.c || {}).forEach(function(k){ if(canon(autoLe(a, k)) === canon(x.c[k])) l.push({ k: k, v: x.c[k] }); });
+    Object.keys(x.add || {}).forEach(function(k){ const tem = (a[k] || []).map(canon), v = x.add[k].filter(function(i){ return tem.indexOf(canon(i)) >= 0; }); if(v.length) l.push({ k: k, v: v, lista: true }); });
+    const ordem = Object.keys(AUTO); return l.sort(function(p, q){ return (ordem.indexOf(p.k) + 99) % 99 - (ordem.indexOf(q.k) + 99) % 99; });
+  }
+  function autoDesfaz(a){
+    autoItens(a).forEach(function(i){
+      if(i.lista){ const fora = i.v.map(canon); a[i.k] = a[i.k].filter(function(x){ return fora.indexOf(canon(x)) < 0; }); }
+      else autoPoe(a, i.k, i.k === 'grade' ? gradeVazia() : SEM[i.k] || null);
+    });
+    a.auto = null;
+  }
+  const semAcento = function(s){ return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); };
+  const dentroDe = function(frase, t){ return !!t && (' ' + frase + ' ').indexOf(' ' + t + ' ') >= 0; };
+  const nomeCurto = function(s){ return semAcento(s).split(' ').slice(0, 2).join(' '); };
+  // o curso da lista da equipe que a pessoa citou: pela empresa ou pelo professor, com as matérias que ela disse
+  function achaCurso(c){
+    const n = semAcento(c.nome), soEmpresa = function(e){ const fora = /\b(cacd|curso|cursos|concursos|online|instituto)\b/g, p = /\(([^)]+)\)/.exec(e); return [semAcento(e.replace(/\([^)]*\)/, '')).replace(fora, '').trim(), p ? semAcento(p[1]) : '', nomeCurto(e)].filter(function(x){ return x.length > 3 && ['curso cacd', 'cacd ingles'].indexOf(x) < 0; }); };
+    const daEmpresa = PE.ADM.cursos.filter(function(r){ return soEmpresa(r.empresa).some(function(x){ return dentroDe(n, x); }); });
+    const L = daEmpresa.length ? daEmpresa : PE.ADM.cursos.filter(function(r){ return r.tipo === 'materia' && String(r.prof || '').split(/,| e /).some(function(x){ return nomeCurto(x).indexOf(' ') > 0 && dentroDe(n, nomeCurto(x)); }); });
+    const cobre = function(r){ return r.mats.length && c.mats.every(function(s){ return r.mats.indexOf(s) >= 0; }); }, por = function(x, y){ return x.mats.length - y.mats.length; };
+    const um = L.filter(function(r){ return r.tipo === 'materia' && cobre(r); }).sort(por)[0] || L.filter(cobre).sort(function(x, y){ return (y.principal ? 1 : 0) - (x.principal ? 1 : 0) || por(x, y); })[0];
+    if(!um) return { livre: c.nome, mats: c.mats.slice() };
+    return um.mats.length === c.mats.length || um.tipo === 'materia' ? { ref: um.id } : { ref: um.id, mats: um.mats.filter(function(s){ return c.mats.indexOf(s) >= 0; }) };
+  }
+  // o livro do banco de bibliografia: o título inteiro no que ela escreveu (com o autor, quando há dois iguais), ou o autor que só tem um
+  function achaLivro(l){
+    const n = semAcento(l.nome), T = window.PlanoDados.BIBLIO.obras, daMat = function(o){ return o.m.some(function(s){ return l.mats.indexOf(s) >= 0; }); };
+    const autor = function(o){ return String(o.a || '').split(/;|,| e /).map(semAcento).filter(function(x){ return x.length > 3; }).some(function(x){ return dentroDe(n, x) || x.split(' ').length > 1 && dentroDe(n, x.split(' ').slice(-1)[0]); }); };
+    const tit = T.filter(function(o){ const t = semAcento(o.t); return t.length > 5 && dentroDe(n, t) && (autor(o) || t.split(' ').length > 3); }).sort(function(x, y){ return (autor(y) ? 1 : 0) - (autor(x) ? 1 : 0) || y.t.length - x.t.length; })[0];
+    const so = tit ? [] : T.filter(function(o){ return daMat(o) && autor(o); }), o = tit || (so.length === 1 ? so[0] : null);
+    return o ? { id: String(o.id) } : { livre: l.nome, mats: l.mats.slice() };
+  }
+  // a semana: o trabalho primeiro, o estudo por cima; a hora de estudo que foi suposta não entra em cima do trabalho
+  function autoGrade(hs){
+    const g = gradeVazia().map(function(x){ return x.split(''); }), slot = function(t){ return (+t.slice(0, 2) * 60 + +t.slice(3) - 360) / 30; };
+    const pinta = function(h, c){ h.dias.forEach(function(d){ for(let i = Math.max(0, slot(h.de)); i < Math.min(PE.SLOTS, slot(h.ate)); i++) if(!(c === 'e' && h.suposto && g[d][i] === 'w')) g[d][i] = c; }); };
+    hs.filter(function(h){ return h.tipo === 'trabalho'; }).forEach(function(h){ pinta(h, 'w'); }); hs.filter(function(h){ return h.tipo !== 'trabalho'; }).forEach(function(h){ pinta(h, 'e'); });
+    return g.map(function(x){ return x.join(''); });
+  }
+  const preenche = PE.FORM_PREENCHE = function(a, d){
+    autoDesfaz(a);
+    const r = d.respostas || {}, c = {}, add = {}, ficou = [];
+    const val = function(k, v){ if(v == null || canon(autoLe(a, k)) === canon(v)) return; if(!autoVago(a, k)){ const n = autoNome(k); ficou.push(n[0] + ' (o texto diz: ' + n[1](v) + ')'); return; } autoPoe(a, k, v); c[k] = v; };
+    const lista = function(k, l, igual){ const at = a[k] || [], nv = (l || []).filter(function(x, i){ return !at.some(function(y){ return igual(x, y); }) && l.findIndex(function(y){ return igual(x, y); }) === i; }); if(nv.length){ a[k] = at.concat(nv); add[k] = JSON.parse(JSON.stringify(nv)); } };
+    val('materias', r.materias);
+    if(r.provaAlvo && PE.provaDe){ const pv = (PE.CACD || []).some(function(x){ return x.ano === r.provaAlvo; }) ? PE.provaDe(r.provaAlvo) : null; if(pv && PE.difDias(PE.HOJE, pv.fase1) >= 90) val('prazo', { ateProva: r.provaAlvo }); }
+    ['formacao', 'graduacao', 'trabalho', 'filhos', 'cuida', 'metaAnos', 'ponto', 'estudaDesde', 'periodo', 'questoesPrep', 'feriadosModo', 'flash', 'modo', 'correcao', 'idiomaProva'].forEach(function(k){ val(k, r[k]); });
+    if(r.idade) val('idade', { n: r.idade, em: PE.HOJE });
+    Object.keys(r.niveis || {}).forEach(function(s){ val('niveis.' + s, r.niveis[s]); });
+    if(r.nivel === 'nunca' && (a.provas || []).length) ficou.push('Sua história no CACD (o texto diz: ' + PE.NIVEIS.nunca.toLowerCase() + ')'); else val('nivel', r.nivel);
+    if(a.nivel !== 'nunca'){ lista('provas', (r.provas || []).filter(function(y){ return PE.PROVA[y]; }).map(function(y){ return PE.normalizaProva({ ano: y, modo: 'mat_ce', linhas: {} }); }), function(x, y){ return +x.ano === +y.ano; }); (a.provas || []).sort(function(x, z){ return x.ano - z.ano; }); }
+    if(r.horas){ const g = autoGrade(r.horas); if(/[^.]/.test(g.join(''))) val('grade', g); }
+    lista('datas', (r.datas || []).map(function(x){ return { de: x.de, ate: x.ate, nome: x.nome, anual: !!x.anual }; }), function(x, y){ return x.de === y.de && x.ate === y.ate; });
+    lista('cursos', (r.cursos || []).map(achaCurso).filter(function(x){ const q = x.ref ? refC(x.ref) : null; return !q || !marcado(a, q); }), function(x, y){ return x.ref ? x.ref === y.ref : semAcento(x.livre) === semAcento(y.livre); });
+    lista('livros', (r.livros || []).map(achaLivro), function(x, y){ return x.id ? String(x.id) === String(y.id) : semAcento(x.livre) === semAcento(y.livre); });
+    a.auto = { c: JSON.parse(JSON.stringify(c)), add: add, ficou: ficou, conferir: (d.conferir || []).slice(0, 3), restam: d.restam == null ? null : d.restam };
+    return Object.keys(c).length + Object.keys(add).length;
+  };
+  function autoHtml(a){
+    const x = a.auto, l = x ? autoItens(a) : [], acabou = x && x.restam === 0;
+    let h = '<div class="pe-acts">' + (acabou ? '' : '<button class="' + (l.length ? 'btn-secondary' : 'btn-primary') + '" data-acao="autoLer"' + (ST.autoIndo ? ' disabled' : '') + '>' + (l.length ? 'Preencher de novo' : 'Preencher o formulário automaticamente') + '</button>') +
+      '<span class="pe-mini" style="align-self:center">' + (acabou ? 'O preenchimento automático deste plano já foi usado 5 vezes. Daqui em diante, mude as respostas direto nos passos.' : l.length ? 'Mudou o texto? O que veio dele se atualiza; o que você marcou fica.' : 'Nada é enviado agora: você revisa tudo e só no último passo pede o plano.') + '</span></div>';
+    if(ST.autoIndo) return h + '<p class="pe-mini pe-red-indo" role="status"><i class="pe-gira" aria-hidden="true"></i>Lendo o seu texto. Leva uns 15 segundos.</p>';
+    if(ST.autoErro) h += '<p class="pe-mini pe-red-erro" role="alert">' + esc(ST.autoErro) + '</p>';
+    if(!x || !l.length && !(x.conferir || []).length) return h;
+    return h + '<div class="pe-ia"><span class="pe-rot">O que a plataforma entendeu</span><div class="pe-preenche">' + l.map(function(i){ const n = autoNome(i.k); return '<span>' + n[0] + ': <b>' + esc(n[1](i.v)) + '</b></span>'; }).join('') + '</div>' +
+      ((x.conferir || []).length ? '<div class="pe-ia-conf"><b>Confira</b><ul>' + x.conferir.map(function(t){ return '<li>' + esc(t) + '</li>'; }).join('') + '</ul></div>' : '') +
+      ((x.ficou || []).length ? '<p class="pe-mini">Ficou como você já tinha marcado: ' + esc(x.ficou.join('; ')) + '.</p>' : '') +
+      '<p class="pe-mini">Já está nos próximos passos. O que o texto não conta fica em branco para você completar. A diretora pedagógica também lê este texto, do jeito que você escreveu.' + (l.length ? ' <a class="pe-link" data-acao="autoDesfaz">Desfazer o preenchimento</a>' : '') + '</p></div>';
+  }
+  const naTelaDoTexto = function(){ return ST.aba === 'form' && IDS[ST.form] === 'texto'; };
+  PE.ACOES.autoDesfaz = function(){ autoDesfaz(A()); refaz(); PE.gravaDepois(); PE.toast('O que tinha vindo do texto saiu dos passos. O que você marcou ficou.'); };
+  PE.ACOES.autoLer = async function(){
+    const c = ctxP(), t = PE.$('#txtLivre'); if(ST.autoIndo || c.soLer || emAndamento(PE.A())) return;
+    if(t) A().apresentacao = t.value;
+    const texto = String(A().apresentacao || '').trim(), mostra = function(){ if(naTelaDoTexto()){ const y = window.scrollY; PE.render(); window.scrollTo(0, y); } };
+    if(texto.length < 40){ PE.toast('Conte um pouco mais sobre você antes de preencher.'); if(t) t.focus(); return; }
+    const falha = function(m){ ST.autoIndo = false; ST.autoErro = m || 'Não consegui ler o seu texto agora. Ele está guardado: tente de novo daqui a pouco, ou preencha os passos normalmente.'; mostra(); if(!naTelaDoTexto()) PE.toast(ST.autoErro); };
+    ST.autoErro = null; ST.autoIndo = true; mostra();
+    try {
+      for(let n = 0; n < 4; n++){ if(!(await PE.grava())) return falha('Não consegui salvar o seu texto. Confira a internet e tente de novo.'); if(!PE.porSalvar()) break; }
+      const id = PE.planoId && PE.planoId(); if(!id) return falha();
+      const r = await c.sb.functions.invoke('preencher-formulario-plano', { body: { plano_id: id, texto: texto } });
+      let d = r.data; if(r.error && r.error.context && r.error.context.json) d = await r.error.context.json().catch(function(){ return null; });
+      if(!d || !d.respostas) return falha(d && d.mensagem);
+      ST.autoIndo = false; const n = preenche(A(), d);
+      if(naTelaDoTexto()) refaz(); else { PE.recalcular(null, true); PE.render(); }
+      PE.gravaDepois(); PE.toast(n ? 'Os próximos passos já têm o que você contou. Confira cada um.' : 'O texto não trouxe respostas para os próximos passos. Conte mais um pouco ou preencha direto em cada um.');
+    } catch(e){ console.warn('[plano] preenchimento', e && e.message); falha(); }
+  };
 
   // ── onde a pessoa está no edital (pedido do dono, 13/12/2026): começando, no meio ou já deu uma volta ──
   // No meio: ela marca o que já estudou, pela estrutura curricular ou pelo edital, e o plano segue dali (PE.jaVisto, em base.js).
