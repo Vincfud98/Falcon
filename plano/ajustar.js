@@ -9,18 +9,19 @@
   const copia = function(x){ return x == null ? x : JSON.parse(JSON.stringify(x)); };
   const modoDe = function(a){ return a.planoModo || (a.duracao && !a.teste ? 'prazo' : 'medida'); };
   const anosTxt = function(x){ const o = PE.ESTRATEGIAS.prazos.find(function(p){ return +p.v === +x; }); return o ? o.rot : dec(+x, 1) + ' anos'; };
-  const rascunho = function(a){ return ST.aj || (ST.aj = { modo: modoDe(a), duracao: copia(a.duracao) || null, jeito: a.modo, ciclos: copia(a.cicloDur) || {} }); };
+  const porVezHoje = function(a){ return a.modo === 'sequencia' && PE.P && PE.P.porVez || PE.porVez(a); };
+  const rascunho = function(a){ return ST.aj || (ST.aj = { modo: modoDe(a), duracao: copia(a.duracao) || null, jeito: PE.modoEst(a), ciclos: copia(a.cicloDur) || {}, porVez: porVezHoje(a), fila: PE.filaSeq(a) }); };
   const mesmo = function(x, y){ return JSON.stringify(x || null) === JSON.stringify(y || null); };
   const limpos = function(c){ const o = {}; Object.keys(c || {}).sort().forEach(function(k){ if(c[k]) o[k] = c[k]; }); return o; };
   const muda = function(a){
     const r = rascunho(a);
-    return { estrategia: r.modo !== modoDe(a) || (r.modo === 'prazo' && !mesmo(Object.assign({}, r.duracao, { desde: 0 }), Object.assign({}, a.duracao, { desde: 0 }))), ciclos: r.jeito !== a.modo || !mesmo(limpos(r.ciclos), limpos(a.cicloDur)) };
+    return { estrategia: r.modo !== modoDe(a) || (r.modo === 'prazo' && !mesmo(Object.assign({}, r.duracao, { desde: 0 }), Object.assign({}, a.duracao, { desde: 0 }))), ciclos: r.jeito !== PE.modoEst(a) || (r.jeito === 'sequencia' ? r.porVez !== porVezHoje(a) || !mesmo(r.fila, PE.filaSeq(a)) : !mesmo(limpos(r.ciclos), limpos(a.cicloDur))) };
   };
   // os campos que o rascunho muda no plano (em cima do plano de verdade ou da cópia da simulação)
   const aplica = function(r, m){
     return function(x){
       if(m.estrategia){ x.planoModo = r.modo; if(r.modo === 'prazo') x.duracao = copia(r.duracao); }
-      if(m.ciclos){ x.modo = r.jeito; x.cicloDur = limpos(r.ciclos); }
+      if(m.ciclos){ x.modo = r.jeito; x.cicloDur = limpos(r.ciclos); if(r.jeito === 'sequencia'){ x.porVez = r.porVez; x.filaSeq = r.fila.slice(); } }
     };
   };
   const durTxt = function(o){ return !o ? 'a do plano' : o.u === 'semanas' ? PE.semanas(o.n) : o.n === 1 ? '1 mês' : o.n + ' meses'; };
@@ -33,11 +34,26 @@
         '<label class="pe-mini pe-aj-r" for="ajProva">ou até a prova de</label><select class="pe-in pe-g-f-sel" id="ajProva" data-muda="ajProva"><option value="">escolha o ano</option>' + provasAlvo().map(function(p){ return '<option value="' + p.ano + '"' + (+d.ateProva === p.ano ? ' selected' : '') + '>CACD ' + p.ano + ' · 1ª fase em ' + PE.dataCurta(p.fase1) + (p.oficial ? '' : ' (data estimada)') + '</option>'; }).join('') + '</select>'
         : '<p class="pe-mini pe-aj-r">O plano segue o tempo que você leva em cada tema e mostra quando você termina.</p>') + '</section>';
   }
+  // "Em sequência": quantas por vez (o plano sugere pelas horas da semana) e a ordem da fila. Serve ao formulário e aqui
+  // o = { a, porVez, fila, ac: o começo do nome das ações ('aj' ou 'sq') }
+  PE.seqEditor = function(o){
+    const a = o.a, sug = PE.porVezSug(a), hs = PE.horasSemana(a), k = o.porVez, n = o.fila.length, prontas = PE.P && a.modo === 'sequencia' ? PE.prontasEm(PE.HOJE) : [];
+    const b = function(ac, v, t, x){ return '<button type="button" class="pe-op' + (x.on ? ' on' : '') + '" data-acao="' + o.ac + ac + '" data-v="' + v + '"' + (x.rot ? ' aria-label="' + esc(x.rot) + '"' : ' aria-pressed="' + !!x.on + '"') + (x.off ? ' disabled' : '') + '>' + t + '</button>'; };
+    let h = n > 2 ? '<span class="pe-mini pe-aj-r">Quantas matérias por vez</span><div class="pe-ops">' + [2, 3, 4].filter(function(x){ return x < n || x === 2; }).map(function(x){ return b('Vez', x, x + ' por vez' + (x === sug && hs > 0 ? '<small>sugestão para ' + hm(hs * 60) + ' por semana</small>' : ''), { on: k === x }); }).join('') + '</div>' : '';
+    let vez = 0;
+    h += '<span class="pe-mini pe-aj-r">' + (n > 2 ? 'A fila, na ordem' : 'As matérias do seu plano andam juntas') + '</span><ol class="pe-aj-cs pe-seq">' + o.fila.map(function(s, i){
+      const ja = prontas.indexOf(s) >= 0, agora = !ja && vez < k; if(!ja) vez++;
+      return '<li><span class="pe-seq-n">' + (i + 1) + '</span><span class="pe-dot" style="--c:' + PE.COR[s] + '"></span><span class="pe-grow"><b>' + esc(PE.NOME[s]) + '</b>' + (ja ? '<span class="pe-mini">já terminou</span>' : agora ? '<span class="pe-mini">' + (PE.HOJE < a.inicio || a.modo !== 'sequencia' ? 'começa já' : 'agora') + '</span>' : '') + '</span>' +
+        (n > 2 ? b('Sobe', s, '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><polyline points="6 15 12 9 18 15"/></svg>', { rot: 'Subir ' + PE.NOME[s], off: i === 0 }) + b('Desce', s, '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>', { rot: 'Descer ' + PE.NOME[s], off: i === n - 1 }) : '') + '</li>';
+    }).join('') + '</ol>';
+    return h + '<p class="pe-mini">Quando uma matéria termina, ela é revisada e a próxima da fila entra no lugar. Português e os idiomas andam em paralelo, e as que já terminaram voltam toda semana, numa revisão curta.</p>';
+  };
+  PE.seqMove = function(fila, s, d){ const l = fila.slice(), i = l.indexOf(s), j = i + d; if(i < 0 || j < 0 || j >= l.length) return l; l[i] = l[j]; l[j] = s; return l; };
   function blocoCiclos(a){
     const r = rascunho(a), op = function(v, t){ return '<button class="pe-op' + (r.jeito === v ? ' on' : '') + '" data-acao="ajJeito" data-v="' + v + '" aria-pressed="' + (r.jeito === v) + '">' + t + '</button>'; };
     const dur = durTxt, l = PE.cicloDurInfo(a, PE.P) || [];
-    let h = '<section class="pe-aj-b" id="aj-ciclos"><h4>Os ciclos</h4><div class="pe-ops">' + op('ciclos', 'Em ciclos') + op('integrado', 'Integrado') + '</div>' +
-      '<p class="pe-mini pe-aj-r">' + (r.jeito === 'ciclos' ? 'Um grupo de matérias por vez. Cada ciclo dura o que o conteúdo dele pede; se você preferir outra duração, escolha aqui, e o plano distribui as horas para ela.' : 'Todas as matérias na mesma semana, do começo ao fim do plano.') + '</p>';
+    let h = '<section class="pe-aj-b" id="aj-ciclos"><h4>Como as matérias se dividem</h4><div class="pe-ops">' + op('ciclos', 'Em ciclos') + op('sequencia', 'Em sequência') + op('integrado', 'Integrado') + '</div>' +
+      '<p class="pe-mini pe-aj-r">' + (r.jeito === 'ciclos' ? 'Um grupo de matérias por vez. Cada ciclo dura o que o conteúdo dele pede; se você preferir outra duração, escolha aqui, e o plano distribui as horas para ela.' : r.jeito === 'sequencia' ? 'Poucas matérias por vez, em fila: uma termina, e a próxima entra.' : 'Todas as matérias na mesma semana, do começo ao fim do plano.') + '</p>' + (r.jeito === 'sequencia' ? PE.seqEditor({ a: a, porVez: r.porVez, fila: r.fila, ac: 'aj' }) : '');
     if(r.jeito === 'ciclos' && l.length) h += '<ul class="pe-aj-cs">' + l.map(function(c){
       const e = r.ciclos[c.n], v = e ? e.n + '|' + e.u : '', ops = PE.cicloDurOps();
       if(e && !ops.some(function(o){ return o.n === e.n && o.u === e.u; })) ops.push(e);
@@ -54,6 +70,7 @@
     const pede = m.ciclos && s.a ? (PE.cicloDurInfo(s.a, s.P) || []).filter(function(c){ return c.apertada && c.fim >= PE.HOJE; }) : [];
     return '<div class="pe-aj-ok"><p>Hoje o plano termina em <b>' + PE.dataCurta(s.fimAntes) + '</b>; com a mudança, em <b>' + PE.dataCurta(s.fimDepois) + '</b>' + (d !== 0 ? '.' : m.estrategia && r.modo === 'prazo' ? ': no seu ritmo, você já termina antes desse prazo.' : ' (a data não muda).') + '</p>' +
       (m.ciclos && s.fases && r.jeito === 'ciclos' ? '<p class="pe-mini">' + (PE.ciclosDe(a) || []).map(function(c){ const fs = s.fases.filter(function(f){ return f.nome === c.nome || f.nome === 'Revisão · ' + c.nome; }); return fs.length && fs[fs.length - 1].fim >= PE.HOJE ? esc(c.nome) + ': até ' + PE.dataCurta(fs[fs.length - 1].fim) : ''; }).filter(Boolean).join(' · ') + '</p>' : '') +
+      (m.ciclos && s.P && r.jeito === 'sequencia' ? '<p class="pe-mini">' + s.P.fases.filter(function(f){ return PE.ehEtapa(f) && f.fim >= PE.HOJE; }).map(function(f){ return esc(f.nome) + ' (' + esc(f.mats.filter(function(x){ return r.fila.indexOf(x) >= 0; }).join(', ')) + '): até ' + PE.dataCurta(f.fim); }).join(' · ') + '</p>' : '') +
       pede.map(function(c){ return '<p class="pe-mini">' + esc(c.nome) + ': as aulas, as discursivas e a revisão dele pedem pelo menos ' + PE.meses(c.dias) + ', e é esse o tempo que o plano usa.</p>'; }).join('') +
       '<p class="pe-mini">Nada reinicia: o que você já fez conta, e a mudança vale a partir de hoje. Ela fica marcada no seu Cronograma.</p>' +
       '<div class="pe-acts"><button class="btn-primary pe-sm" data-acao="ajConfirma">Confirmar a mudança</button><button class="btn-ghost pe-sm" data-acao="ajDesfaz">Deixar como está</button></div></div>';
@@ -63,15 +80,20 @@
   PE.ACOES.ajEst = function(b){ const a = PE.A(), r = rascunho(a); r.modo = b.dataset.v; if(r.modo === 'prazo' && !r.duracao) r.duracao = { anos: 2 }; deNovo(); };
   PE.ACOES.ajAnos = function(b){ rascunho(PE.A()).duracao = { anos: +b.dataset.v }; deNovo(); };
   PE.ACOES.ajProva = function(b){ if(!b.value) return; rascunho(PE.A()).duracao = { ateProva: +b.value }; deNovo(); };
+  PE.ACOES.ajVez = function(b){ rascunho(PE.A()).porVez = +b.dataset.v; deNovo(); };
+  PE.ACOES.ajSobe = function(b){ const r = rascunho(PE.A()); r.fila = PE.seqMove(r.fila, b.dataset.v, -1); deNovo(); };
+  PE.ACOES.ajDesce = function(b){ const r = rascunho(PE.A()); r.fila = PE.seqMove(r.fila, b.dataset.v, 1); deNovo(); };
   PE.ACOES.ajJeito = function(b){ rascunho(PE.A()).jeito = b.dataset.v; deNovo(); };
   PE.ACOES.ajCiclo = function(b){ const r = rascunho(PE.A()), p = b.value.split('|'); if(b.value) r.ciclos[b.dataset.n] = { n: +p[0], u: p[1] }; else delete r.ciclos[b.dataset.n]; deNovo(); };
   PE.ACOES.ajDesfaz = function(){ ST.aj = null; deNovo(); };
   PE.ACOES.ajConfirma = function(){
-    const a = PE.A(), m = muda(a), r = rascunho(a), motivo = m.estrategia ? 'Estratégia nova: ' + (r.modo === 'prazo' ? (r.duracao.ateProva ? 'até a prova de ' + r.duracao.ateProva : 'com prazo de ' + anosTxt(r.duracao.anos)) : 'sob medida, no seu ritmo') + '.' : r.jeito !== a.modo ? (r.jeito === 'ciclos' ? 'O plano passou para ciclos.' : 'O plano passou para estudo integrado.') : 'A duração dos ciclos mudou.';
+    const a = PE.A(), m = muda(a), r = rascunho(a), mudouJeito = r.jeito !== PE.modoEst(a), motivo = m.estrategia ? 'Estratégia nova: ' + (r.modo === 'prazo' ? (r.duracao.ateProva ? 'até a prova de ' + r.duracao.ateProva : 'com prazo de ' + anosTxt(r.duracao.anos)) : 'sob medida, no seu ritmo') + '.' : mudouJeito ? ({ ciclos: 'O plano passou para ciclos.', sequencia: 'O plano passou a andar em sequência, com ' + r.porVez + ' matérias por vez.', integrado: 'O plano passou para estudo integrado.' })[r.jeito] : r.jeito === 'sequencia' ? 'A fila das matérias mudou.' : 'A duração dos ciclos mudou.';
     ST.aj = null;
-    const txt = !m.estrategia && r.jeito !== a.modo ? (r.jeito === 'ciclos' ? 'de todas as matérias juntas para um grupo por vez, em ciclos' : 'de ciclos para todas as matérias na mesma semana')
-      : !m.estrategia ? (PE.ciclosDe(a) || []).filter(function(c){ return !mesmo(r.ciclos[c.n], (a.cicloDur || {})[c.n]); }).map(function(c){ return c.nome + ': de "' + durTxt((a.cicloDur || {})[c.n]) + '" para "' + durTxt(r.ciclos[c.n]) + '"'; }).join('; ') : undefined;
-    PE.mudarPlano(a, { tipo: m.estrategia ? 'estrategia' : 'ciclos', titulo: !m.estrategia && r.jeito !== a.modo ? 'Novo jeito de estudar' : undefined, txt: txt, aplica: aplica(r, m) }, motivo);
+    const JT = { ciclos: 'um grupo de matérias por vez, em ciclos', sequencia: r.porVez + ' matérias por vez, em sequência', integrado: 'todas as matérias na mesma semana' }, kh = porVezHoje(a), DE = Object.assign({}, JT, { sequencia: kh + ' matérias por vez, em sequência' });
+    const txt = m.estrategia ? undefined : mudouJeito ? 'de ' + DE[PE.modoEst(a)] + ' para ' + JT[r.jeito]
+      : r.jeito === 'sequencia' ? [r.porVez !== kh ? 'de ' + kh + ' para ' + r.porVez + ' matérias por vez' : '', !mesmo(r.fila, PE.filaSeq(a)) ? 'a fila agora é ' + r.fila.join(', ') : ''].filter(Boolean).join('; ')
+      : (PE.ciclosDe(a) || []).filter(function(c){ return !mesmo(r.ciclos[c.n], (a.cicloDur || {})[c.n]); }).map(function(c){ return c.nome + ': de "' + durTxt((a.cicloDur || {})[c.n]) + '" para "' + durTxt(r.ciclos[c.n]) + '"'; }).join('; ');
+    PE.mudarPlano(a, { tipo: m.estrategia ? 'estrategia' : 'ciclos', titulo: !m.estrategia && mudouJeito ? 'Novo jeito de estudar' : !m.estrategia && r.jeito === 'sequencia' ? 'Nova fila de matérias' : undefined, txt: txt, aplica: aplica(r, m) }, motivo);
     PE.fecharDrawer(); window.scrollTo(0, 0);
   };
 

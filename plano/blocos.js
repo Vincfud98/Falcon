@@ -462,9 +462,11 @@
       else PE.modal([V.quem === 'diretora' ? 'A semana de ' + a.nome.split(' ')[0] : 'A sua semana', ti], x);
     }
   }
+  const seq = function(){ return PE.modoEst(PE.A()) === 'sequencia'; };
   // até quando vale: cada fase tem a sua semana (na revisão do ciclo e no ciclo seguinte mudam as matérias)
   function ateQuando(k){
     const f = PE.faseDe(PE.P, k), t = trecho(PE.P, k), hs = ' com as ' + (V.quem === 'diretora' ? '' : 'suas ') + 'horas novas.</p>'; if(!t.ciclo) return '';
+    if(PE.ehEtapa(f)) return '<p class="pe-mini">Esta semana vale até o fim da ' + esc(t.nome.toLowerCase()) + '. Depois entra a próxima matéria da fila, e o plano monta a semana de novo,' + hs;
     const rev = f.tipo === 'estudo' && PE.P.fases.some(function(x){ return x.tipo === 'revisao' && x.ciclo === f.ciclo; }), n = esc(t.nome.split(' · ')[0].toLowerCase());
     return '<p class="pe-mini">Esta semana vale até o fim ' + (rev ? 'do estudo do ' + n + '. Na revisão dele e no ciclo seguinte, o plano monta a semana de novo,' : f.tipo === 'revisao' ? 'da revisão do ' + n + '. Depois mudam as matérias, e o plano monta a semana de novo,' : 'do ' + n + '. Depois mudam as matérias, e o plano monta a semana de novo,') + hs;
   }
@@ -476,8 +478,8 @@
     const pt = function(s){ return '<span class="pe-dot" style="--c:' + (PE.COR[s] || '#888') + '"></span>' + esc(nome(s)); };
     let h = '<ul class="pe-lista pe-bl-l">' + li(dia ? 'Estudo ' + (op.data !== op.dataNova ? 'nos dois dias' : 'neste dia') : 'Estudo na semana', hm(e.totA), hm(e.totD), e.totA === e.totD ? 'não muda' : hm(Math.abs(e.totD - e.totA)) + (e.totD > e.totA ? ' a mais' : ' a menos'));
     Object.keys(e.porD).concat(Object.keys(e.porA)).filter(function(s, i, l){ return l.indexOf(s) === i && (e.porA[s] || 0) !== (e.porD[s] || 0); }).sort(function(x){ return x === (op.bloco || op.antes).sig ? -1 : 1; }).forEach(function(s){ h += li(pt(s), e.porA[s] ? hm(e.porA[s]) : '0', e.porD[s] ? hm(e.porD[s]) : '0', dia ? 'neste dia' : 'por semana'); });
-    if(e.fimD){ if(e.cicloA) h += li('Fim d' + (/^(revis|reta)/i.test(e.cicloNome) ? 'a ' : 'o ') + esc(e.cicloNome.split(' · ')[0].toLowerCase()), PE.dataCurta(e.cicloA), PE.dataCurta(e.cicloD), dif(e.cicloA, e.cicloD)); h += li('Fim do plano', PE.dataCurta(e.fimA), PE.dataCurta(e.fimD), dif(e.fimA, e.fimD)); }
-    else if(r.naoCabe == null && !e.semBloco.length) h += '<li class="esp"><span class="pe-grow">Fim do ciclo e do plano</span><small>calculando…</small></li><li class="esp"><span class="pe-grow">&nbsp;</span></li>';
+    if(e.fimD){ if(e.cicloA) h += li('Fim d' + (/^(revis|reta|etapa)/i.test(e.cicloNome) ? 'a ' : 'o ') + esc(e.cicloNome.split(' · ')[0].toLowerCase()), PE.dataCurta(e.cicloA), PE.dataCurta(e.cicloD), dif(e.cicloA, e.cicloD)); h += li('Fim do plano', PE.dataCurta(e.fimA), PE.dataCurta(e.fimD), dif(e.fimA, e.fimD)); }
+    else if(r.naoCabe == null && !e.semBloco.length) h += '<li class="esp"><span class="pe-grow">Fim ' + PE.parte(PE.A()).do + ' e do plano</span><small>calculando…</small></li><li class="esp"><span class="pe-grow">&nbsp;</span></li>';
     h += '</ul>';
     const emp = r.empurrados.filter(function(x, i, l){ return x.b.ini !== x.de && l.findIndex(function(y){ return y.b === x.b; }) === i; });
     if(emp.length && r.naoCabe == null) h += '<p class="pe-mini">Para caber, ' + esc(lista(emp.slice(0, 4).map(function(x){ return (CURTO[x.b.sig] || nome(x.b.sig)) + ' de ' + SEMANA[x.b.d] + ' passa para ' + rel(x.b.ini) + ' – ' + rel(x.b.ini + x.b.dur); }))) + '.</p>';
@@ -488,9 +490,9 @@
     (e.jejum || []).forEach(function(x){ avs.push('<b>' + esc(nome(x.sig)) + ' fica ' + x.d + ' dias seguidos sem aparecer.</b> O método pede no máximo 2.'); });
     if(r.naoCabe != null) avs.push('<b>Não cabe n' + art(r.naoCabe) + ' ' + SEMANA[r.naoCabe] + '.</b> Os blocos desse dia ficariam antes das 6h ou depois da meia-noite. Diminua este bloco ou mude de dia.');
     let reorg = false;
-    e.semBloco.forEach(function(s){ reorg = true; avs.push('<b>' + esc(nome(s)) + ' ficaria sem nenhum horário na semana.</b> Sem horário, ela só andaria depois que as outras terminassem. Deixe pelo menos um bloco ou reorganize os ciclos, com menos matérias por vez.'); });
-    if(e.fimD && !dia){ const at = e.cicloA ? PE.difDias(e.cicloA, e.cicloD) : 0, at2 = PE.difDias(e.fimA, e.fimD); if(at > 45 || at2 > 60){ reorg = true; avs.push('<b>A semana ficou curta para este ciclo.</b> ' + (at > 45 ? 'Ele termina ' + dif(e.cicloA, e.cicloD) + '. ' : 'O plano termina ' + dif(e.fimA, e.fimD) + '. ') + 'Dá para salvar assim, ou reorganizar os ciclos, com menos matérias por vez.'); } }
-    if(avs.length) h += '<div class="pe-aviso at pe-bl-av"><div>' + avs.map(function(x){ return '<p>' + x + '</p>'; }).join('') + (reorg ? '<button type="button" class="btn-ghost pe-sm" data-acao="blCiclos">Reorganizar os ciclos</button>' : '') + '</div></div>';
+    e.semBloco.forEach(function(s){ reorg = true; avs.push('<b>' + esc(nome(s)) + ' ficaria sem nenhum horário na semana.</b> Sem horário, ela só andaria depois que as outras terminassem. Deixe pelo menos um bloco ou ' + (seq() ? 'escolha menos matérias por vez.' : 'reorganize os ciclos, com menos matérias por vez.') + ''); });
+    if(e.fimD && !dia){ const at = e.cicloA ? PE.difDias(e.cicloA, e.cicloD) : 0, at2 = PE.difDias(e.fimA, e.fimD); if(at > 45 || at2 > 60){ reorg = true; avs.push('<b>A semana ficou curta para ' + (seq() ? 'esta etapa' : 'este ciclo') + '.</b> ' + (at > 45 ? (seq() ? 'Ela' : 'Ele') + ' termina ' + dif(e.cicloA, e.cicloD) + '. ' : 'O plano termina ' + dif(e.fimA, e.fimD) + '. ') + 'Dá para salvar assim, ou ' + (seq() ? 'escolher' : 'reorganizar os ciclos, com') + ' menos matérias por vez.'); } }
+    if(avs.length) h += '<div class="pe-aviso at pe-bl-av"><div>' + avs.map(function(x){ return '<p>' + x + '</p>'; }).join('') + (reorg ? '<button type="button" class="btn-ghost pe-sm" data-acao="blCiclos">' + (seq() ? 'Mudar a fila' : 'Reorganizar os ciclos') + '</button>' : '') + '</div></div>';
     return h;
   }
   PE.ACOES.blDur = function(b){ const o = V.rasc.bloco; o.dur = Math.max(MINBL, Math.min(DIA1 - o.ini, o.dur + +b.dataset.v)); V.rasc.cima = false; refresca(); };
@@ -501,7 +503,7 @@
   PE.ACOES.blContinua = function(){ V.aberto = false; conta++; if(V.rasc && V.rasc.tipo === 'mudar' && igual(V.rasc)) V.rasc = null; fechaSo(); tudo(); };
   PE.ACOES.blDescarta = function(){ V.aberto = false; conta++; V.rasc = null; fechaSo(); tudo(); };
   PE.ACOES.blRever = function(){ abreJanela(); };
-  PE.ACOES.blCiclos = function(){ V.aberto = false; conta++; V.rasc = null; fechaSo(); tudo(); if(V.quem === 'diretora') PE.toast('Para mudar os ciclos, use a conversa ao lado ou reabra o formulário para o aluno.'); else PE.ACOES.ajustes({ dataset: { v: 'ciclos' } }); };
+  PE.ACOES.blCiclos = function(){ V.aberto = false; conta++; V.rasc = null; fechaSo(); tudo(); if(V.quem === 'diretora') PE.toast('Para mudar ' + (seq() ? 'a fila' : 'os ciclos') + ', use a conversa ao lado ou reabra o formulário para o aluno.'); else PE.ACOES.ajustes({ dataset: { v: 'ciclos' } }); };
   PE.ACOES.blSalva = function(){
     const a = PE.A(), op = V.rasc, P = PE.P; if(!op || ocupada()) return; conta++;
     const fr = B.frase(op), dia = op.vale === 'dia', ja = daSemana(a), antes = ja && ja.txt ? ja.txt.split('; ') : [];

@@ -68,6 +68,7 @@
   // Mundial entram cada uma na sua era (PE.hmPrevistas), no tamanho de hmTamanho ('tamanho' = a mediana das publicadas).
   const EQ = window.PlanoDados.EQUACAO, RP = window.PlanoDados.RITMO_PLANO;
   PE.ADM = {
+    revProntas: [30, 90],   // "Em sequência": a revisão semanal das matérias que já terminaram, em minutos (mínimo e máximo; no meio, 4% da semana)
     coef: Object.assign({}, M.COEF, EQ.coef || {}),
     pesoProva: EQ.peso_prova || { LP: 0.1458, PI: 0.1458, HB: 0.125, ING: 0.125, GEO: 0.1146, ECO: 0.1146, DIR: 0.0458, DIP: 0.0688, HM: 0.1042, ESP: 0.0625, FRA: 0.0625 },
     pesoFase: EQ.peso_fase || { f1: {}, f2: {} },
@@ -404,6 +405,34 @@
     if(meus.length) return meus.map(function(c, i){ return { n: i + 1, nome: c.nome || 'Ciclo ' + (i + 1), mats: c.mats.slice(), meu: true }; });
     return PE.CICLOS.filter(function(c){ return !c.final; }).map(dentro).filter(function(c){ return c.mats.length; });
   };
+
+  // ── "Em sequência" (pedido 28, 14/12/2026): 2, 3 ou 4 matérias por vez ──
+  // Uma acaba, é revisada, e a próxima da fila entra. Português e os idiomas andam em paralelo, e as que já terminaram
+  // voltam toda semana numa revisão curta. a.porVez = quantas por vez (vazio = a sugestão, pelas horas da semana);
+  // a.filaSeq = a ordem da fila (vazio = a do Ciclo Ubique).
+  PE.porVezSug = function(a){ const h = PE.horasSemana(a); return h < 20 ? 2 : h < 30 ? 3 : 4; };
+  PE.porVez = function(a){ return [2, 3, 4].indexOf(+a.porVez) >= 0 ? +a.porVez : PE.porVezSug(a); };
+  // o jeito de estudar em palavras
+  PE.MODO_ROT = { ciclos: 'Em ciclos', sequencia: 'Em sequência', integrado: 'Integrado' };
+  PE.modoEst = function(a){ return PE.MODO_ROT[a.modo] ? a.modo : 'ciclos'; };
+  PE.jeitoRot = function(a, P){ const m = PE.modoEst(a); return PE.MODO_ROT[m] + (m === 'sequencia' ? ', ' + ((P && P.porVez) || PE.porVez(a)) + ' matérias por vez' : ''); };
+  PE.filaSeq = function(a){
+    const pad = PE.CICLOS.filter(function(c){ return !c.final; }).reduce(function(l, c){ return l.concat(c.mats); }, []).filter(function(s){ return PE.MATS.indexOf(s) >= 0 && s !== 'LP'; });
+    return (a.filaSeq || []).filter(function(s, i, l){ return pad.indexOf(s) >= 0 && l.indexOf(s) === i; }).concat(pad.filter(function(s){ return (a.filaSeq || []).indexOf(s) < 0; })).filter(function(s){ return PE.noPlano0(a, s); });
+  };
+  PE.revProntas = function(a){ const L = PE.ADM.revProntas; return Math.max(L[0], Math.min(L[1], Math.round(PE.horasSemana(a) * 2.4 / 15) * 15)); };
+  // as palavras de cada jeito nas telas: o plano se divide em ciclos, em etapas ou em fases
+  PE.parte = function(a){
+    const m = PE.modoEst(a);
+    return m === 'ciclos' ? { n: 'ciclo', ns: 'ciclos', os: 'Os ciclos', do: 'do ciclo' } : m === 'sequencia' ? { n: 'etapa', ns: 'etapas', os: 'As etapas', do: 'da etapa' } : { n: 'fase', ns: 'fases', os: 'As fases', do: 'da fase' };
+  };
+  // quem entra e quem termina numa etapa (só as matérias da fila; Português e os idiomas andam em paralelo)
+  PE.etapaInfo = function(P, f){
+    const l = P.fases.filter(PE.ehEtapa), i = l.indexOf(f), da = function(x){ return x ? x.mats.filter(function(s){ return s !== 'LP' && s !== 'LPL' && s !== 'RED'; }) : []; }, meu = da(f), ant = da(l[i - 1]), prox = da(l[i + 1]);
+    return { i: i, ultima: i === l.length - 1, mats: meu, entra: meu.filter(function(s){ return ant.indexOf(s) < 0; }), acaba: meu.filter(function(s){ return prox.indexOf(s) < 0; }), prontas: f.prontas || [] };
+  };
+  PE.nomes = function(l){ const n = l.map(function(s){ return (PE.NOME[s] || s).split(' · ')[0]; }); return n.length > 1 ? n.slice(0, -1).join(', ') + ' e ' + n[n.length - 1] : n[0] || ''; };
+  PE.ehEtapa = function(f){ return !!f && f.tipo === 'estudo' && /^Etapa \d/.test(f.nome || ''); };
 
   // ── as filas ──
   const MIN_IDIOMA = { nenhum: 150, basico: 120, intermediario: 90, avancado: 75, fluente: 60 };
@@ -896,7 +925,7 @@
     const f = { v: 1, s: [] }, x = {};
     Object.keys((P || {}).compasso || {}).forEach(function(n){ if(fase && +n <= fase.ciclo) x[n] = P.compasso[n]; });
     if(a && (a.planoModo === 'prazo' || Object.keys(x).length)) f.r = { par: a.ritmo.par, item: a.ritmo.item, disc: a.ritmo.disc, cortes: a._cortes || [], k: PE.chaveRespostas(a), x: x };
-    if(fase) f.f = [fase.nome, fase.tipo, fase.ciclo || null, fase.mats || [], fase.idiomas || null, fase.min || null];
+    if(fase) f.f = [fase.nome, fase.tipo, fase.ciclo || null, fase.mats || [], fase.idiomas || null, fase.min || null].concat(fase.porVez ? [fase.prontas || [], fase.porVez] : []);
     if(d.folga) f.g = d.folga;
     if(d.evento) f.e = d.evento;
     const hs = a && a.grade ? PE.horasDe(a, d) : [];   // as horas que valiam: a semana pode mudar depois, e o dia que passou não
@@ -945,7 +974,7 @@
       const r = a.reg[k], d = PE.diaFechado(k, r, a), f = r.foto.f, rf = f && f[1] === 'retafinal';
       const u = est.fases.filter(function(x){ return rf ? x.tipo === 'retafinal' && x.nome === f[0] : x.tipo !== 'retafinal'; }).slice(-1)[0];
       est.dias.push(d); est.fechados++; est.desde = diaSeg(k);
-      if(f){ if(u && u.nome === f[0] && u.tipo === f[1]) u.fim = k; else est.fases.push(Object.assign({ nome: f[0], tipo: f[1], ini: k, fim: k, mats: f[3] || [] }, f[2] ? { ciclo: f[2] } : {}, f[4] ? { idiomas: f[4] } : {}, f[5] ? { min: f[5] } : {}, rf ? { pausa: true } : {})); }
+      if(f){ if(u && u.nome === f[0] && u.tipo === f[1]) u.fim = k; else est.fases.push(Object.assign({ nome: f[0], tipo: f[1], ini: k, fim: k, mats: f[3] || [] }, f[2] ? { ciclo: f[2] } : {}, f[4] ? { idiomas: f[4] } : {}, f[5] ? { min: f[5] } : {}, f[7] ? { prontas: f[6], porVez: f[7] } : {}, rf ? { pausa: true } : {})); }
       d.sessoes.forEach(function(s){ s.itens.forEach(function(it){
         const t = it.t, id = t.id, w = est.quando[id];
         if(w) w.fim = k; else est.quando[id] = { ini: k, fim: k };
@@ -1088,6 +1117,59 @@
     const ultF = est.fechados ? (a.reg[PE.fechadoAte(a)].foto || {}).r || {} : {}, compasso = ultF.x || {}, mesmas = ultF.k === PE.chaveRespostas(a);
     plano.compasso = {};
     const simulados = function(ini, cada, n){ const ev = {}; let d = M.D(ini); while(d.getDay() !== diaLongo) d = M.soma(d, 1); for(let i = 0; i < n; i++){ ev[M.iso(M.soma(d, cada * i))] = { sig: 'SIM', txt: 'Simulado' }; } return ev; };
+    // uma etapa por vez: as matérias da vez, cada uma com a revisão dela no fim da própria fila. A etapa acaba quando uma
+    // das matérias da vez acaba (estudo e revisão), e a próxima da fila entra na seguinte
+    function emSequencia(){
+      const fila = PE.filaSeq(a).filter(tem), pt = ['LP', 'LPL', 'RED'].filter(tem), k = plano.porVez = +a.porVez || (PE.ehEtapa(ult) && ult.porVez) || PE.porVez(a), n0 = Math.max(1, fila.length - k + 1), fr = Object.assign({}, fl); plano.revSeq = {};
+      // como no último ciclo, as duas últimas da fila e a redação não têm revisão própria: logo depois delas vem a revisão geral.
+      // Os textos inteiros das discursivas também ficam para a revisão geral, como no integrado (a semana não muda no meio da etapa)
+      const diretas = fila.slice(-2).concat('RED');
+      fila.concat(pt).forEach(function(s){
+        const rv = diretas.indexOf(s) >= 0 ? [] : M.filaRevisao(s, (fl._ja[s] || []).concat(fl[s]), fl._an[s] ? fl._an[s].pesos : [], 0.12, { cheias: false, disc: a.ritmo.disc });
+        revisadas[s] = plano.revSeq[s] = rv; fr[s] = fl[s].concat(rv);
+      });
+      // a revisão do fim do bloco ocupa sessões inteiras; o tamanho de referência delas sai da semana-tipo da fila, igual em
+      // todas as etapas (a matéria atravessa mais de uma, e a conta dela não pode mudar no meio)
+      const tipo = fila.slice(0, k).concat(pt.slice(0, 1)), ses = [];
+      M.semanaModelo(Object.assign({}, cfg, { blocosPresos: null, materias: pesos(a, tipo) })).forEach(function(d){ d.forEach(function(x){ if(!x.fixo) ses.push(x.min); }); });
+      const med = Math.max(30, ses.length ? Math.round(ses.reduce(function(x, m){ return x + m; }, 0) / ses.length / 5) * 5 : 90);
+      fila.concat(pt).forEach(function(s){ fl[s].forEach(function(t){ if(t.tipo === 'revbloco') t.min = t.dias * med; }); });
+      // a semana de uma etapa. Com alguma matéria pronta, ela ganha a revisão das que já terminaram (quem não usa flashcards já
+      // tem a revisão da semana, e as prontas entram nela)
+      const semanaDa = function(n, ms, antes){
+        const rs = cfg.revSemana || {}, cfgE = Object.assign({}, cfg, { semanaChave: chaveSem('e' + n, ms.filter(function(s){ return antes.indexOf(s) < 0; }), cfg.idiomasRodizio) }, antes.length && rs.dia != null ? { revSemana: { dia: rs.dia, min: Math.max(rs.min || 0, PE.revProntas(a)) } } : {});
+        const ps = pesos(a, ms); return { cfg: cfgE, ps: ps, sem: M.semanaModelo(Object.assign({}, cfgE, { sessaoInteira: inteira(fl, ms), materias: ps })) };
+      };
+      est.fases.filter(PE.ehEtapa).forEach(function(f){ const w = semanaDa(f.ciclo, f.mats.filter(tem), f.prontas || []); plano.semanas.push({ nome: f.nome, ciclo: f.ciclo, mats: w.ps, sem: w.sem, idiomas: cfg.idiomasRodizio }); });
+      if(noFinal) return;
+      const resta = function(s){ return fr[s].some(function(t){ return t.min > 0 && !est.feitas[t.id]; }); };
+      let prontas = (ult && ult.prontas || []).filter(function(s){ return fila.indexOf(s) >= 0; });
+      let segue = false;   // só o primeiro trecho pode continuar uma etapa que já vinha
+      for(let guarda = 0; guarda < 40 && !acabou(); guarda++){
+        // a matéria que já tinha acabado e ganhou tarefa de novo (um "não deu", uma unidade nova) volta a mais, sem tirar o lugar de ninguém
+        const uE = est.fases.filter(function(f){ return f.tipo !== 'retafinal'; }).slice(-1)[0], daVez = PE.ehEtapa(uE) && !segue ? fila.filter(function(s){ return uE.mats.indexOf(s) >= 0 && (uE.prontas || []).indexOf(s) < 0 && prontas.indexOf(s) < 0; }) : [];
+        // uma da vez já acabou, e a etapa pode estar esperando a outra, que acaba na mesma semana (quem decide é o motor)
+        const espera = daVez.some(resta) && daVez.some(function(s){ return !resta(s); }); segue = true;
+        if(!espera) prontas = prontas.concat(fila.filter(function(s){ return prontas.indexOf(s) < 0 && !resta(s); }));
+        const vez = espera ? daVez : fila.filter(function(s){ return prontas.indexOf(s) < 0; }).slice(0, k), volta = prontas.filter(resta);
+        const ultima = !espera && fila.length - prontas.length <= k, u = est.fases.filter(function(f){ return f.tipo !== 'retafinal'; }).slice(-1)[0], ja = PE.ehEtapa(u) ? u.mats : [];
+        // é a mesma etapa enquanto ninguém entra e ninguém sai no meio (na última, as matérias acabam uma a uma)
+        const mesma = ja.length > 0 && vez.every(function(s){ return ja.indexOf(s) >= 0; }) && ja.every(function(s){ return fila.indexOf(s) < 0 || vez.indexOf(s) >= 0 || prontas.indexOf(s) >= 0; }), n = est.fases.reduce(function(x, f){ return Math.max(x, f.ciclo || 0); }, 0) + (mesma ? 0 : 1);
+        // Português em paralelo: a gramática desde o começo, as provas antigas no 2º terço da fila e a redação no último (ou
+        // antes, se a parte anterior já acabou). A parte nova entra quando uma etapa começa, nunca no meio: refeito num dia
+        // qualquer da etapa, o plano tem de dar o mesmo
+        const parte = pt.filter(function(s, i){ return resta(s) && (mesma && !ultima ? ja.indexOf(s) >= 0 : !vez.length || !pt.slice(0, i).some(resta) || Math.floor(i * n0 / pt.length) <= Math.min(prontas.length, n0 - 1)); });
+        const mats = vez.concat(volta, parte); if(!mats.length) break;
+        const nome = mesma ? u.nome : 'Etapa ' + (est.fases.filter(PE.ehEtapa).length + 1), todas = mesma ? u.mats.concat(mats.filter(function(s){ return u.mats.indexOf(s) < 0; })) : mats;
+        const antes = mesma ? u.prontas || [] : prontas.slice(), w = semanaDa(n, todas, antes), cfgE = w.cfg;
+        const ini = est.desde, p = M.projetar(cfgE, fr, w.sem, ini, Object.assign({}, opt0, estado(), { mats: todas }, ultima ? {} : { ateUma: vez }));
+        if(!p.dias.length){ if(espera) continue; break; }
+        if(mesma) plano.semanas = plano.semanas.filter(function(x){ return x.ciclo !== n; });
+        plano.semanas.push({ nome: nome, ciclo: n, mats: w.ps, sem: w.sem, idiomas: cfg.idiomasRodizio });
+        fase({ nome: nome, tipo: 'estudo', ciclo: n, ini: ini, fim: p.fim, mats: todas, prontas: antes, porVez: k, idiomas: cfg.idiomasRodizio }, p);
+        junta(p); if(ultima) break;
+      }
+    }
     if(a.modo === 'integrado'){
       const mats = ['HB', 'HM', 'PI', 'GEO', 'ECO', 'DIR', 'DIP', 'LP', 'LPL', 'RED'].filter(tem);
       const ps = pesos(a, mats), sem = M.semanaModelo(Object.assign({}, cfg, { semanaChave: chaveSem('int', PE.matsDoPlano(a), cfg.idiomasRodizio), sessaoInteira: inteira(fl, mats), materias: ps }));
@@ -1095,7 +1177,8 @@
       const ini = est.desde, p = M.projetar(cfg, fl, sem, ini, Object.assign({}, opt0, estado(), { mats: mats, eventos: comProva(simulados(M.iso(M.soma(M.D(a.inicio), 21)), 28, 60)) }));
       plano.semanas.push({ nome: 'Estudo integrado', mats: ps, sem: sem });
       if(!noFinal){ fase({ nome: 'Estudo integrado', tipo: 'estudo', ini: ini, fim: p.fim, mats: mats }, p); junta(p); }
-    } else {
+    } else if(a.modo === 'sequencia')emSequencia();
+    else {
       // v4: os ciclos da Ubique ou os que a pessoa montou (1 a 6, com nome e as matérias que ela quiser,
       // idiomas inclusive). Português (LP) dividido como no Ciclo Ubique: gramática e itens, depois as provas
       // antigas (LPL), depois a redação (RED), pelos ciclos em que a pessoa pôs Português.
@@ -1162,7 +1245,7 @@
         const velha = est.fases.find(function(f){ return f.ciclo === c.n && f.nome === c.nome; }), iniC = velha ? velha.ini : est.desde;
         let x = corre(1); const nat = x.fim;
         if(nat) plano.cicloNat[c.n] = PE.difDias(iniC, nat) + 1;
-        const quer = !corte && a.modo !== 'integrado' ? PE.diasDur((a.cicloDur || {})[c.n]) : null;
+        const quer = !corte ? PE.diasDur((a.cicloDur || {})[c.n]) : null;
         if(quer && nat){
           const alvo = M.iso(M.soma(M.D(iniC), quer - 1)), resta = Math.max(3, PE.difDias(est.desde, alvo) + 1);
           let k = 1, melhor = null, lo = 0.03, hi = 12, firme = false;
@@ -1200,7 +1283,7 @@
     const psF = mf.map(function(s){ return { sig: s, peso: Math.max(0.3, ff[s].reduce(function(x, t){ return x + t.min; }, 0) / 900) }; });
     const semF = M.semanaModelo(Object.assign({}, cfg, { semanaChave: chaveSem('final', [], cfg.idiomasRodizio), sessaoInteira: inteira(ff, mf), materias: psF }));
     const iniF = est.desde, pf = M.projetar(cfg, ff, semF, iniF, Object.assign({}, opt0, estado(), { mats: mf, eventos: comProva(simulados(noFinal ? ult.ini : iniF, 7, 30)) }));
-    const nF = a.modo === 'integrado' ? 2 : PE.ciclosDe(a).length + 1, nomeF = 'Revisão geral';   // v5: a reta final agora depende do edital (PE.retaFinal); o fim da temporada é a revisão geral
+    const nF = a.modo === 'integrado' ? 2 : a.modo === 'sequencia' ? est.fases.reduce(function(x, f){ return Math.max(x, f.tipo === 'final' ? 0 : f.ciclo || 0); }, 0) + 1 : PE.ciclosDe(a).length + 1, nomeF = 'Revisão geral';   // v5: a reta final agora depende do edital (PE.retaFinal); o fim da temporada é a revisão geral
     plano.semanas.push({ nome: nomeF + ' · tudo e simulados', ciclo: nF, mats: psF, sem: semF });
     fase({ nome: nomeF, tipo: 'final', ciclo: nF, ini: iniF, fim: pf.fim, mats: mf }, pf);
     junta(pf);
@@ -1367,7 +1450,7 @@
   // As respostas que mandam no desenho do plano. Quando uma delas muda com o plano em andamento, os dias que já
   // passaram ficam como estão (a._epocas) e o plano novo vale de hoje em diante.
   const RESPOSTAS = ['planoModo', 'duracao', 'cicloDur', 'modo', 'grade', 'porDia', 'semanaIni', 'ciclosModo', 'ciclosMeus', 'materias', 'falcon', 'banco', 'cursos', 'livros', 'material',
-    'niveis', 'idiomaProva', 'discModo', 'questoesPrep', 'qAntes', 'flash', 'cartoes', 'segCarta', 'flashQuando', 'formacao', 'graduacao', 'provas', 'ponto', 'estudado', 'voltaModo', 'feitos', 'diagRes', 'diagTema', 'diagAplicado', 'ajusteDir', 'manutencao', 'pesoCai', 'moverExtra', 'teste', 'blocos'];
+    'niveis', 'idiomaProva', 'discModo', 'questoesPrep', 'qAntes', 'flash', 'cartoes', 'segCarta', 'flashQuando', 'formacao', 'graduacao', 'provas', 'ponto', 'estudado', 'voltaModo', 'feitos', 'diagRes', 'diagTema', 'diagAplicado', 'ajusteDir', 'manutencao', 'pesoCai', 'moverExtra', 'teste', 'blocos', 'porVez', 'filaSeq'];
   PE.fotoRespostas = function(a){
     const f = {}; RESPOSTAS.forEach(function(k){ if(a[k] !== undefined && a[k] !== null) f[k] = copia(a[k]); });
     if(f.cursos) f.cursos.forEach(function(c){ delete c.capa; });
@@ -1476,7 +1559,7 @@
           const t = it.t;
           if(vis[t.id]){ if(it.min){ vis[t.id].resta += it.min; vis[t.id].partes++; vis[t.id].ate = d.data; } return; }
           if(t.tipo === 'marco' || ja[t.id] || !it.min) return;
-          if(!daFila[t.id] && !(d.data <= fase.fim && fase.tipo !== 'estudo')) return;   // a revisão de um ciclo que ainda não começou não se adianta
+          if(!daFila[t.id] && !(d.data <= fase.fim && (fase.tipo !== 'estudo' || PE.ehEtapa(fase)))) return;   // a revisão de um ciclo que ainda não começou não se adianta
           if(d.data === hoje && it.fim) return;   // o que é de hoje e acaba hoje se marca na própria tarefa
           const inteiro = { t: t, min: t.min, de: 0, ate: t.min, fim: true }, x = t.un && DA_UNIDADE[t.tipo] ? null : PE.textoItem(inteiro);
           const u = t.un ? PE.unReal(t.sig, t.un) : null, ls = x ? null : linhasDe(inteiro);
@@ -1507,7 +1590,7 @@
   PE.cicloDurOps = function(){ return [{ n: 6, u: 'semanas' }, { n: 2, u: 'meses' }, { n: 3, u: 'meses' }, { n: 4, u: 'meses' }, { n: 5, u: 'meses' }, { n: 6, u: 'meses' }, { n: 8, u: 'meses' }, { n: 10, u: 'meses' }, { n: 12, u: 'meses' }]; };
   PE.cicloDurInfo = function(a, P){
     P = P || PE.P;
-    if(a.modo === 'integrado') return [];
+    if(a.modo !== 'ciclos') return [];
     return PE.ciclosDe(a).map(function(c){
       const fs = P.fases.filter(function(f){ return f.ciclo === c.n && (f.tipo === 'estudo' || f.tipo === 'revisao'); });
       if(!fs.length) return null;
@@ -1642,6 +1725,7 @@
     if(s.sig === 'FC') return { titulo: 'Flashcards' + onde + (s.parte === 1 ? ' · aquecimento' : ''), det: (a.flash === 'anki' ? a.cartoes + ' cartões, em média ' + a.segCarta + ' s cada' : 'a pilha de hoje (o tempo acompanha a pilha)') + (s.parte === 1 ? '; os que vencem hoje e os novos de ontem' : '') + '. ' + PE.textoFolgaFC(a) };
     if(s.curso){ const c = PE.cursoDe(a, s.sig); return { titulo: PE.NOME[s.sig] + ' · a aula da semana do curso', det: 'a aula da semana' + (c ? ' de ' + c.nome + (c.empresa ? ' (' + c.empresa + ')' : '') : '') + ' e as atividades dela' }; }
     if(s.sig === 'EVO') return { titulo: 'Evocação · folha em branco', det: 'de memória primeiro, o Caderno só para conferir', linhas: dia ? PE.roteiroDia(dia, s) : [] };
+    if(s.sig === 'REV' && dia && PE.A().flash !== 'nao' && PE.prontasEm(dia.data).length) return { titulo: 'Revisão das matérias que você já terminou', det: 'um tema de cada, em rodízio, para nenhuma ficar meses sem contato', linhas: PE.roteiroSemana(dia, s) };
     if(s.sig === 'REV') return { titulo: 'Revisão da semana', det: 'a lista desta semana, do resultado mais baixo para o mais alto: siga na ordem', linhas: dia ? PE.roteiroSemana(dia, s) : [] };
     if(s.sig === 'CACD'){ const e = dia.evento; return { titulo: e.txt, det: 'dia de prova: sem estudo' + (PE.provaDe(e.ano) && PE.provaDe(e.ano).oficial ? '' : ' (data estimada)') }; }
     if(s.sig === 'SIM'){ const e = dia.evento; return { titulo: e.txt + (e.inedito ? ' (inédito)' : ''), det: e.inedito ? 'prova inteira, no horário da prova; depois o Raio-X' : 'você já viu ' + e.visto + '% dos itens desta prova nos temas; ela serve como treino de tempo e de prova inteira' }; }
@@ -1856,16 +1940,30 @@
     return l.length > 1 ? [[peso, 'ligar', 'Ligar os temas: ' + lista(l.map(aspas)), 'escreva um parágrafo: o que um explica do outro e o que acontecia ao mesmo tempo']]
       : l.length ? [[peso, 'ligar', 'Fechar ' + aspas(l[0]) + ' em cinco linhas', 'sem olhar: a ideia central, duas datas ou conceitos e por que isso cai na prova']] : [];
   };
+  // "Em sequência": as matérias que já terminaram voltam toda semana, em rodízio. Duas por semana, um tema de cada, começando
+  // pelos de resultado mais baixo
+  PE.prontasEm = function(k){ const f = (PE.P.fases || []).find(function(x){ return PE.ehEtapa(x) && x.ini <= k && x.fim >= k; }); return (f && f.prontas) || []; };
+  function temasProntas(k){
+    const pr = PE.prontasEm(k); if(!pr.length) return [];
+    const sem = Math.floor(PE.difDias(PE.P.dias[0].data, k) / 7), T = piorPrimeiro(juntaTemas(estudados(PE.P.dias[0].data, menos(k, 1)))), n = Math.min(2, pr.length), out = [];
+    for(let i = 0; i < n; i++){
+      const j = (sem * n + i) % pr.length, l = T.filter(function(x){ return x.sig === pr[j]; });
+      if(l.length) out.push(l[Math.floor((sem * n + i) / pr.length) % l.length]);
+    }
+    return out;
+  }
   // a revisão da semana: os temas dos últimos 7 dias, o diário, os itens errados, um tema antigo e a ligação
   PE.roteiroSemana = function(dia, s){
-    const a = PE.A(), R = PE.ADM.revisao, k = dia.data, min = s.min, l = piorPrimeiro(juntaTemas(estudados(menos(k, 7), menos(k, 1)))), n = Math.max(1, Math.min(R.maxTemas, Math.floor(min * 0.45 / R.minTema)));
+    const a = PE.A(), R = PE.ADM.revisao, k = dia.data, min = s.min, pr = temasProntas(k);
+    if(pr.length && a.flash !== 'nao') return passosDe(evocar(pr, 60, pr.length).concat(refazer(pr, 40)), min);
+    const l = piorPrimeiro(juntaTemas(estudados(menos(k, 7), menos(k, 1)))), n = Math.max(1, Math.min(R.maxTemas, Math.floor(min * 0.45 / R.minTema)));
     if(!l.length) return passosDe([[1, 'diario', 'Diário do desconhecimento: as dúvidas em aberto', 'resolva uma por uma; ' + duvidas(a)], [2, 'evocar', 'Folha em branco do que você estudou até aqui', COMO]], min);
     const vem = l.slice(0, n), resto = l.slice(n), vistos = {}; l.forEach(function(x){ vistos[x.k] = true; });
     const velhos = R.antigos > 0 ? juntaTemas(estudados(PE.P.dias[0].data, menos(k, 21))).filter(function(x){ return !vistos[x.k] && x.fim; }) : [], sem = Math.floor(PE.difDias(PE.P.dias[0].data, k) / 7);
-    const ant = velhos.length ? velhos[sem % velhos.length] : null;
+    const ant = pr.length ? null : velhos.length ? velhos[sem % velhos.length] : null;
     return passosDe([[12, 'diario', 'Diário do desconhecimento: as dúvidas que você anotou na semana', 'resolva uma por uma; ' + duvidas(a)]].concat(evocar(vem, 44, n), refazer(vem, 20),
       resto.length ? [[10, 'questoes', 'Questões dos outros temas da semana: ' + lista(resto.slice(0, 5).map(aspas)), 'alguns itens de cada; o que errar vai para o diário']] : [],
-      ant ? [[8, 'antigo', 'Um tema mais antigo: ' + ant.rot, 'estudado há ' + PE.semanas(PE.difDias(ant.fim, k) / 7) + ': só o esqueleto, em voz alta; se travar, ponha no diário']] : [], ligar(vem, 8)), min);
+      ant ? [[8, 'antigo', 'Um tema mais antigo: ' + ant.rot, 'estudado há ' + PE.semanas(PE.difDias(ant.fim, k) / 7) + ': só o esqueleto, em voz alta; se travar, ponha no diário']] : [], pr.map(function(x){ return [10, 'antigo', 'Uma matéria que você já terminou: ' + x.rot, 'de memória, em voz alta, e 5 itens no fim; se travar, ponha no diário']; }), ligar(vem, 8)), min);
   };
   // a evocação do começo do dia (quem não usa flashcards): os temas do último dia de estudo
   PE.roteiroDia = function(dia, s){

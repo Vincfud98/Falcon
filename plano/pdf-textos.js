@@ -39,7 +39,7 @@ window.PlanoPdfTextos = {
   carta: [
     '{nome}, que bom ter você aqui.',
     'Este é o seu plano de estudos para o CACD. Ele nasceu do que você nos contou no formulário: o seu tempo, a sua semana, o que você já estudou, o que você tem em mãos e o que preocupa você. {revisao} É por isso que ele não é igual ao de mais ninguém.',
-    'O plano segue o método que o diplomata Marcílio Falcão ensina há anos aos alunos do Grupo Ubique: poucas matérias por vez, cada uma dividida em blocos com prazo, revisão no fim de cada bloco e de cada ciclo, escrita desde o primeiro mês e idiomas toda semana, em blocos de cerca de 1 hora, com o contato de todo dia nos flashcards. Não é uma lista de leituras: é o mapa do que fazer, como fazer e quando fazer.',
+    'O plano segue o método que o diplomata Marcílio Falcão ensina há anos aos alunos do Grupo Ubique: poucas matérias por vez, cada uma dividida em blocos com prazo, revisão no fim de cada bloco e de cada {parte}, escrita desde o primeiro mês e idiomas toda semana, em blocos de cerca de 1 hora, com o contato de todo dia nos flashcards. Não é uma lista de leituras: é o mapa do que fazer, como fazer e quando fazer.',
     'Uma coisa importante antes de começar: o plano anda pelos dias em que você estuda, não pelo calendário. Se uma semana for difícil, nada se perde. As tarefas esperam por você, e as datas se refazem sozinhas. O que pedimos é constância, não perfeição.',
     'Nas próximas páginas eu explico como ler o plano, por que ele foi montado deste jeito e o que fazer quando algo sair do previsto. Leia com calma uma vez. Depois, o seu dia a dia fica na Falcon, na página Rotina, e este documento vira o seu guia de consulta.',
     'Sempre que quiser conversar sobre o plano, é só marcar um horário comigo. Conte comigo nesse caminho.'
@@ -60,7 +60,7 @@ window.PlanoPdfTextos = {
     intro: 'O plano tem três partes. Você não precisa decorar nada: a Falcon mostra, todo dia, o que fazer.',
     partes: [
       ['O porquê', 'As primeiras páginas explicam as escolhas: o que você nos contou, o tempo que a preparação costuma levar, o que você vai conseguir com este plano, a diferença entre estudar bem e estar competitivo, e o método.'],
-      ['O mapa', 'Depois vêm os ciclos e, logo em seguida, a sua semana em cada um; a ordem das atividades no dia; o peso de cada matéria na prova; uma ficha por matéria e, ao lado delas, o período de estudo, com as datas de cada módulo, capítulo e unidade; e o cronograma num gráfico só.'],
+      ['O mapa', 'Depois vêm {asPartes}; a ordem das atividades no dia; o peso de cada matéria na prova; uma ficha por matéria e, ao lado delas, o período de estudo, com as datas de cada módulo, capítulo e unidade; e o cronograma num gráfico só.'],
       ['O dia a dia', 'Por fim, a rotina das próximas duas semanas, dia por dia, com o horário de cada tarefa; as revisões; as técnicas que você escolheu; e o que fazer quando a vida acontece.']
     ],
     regras: [
@@ -76,7 +76,7 @@ window.PlanoPdfTextos = {
     titulo: 'Quanto tempo leva',
     calma: [
       'Quem já chega com os idiomas, com leitura e escrita treinadas ou com familiaridade com as matérias encurta esse caminho. E quem começa do zero também tem uma vantagem real: não carrega vícios de estudo, não precisa desaprender nada e pode fazer certo desde o primeiro dia.',
-      'O plano não promete prazo. Ele mostra onde você está e quanto o seu ritmo projeta. A cada ciclo, com os seus dados de verdade, a projeção fica mais precisa.'
+      'O plano não promete prazo. Ele mostra onde você está e quanto o seu ritmo projeta. A cada {trecho}, com os seus dados de verdade, a projeção fica mais precisa.'
     ],
     mitosAbre: 'Os próprios aprovados listaram, no guia, os mitos que atrapalharam:',
     viradaAbre: 'E o que mais citaram como ponto de virada', viradaFlash: 'O plano já começa com os dois.'
@@ -115,6 +115,12 @@ window.PlanoPdfTextos = {
     regra: 'Não use todas ao mesmo tempo. Quando você está começando, as mais simples funcionam melhor, e não vale gastar mais tempo aprendendo ferramentas do que estudando.'
   },
 
+  // as palavras que mudam com o jeito do plano: {parte}, {trecho}… nos textos deste arquivo (PE.PDF_TXT troca)
+  jeito: {
+    ciclos: { parte: 'ciclo', trecho: 'ciclo', asPartes: 'os ciclos e, logo em seguida, a sua semana em cada um', AsPartes: 'Os ciclos', revParte: 'A revisão do ciclo: alguns dias só de revisão e questões, sem leituras novas.', oQueTroca: 'a duração de um ciclo', outra: 'um ciclo novo' },
+    sequencia: { parte: 'matéria', trecho: 'etapa', asPartes: 'a fila das matérias, em etapas, e, logo em seguida, a sua semana em cada uma', AsPartes: 'As etapas', revParte: 'A revisão da matéria que acabou: alguns dias para reconstruir de memória e refazer questões. Depois, ela volta toda semana, numa revisão curta, em rodízio com as outras que já terminaram.', oQueTroca: 'a fila das matérias', outra: 'a próxima matéria' }
+  },
+
   // ── por que ciclos (R7, R8, R12-R17, R44; plano da Andrea) ──
   ciclos: {
     titulo: 'Por que ciclos',
@@ -132,12 +138,21 @@ window.PlanoPdfTextos = {
       'O seu plano é integrado: todas as matérias andam juntas, alternando na semana. O Marcílio recomenda esse formato para quem já percorreu o edital pelo menos uma vez e tem muitas horas por dia (ele fala em mais de seis).',
       'A vantagem é não deixar nenhuma matéria parada por meses. O cuidado é não deixar nenhuma andar devagar demais: por isso cada matéria tem a sua cota de horas na semana, conforme o peso dela na prova e o seu desempenho nas provas que você já fez.'
     ],
+    tituloSeq: 'Por que em sequência',
+    sequencia: [
+      'O seu plano anda em sequência: {n} matérias por vez, em fila. Quando uma termina, ela é revisada e a próxima da fila entra no lugar, sem esperar as outras.',
+      'É o mesmo princípio dos ciclos, o de estudar poucas matérias por vez, a fundo, com um passo mais contínuo: cada matéria leva o tempo de que precisa, e o fim de cada uma abre espaço para a seguinte.',
+      'A ordem da fila é a que está no seu formulário; a sugerida começa pelas duas Histórias, que pedem muita leitura e dão base para o resto. Se quiser mudar a ordem ou quantas andam juntas, use o botão "Ajustar o plano", em Meu plano.',
+      'Português, Inglês e o seu segundo idioma andam em paralelo, ao lado da fila. Idioma não se estuda em bloco: se aprende um pouco todo dia.'
+    ],
+    revisaoSeq: 'Cada matéria termina com a revisão dela: reconstruir de memória, refazer os itens errados e fechar o que ficou pendente. Depois disso ela não some: as que já terminaram voltam toda semana, numa revisão curta, em rodízio. No fim vem a revisão geral, com a revisão dirigida de todas as matérias e um simulado por semana; as duas últimas da fila vão direto para ela.',
     revisao: 'Entre um ciclo e outro há uma revisão do ciclo: alguns dias só para revisar o que foi estudado, fechar pendências e fazer questões. Não é hora de leituras novas. No fim vem a revisão geral, com a revisão dirigida de todas as matérias e um simulado por semana.',
     objetivos: {
       1: 'Formar a base: as duas Histórias e a Gramática, que pedem muita leitura e sustentam o resto.',
       2: 'O mundo de hoje: Geografia, Política Internacional, Direito Interno e as leituras brasileiras.',
       3: 'Fechar o edital com Economia, Direito Internacional e a redação, com menos matérias para sobrar tempo de revisão.',
       4: 'A revisão geral: revisão dirigida de todas as matérias, discursivas inteiras e um simulado por semana.',
+      sequencia: 'Poucas matérias por vez, em fila: a que termina é revisada e dá lugar à próxima.',
       integrado: 'Todas as matérias juntas, alternando na semana, cada uma com a sua cota de horas.',
       revisao: 'Revisar o ciclo: reconstruir de memória, refazer os itens errados e fechar o que ficou pendente. Sem leituras novas.'
     }
@@ -174,7 +189,7 @@ window.PlanoPdfTextos = {
       ['No fim de cada sessão', 'Alguns minutos com perguntas rápidas sobre o que acabou de estudar.'],
       ['No fim do dia', 'Até 20 minutos para contar a si mesmo o que aprendeu e, se você usa, os flashcards.'],
       ['No fim de cada bloco', 'De 1 a 3 dias para rever o caderno e os flashcards. Depois, todas as questões de prova do bloco, também as já resolvidas.'],
-      ['No fim de cada ciclo', 'A revisão do ciclo: alguns dias só de revisão e questões, sem leituras novas.'],
+      ['No fim de cada {parte}', '{revParte}'],
       ['Na revisão geral', 'A última fase do plano é de revisão de todas as matérias, com simulados.']
     ],
     semanal: 'Como você não usa flashcards, a sua semana tem também uma revisão da semana, com a lista pronta dos temas que voltam.',
@@ -200,9 +215,9 @@ window.PlanoPdfTextos = {
       ['Estudei a mais', 'Use "Adiantar": marque como feito o que ainda viria, a unidade inteira, se quiser. O plano encurta e não repete a tarefa.'],
       ['Fiquei doente', 'Use "Pausar o plano" com o motivo. Se você ficar cinco dias de cama, por exemplo, o plano para nesses dias e, na volta, recomeça exatamente de onde parou; as datas andam cinco dias de estudo. Se você usa flashcards, a volta começa só com a revisão dos cartões, sem cards novos, até a pilha baixar.'],
       ['Mudou a minha semana', 'Mudou de emprego, ganhou ou perdeu horas? Atualize a grade da semana. O plano refaz as datas da mudança em diante, sem apagar o que já foi feito.'],
-      ['Quero mudar de rumo', 'Troque o prazo, o ritmo ou a duração de um ciclo quando quiser. A mudança vale daquele dia em diante, o que você já fez continua feito, e o Cronograma guarda a marca.'],
+      ['Quero mudar de rumo', 'Troque o prazo, o ritmo ou {oQueTroca} quando quiser. A mudança vale daquele dia em diante, o que você já fez continua feito, e o Cronograma guarda a marca.'],
       ['Saiu o edital', 'Se você ainda não passou pelo edital inteiro, siga o plano e faça a prova por experiência. A mudança de rotina pós-edital é para quem já está competitivo.'],
-      ['Não passei', '{naoPassei} Os aprovados contam o que ajudou: pausar e voltar, e revisar os erros antes de começar um ciclo novo.']
+      ['Não passei', '{naoPassei} Os aprovados contam o que ajudou: pausar e voltar, e revisar os erros antes de começar {outra}.']
     ],
     datasAbre: 'As datas que você nos deu já estão fora do plano:',
     feriados: { nao: 'Você não estuda nos feriados nacionais: eles já estão fora do plano.', sim: 'Você estuda nos feriados: eles contam como dias normais.', alguns: 'Você estuda só em alguns feriados: {lista}. Os outros já estão fora do plano.' }
@@ -320,9 +335,9 @@ window.PlanoPdfTextos = {
   // ── contatos e fecho ──
   contatos: {
     titulo: 'Acompanhamento e contatos',
-    andrea: 'A diretora pedagógica acompanha o seu plano. Marque um horário quando quiser conversar sobre ele: ao fim de cada ciclo, quando a sua vida mudar, ou quando alguma coisa não estiver funcionando.',
+    andrea: 'A diretora pedagógica acompanha o seu plano. Marque um horário quando quiser conversar sobre ele: ao fim de cada {trecho}, quando a sua vida mudar, ou quando alguma coisa não estiver funcionando.',
     onde: [
-      ['Meu plano', 'Os ciclos, as matérias e os pesos; o botão "Baixar em PDF" gera este documento de novo.'],
+      ['Meu plano', '{AsPartes}, as matérias e os pesos; o botão "Baixar em PDF" gera este documento de novo.'],
       ['Cronograma', 'O gráfico de todas as matérias, com cada bloco e cada unidade; clique numa barra para ver os dias.'],
       ['Rotina', 'O dia de hoje e os próximos, com as tarefas para marcar: Feito, Feito em parte ou Não deu.'],
       ['Ajustar o plano', 'Datas suas, pausa, flashcards, técnicas e o teste de ritmo.']

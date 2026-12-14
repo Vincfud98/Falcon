@@ -153,7 +153,7 @@
       ['Só algumas matérias', L.filter(function(a){ return a.materias; }).length + ' de ' + L.length, 'planos de uma parte do edital'],
       ['Já fizeram a prova', L.filter(function(a){ return PE.fezProva(a); }).length + ' de ' + L.length, L.filter(function(a){ return PE.temDiag(a); }).length + ' começam pelo diagnóstico'],
       ['Já vinham estudando', L.filter(function(a){ return a.ponto === 'meio' || a.ponto === 'volta'; }).length + ' de ' + L.length, 'o plano segue de onde estavam'],
-      ['Em ciclos', L.filter(function(a){ return a.modo === 'ciclos'; }).length + ' de ' + L.length, 'o resto, integrado']
+      ['Em ciclos', L.filter(function(a){ return a.modo === 'ciclos'; }).length + ' de ' + L.length, L.filter(function(a){ return a.modo === 'sequencia'; }).length + ' em sequência; o resto, integrado']
     ].map(function(c){ return '<div class="perf-summary-card"><span class="perf-summary-label">' + c[0] + '</span><span class="perf-summary-value">' + c[1] + '</span><span class="perf-summary-sub">' + c[2] + '</span></div>'; }).join('') + '</section>';
     h += '<div class="sl-grade-2 sl-sec">' + barras('Técnicas escolhidas', 'quantos alunos usam', cont(function(a){ return Object.keys(a.tecnicas || {}).filter(function(x){ return a.tecnicas[x]; }).map(nomeT); })) +
       barras('Flashcards', 'onde', cont(function(a){ return [a.flash === 'nao' ? 'não usa' : PE.NOME_FLASH[a.flash || 'falcon']]; })) + '</div>';
@@ -258,10 +258,10 @@
       ['Como consegue os livros', (a.aquisicao || []).length ? esc(a.aquisicao.map(function(k){ return ROT.aquisicao[k] || k; }).join('; ')) : '<span class="pe-mute">não respondeu</span>'], ['Para o resto', esc(a.material || '')]]) +
       (cursos ? '<span class="pe-rot" style="display:block;margin-top:.9rem">Cursos de fora</span><ul class="pe-lista">' + cursos + '</ul>' : '') + (livros ? '<span class="pe-rot" style="display:block;margin-top:.9rem">Livros</span><ul class="pe-livros">' + livros + '</ul>' : '') + aberto('materiais'));
     const tecs = Object.keys(a.tecnicas || {}).filter(function(x){ return a.tecnicas[x]; }).map(function(id){ const t = D.TECNICAS.lista.find(function(x){ return x.id === id; }); return t ? t.nome : id; });
-    const cic = a.modo !== 'ciclos' ? null : a.ciclosModo === 'meus' ? ['Os ciclos dele', '<ol class="pe-vb-ciclos">' + (a.ciclosMeus || []).map(function(c){ return '<li><b>' + esc(c.nome) + '</b>: ' + esc(c.mats.join(', ') || 'sem matéria') + '</li>'; }).join('') + '</ol>'] : ['Ciclos', esc(ROT.ciclosModo.ubique)];
+    const cic = a.modo === 'sequencia' ? ['A fila das matérias', '<ol class="pe-vb-ciclos">' + PE.filaSeq(a).map(function(x){ return '<li>' + esc(PE.NOME[x]) + '</li>'; }).join('') + '</ol>'] : a.modo !== 'ciclos' ? null : a.ciclosModo === 'meus' ? ['Os ciclos dele', '<ol class="pe-vb-ciclos">' + (a.ciclosMeus || []).map(function(c){ return '<li><b>' + esc(c.nome) + '</b>: ' + esc(c.mats.join(', ') || 'sem matéria') + '</li>'; }).join('') + '</ol>'] : ['Ciclos', esc(ROT.ciclosModo.ubique)];
     const durC = a.modo === 'ciclos' && PE.cicloDurInfo && PE.P ? PE.cicloDurInfo(a, PE.P) : [];
     const durR = durC.length ? ['Duração dos ciclos', '<ol class="pe-vb-ciclos">' + durC.map(function(x){ const d = (a.cicloDur || {})[x.n]; return '<li>' + esc(x.nome) + ': ' + (x.escolhida && d ? '<b>' + d.n + ' ' + (d.n === 1 ? { semanas: 'semana', meses: 'mês' }[d.u] : d.u) + '</b> <span class="pe-mini">(escolha da pessoa' + (x.natural ? '; a do plano seria cerca de ' + PE.meses(x.natural) : '') + (x.apertada ? '; o ciclo precisa de pelo menos ' + PE.meses(x.dias) + ', e o plano usa esse tempo' : '') + ')</span>' : 'a do plano <span class="pe-mini">(cerca de ' + PE.meses(x.natural || x.dias) + ')</span>') + '</li>'; }).join('') + '</ol>'] : null;
-    h += passo(num('jeito'), esc(tit('jeito')), dl([['Jeito', a.modo === 'ciclos' ? 'Em ciclos' : 'Integrado'], cic, durR,
+    h += passo(num('jeito'), esc(tit('jeito')), dl([['Jeito', esc(PE.jeitoRot(a, PE.P)) + (a.modo === 'sequencia' && !a.porVez ? ' <span class="pe-mini">(sugestão do plano)</span>' : '')], cic, durR,
       ['Flashcards', a.flash === 'nao' ? 'Não uso' : esc(PE.NOME_FLASH[a.flash]) + (a.flash !== 'falcon' ? ', ' + a.cartoes + ' cartões por dia, ' + a.segCarta + ' s cada' : '')],
       a.flash === 'nao' ? null : ['Quando a revisão por flashcards acontece', rot('flashQuando', a.flashQuando || 'auto')],
       ['Discursivas', (a.discModo || 'brainstorm') === 'redigir' ? 'Brainstorm e texto inteiro' : 'Só o brainstorm agora'], ['Correção profissional', rot('correcao', a.correcao)], ['Questões antes de ler', a.qAntes ? 'Quero o lembrete' : 'Sem lembrete'],
@@ -313,7 +313,7 @@
     h += mudancasHtml(a) + notasHtml(a) + manutencaoHtml(a);
     const ms = todasMats(a), man = a.manutencao || {}, tem = function(s){ return ms.indexOf(s) >= 0; };
     const sug = (tem('ECO') ? ['Dê mais peso a Economia', tem('HM') ? 'Menos peso a História Mundial' : null, man.ECO ? 'Tire Economia da manutenção' : 'Ponha Economia em manutenção'] : [tem('HM') ? 'Dê mais peso a História Mundial' : null, tem('HB') ? 'Menos peso a História do Brasil' : null])
-      .concat([a.qAntes ? 'Desligue o lembrete de questões antes' : 'Ligue o lembrete de questões antes', a.modo === 'ciclos' ? 'Mude para integrado' : 'Mude para ciclos']).filter(Boolean);
+      .concat([a.qAntes ? 'Desligue o lembrete de questões antes' : 'Ligue o lembrete de questões antes', a.modo === 'ciclos' ? 'Mude para sequência' : 'Mude para ciclos', a.modo === 'integrado' ? 'Mude para sequência' : 'Mude para integrado']).concat(a.modo === 'sequencia' ? [2, 3, 4].filter(function(n){ return n !== vezHoje(a) && n < PE.filaSeq(a).length; }).map(function(n){ return n + ' matérias por vez'; }) : []).filter(Boolean);
     const pensa = !!S.pensa[k], par = S.indo || pensa ? ' disabled' : '';
     h += '</div><aside class="pe-chat"><div class="pe-chat-h"><span class="s-label">Ajustar o plano</span><div class="pe-mini" style="margin-top:.3rem">Converse sobre o plano ou peça uma mudança. Cada sugestão mostra o efeito nas datas e a nota para o aluno, e só vale com o clique em Aplicar. Os botões aqui embaixo aplicam na hora.</div></div>' +
       '<div class="pe-chat-b" id="chatB" aria-live="polite">' + chat.map(function(m, i){ return msgHtml(m, i, chat, a); }).join('') + (pensa ? '<div class="pe-msg ia pe-msg-espera">Lendo a ficha e o plano…</div>' : '') + '</div>' +
@@ -405,8 +405,8 @@
 
   // ── a conversa do ajuste ──
   function resumoIA(a, P){
-    const f1 = P.fases[0];
-    return 'São ' + hm(PE.horasSemana(a) * 60) + ' por semana, ' + (a.modo === 'ciclos' ? 'em ciclos' : 'integrado') + '; o primeiro bloco vai até ' + PE.dataCurta(f1.fim) + ' e o plano fecha em ' + PE.mesAno(P.fim) + '. ' +
+    const f1 = P.fases.find(function(f){ return f.fim >= PE.HOJE; }) || P.fases[0];
+    return 'São ' + hm(PE.horasSemana(a) * 60) + ' por semana, ' + PE.jeitoRot(a, P).toLowerCase() + '; ' + (PE.ehEtapa(f1) ? 'a ' + f1.nome.toLowerCase() : f1 === P.fases[0] ? 'o primeiro bloco' : f1.nome) + ' vai até ' + PE.dataCurta(f1.fim) + ' e o plano fecha em ' + PE.mesAno(P.fim) + '. ' +
       (PE.FORM_MODO(a) === 'prazo' ? PE.FORM_PRAZO_TXT(a) + (P.meta && P.meta.sobrevoo ? ': o plano lê mais rápido que o ritmo da pessoa; vale conversar sobre mais horas na semana ou uma data mais longe. ' : P.meta && ajustesDe(P.meta).length ? ': com ' + ajustesDe(P.meta).length + (ajustesDe(P.meta).length === 1 ? ' ajuste' : ' ajustes') + ' do prazo. ' : ': o plano completo cabe no prazo. ')
         : a.metaAnos && PE.difDias(a.inicio, P.fim) > a.metaAnos * 365.25 ? 'O aluno escreveu que quer passar em ' + a.metaAnos + ' anos e o plano sob medida passa disso: vale conversar sobre um plano com prazo. ' : '') +
       (a.materias ? 'O plano é só de ' + a.materias.join(', ') + '. ' : '') + (PE.fezProva(a) ? 'Já fez a prova' + (PE.temDiag(a) && !PE.jaVisto(a) ? ': o plano começa pelo diagnóstico de cada matéria. ' : '. ') : '') + PE.jaFrase(a);
@@ -416,34 +416,38 @@
   const palavra = function(t, n){ return new RegExp('(^|[^a-zà-ú])' + n + '($|[^a-zà-ú])').test(t); };
   const mat = function(s){ return s === 'LP' ? 'Português (gramática)' : s === 'LPL' ? 'Português (leitura)' : s === 'RED' ? 'Português (redação)' : PE.NOME[s].split(' · ')[0]; };
 
-  // um ajuste: { tempo: { ECO: 0.2 }, manutencao: { GEO: true }, jeito: 'ciclos', questoes_antes: true }; só o que veio muda
+  // quantas matérias por vez o plano usa hoje, no estudo em sequência
+  const vezHoje = function(a){ return PE.P && PE.P.porVez || PE.porVez(a); };
+  // um ajuste: { tempo: { ECO: 0.2 }, manutencao: { GEO: true }, jeito: 'ciclos' | 'sequencia' | 'integrado', por_vez: 3, questoes_antes: true }; só o que veio muda
   function poe(b, s){
     const troca = function(campo, d, v){ b[campo] = Object.assign({}, b[campo]); Object.keys(d).forEach(function(k){ if(d[k]) b[campo][k] = v || d[k]; else delete b[campo][k]; }); };
     if(s.tempo) troca('ajusteDir', s.tempo);
     if(s.manutencao) troca('manutencao', s.manutencao, true);
     if(s.jeito) b.modo = s.jeito;
+    if(s.por_vez || s.jeito === 'sequencia') b.porVez = s.por_vez || b.porVez || PE.porVezSug(b);
     if(s.questoes_antes != null) b.qAntes = s.questoes_antes;
   }
   // o ajuste muda alguma coisa no plano de agora?
   function muda(a, s){
     const t = s.tempo || {}, m = s.manutencao || {};
     return Object.keys(t).some(function(k){ return t[k] !== ((a.ajusteDir || {})[k] || 0); }) || Object.keys(m).some(function(k){ return m[k] !== !!(a.manutencao || {})[k]; }) ||
-      !!s.jeito && s.jeito !== (a.modo === 'ciclos' ? 'ciclos' : 'integrado') || s.questoes_antes != null && s.questoes_antes !== !!a.qAntes;
+      !!s.jeito && s.jeito !== PE.modoEst(a) || !!s.por_vez && (s.jeito || PE.modoEst(a)) === 'sequencia' && s.por_vez !== vezHoje(a) || s.questoes_antes != null && s.questoes_antes !== !!a.qAntes;
   }
   const tem = function(o){ return !!o && Object.keys(o).length > 0; };
-  const soNota = function(s){ return !tem(s.tempo) && !tem(s.manutencao) && !s.jeito && s.questoes_antes == null; };
+  const soNota = function(s){ return !tem(s.tempo) && !tem(s.manutencao) && !s.jeito && !s.por_vez && s.questoes_antes == null; };
   // põe o ajuste no plano da tela e devolve o que vai para o banco
   function aplica(s, nota){
     const a = PE.A(), m = { nota: nota };
     // o plano em andamento não reinicia: a mudança de jeito vale a partir de hoje e fica marcada no Cronograma
-    if(s.jeito){
+    if(s.jeito || s.por_vez){
+      const de = PE.modoEst(a), k0 = vezHoje(a), NM = { ciclos: 'ciclos', sequencia: 'sequência', integrado: 'integrado' };
       const desenha = PE.render; PE.render = function(){};
-      try { PE.mudarPlano(a, { tipo: 'ciclos', titulo: s.jeito === 'ciclos' ? 'Do estudo integrado para os ciclos' : 'Do estudo em ciclos para o integrado', txt: 'ajuste da diretora pedagógica', aplica: function(b){ poe(b, s); } }); } finally { PE.render = desenha; }
+      try { PE.mudarPlano(a, { tipo: 'ciclos', titulo: s.jeito && s.jeito !== de ? 'Do estudo ' + (de === 'integrado' ? '' : 'em ') + NM[de] + ' para ' + ({ ciclos: 'os ciclos', sequencia: 'o estudo em sequência', integrado: 'o integrado' })[s.jeito] : 'De ' + k0 + ' para ' + s.por_vez + ' matérias por vez', txt: 'ajuste da diretora pedagógica', aplica: function(b){ poe(b, s); } }); } finally { PE.render = desenha; }
       const u = (a.mudancas || []).slice(-1)[0]; if(u && u.em === PE.HOJE && u.tipo === 'ciclos' && a.inicio < PE.HOJE) m.mudanca = u;
     } else if(!soNota(s)){ poe(a, s); PE.recalcular(null, true); }
     if(s.tempo) m.pesos = pesosDe(a);
     if(s.manutencao) m.manutencao = manDe(a);
-    if(s.jeito || s.questoes_antes != null) m.respostas = Object.assign({}, s.jeito ? { modo: s.jeito } : {}, s.questoes_antes != null ? { qAntes: s.questoes_antes } : {});
+    if(s.jeito || s.por_vez || s.questoes_antes != null) m.respostas = Object.assign({}, s.jeito ? { modo: s.jeito } : {}, a.modo === 'sequencia' && (s.jeito || s.por_vez) ? { porVez: a.porVez } : {}, s.questoes_antes != null ? { qAntes: s.questoes_antes } : {});
     return m;
   }
 
@@ -451,6 +455,8 @@
   function entende(txt, a){
     const t = txt.toLowerCase(), n = NOMES.find(function(x){ return palavra(t, x); }), sig = n ? MAT_NOMES[n] : null, nome = sig && PE.NOME[sig].split(' · ')[0];
     if(/integrad/.test(t)) return { s: { jeito: 'integrado' }, nota: 'O plano mudou para o estudo integrado.' };
+    if(/sequ[êe]ncia/.test(t)){ const k = PE.porVezSug(a); return { s: { jeito: 'sequencia', por_vez: k }, nota: 'O plano passou a andar em sequência: ' + k + ' matérias por vez. Quando uma termina, a próxima da fila entra.' }; }
+    if(/^[234] mat/.test(t)) return { s: { por_vez: +t[0] }, nota: 'O seu plano passou a ter ' + t[0] + ' matérias por vez.' };
     if(/ciclo/.test(t)) return { s: { jeito: 'ciclos' }, nota: 'O plano mudou para ciclos.' };
     if(/quest(ões|oes) antes/.test(t)){ const liga = !/deslig/.test(t); return { s: { questoes_antes: liga }, nota: 'Lembrete de questões antes de ler: ' + (liga ? 'ligado' : 'desligado') + '.' }; }
     if(sig && /manuten/.test(t)){ const liga = !/tire/.test(t), x = {}; x[sig] = liga; return { s: { manutencao: x }, nota: nome + (liga ? ' em modo manutenção: só questões, revisão e discursivas.' : ' voltou ao estudo completo.') }; }
@@ -469,7 +475,7 @@
   // um ajuste no peso pode não mudar nada. A conta das horas com um ajuste fica guardada enquanto o plano é o mesmo
   function horasCom(a, s){
     if(soNota(s)) return medeMats(PE.P).h;
-    const k = ST.sala + '|' + S.versao, c = S.medida && S.medida.k === k ? S.medida : S.medida = { k: k, v: {} }, n = JSON.stringify([s.tempo, s.manutencao, s.jeito]);
+    const k = ST.sala + '|' + S.versao, c = S.medida && S.medida.k === k ? S.medida : S.medida = { k: k, v: {} }, n = JSON.stringify([s.tempo, s.manutencao, s.jeito, s.por_vez]);
     return c.v[n] || (c.v[n] = medeMats(PE.simulaMudanca(a, { aplica: function(b){ poe(b, s); } }).P).h);
   }
   // s.quanto = { ECO: 'um_pouco_mais' }: acha o primeiro valor (em passos de 0,2, até 1 para cada lado) que de fato dá ou tira
@@ -477,7 +483,7 @@
   // com s.tempo = { ECO: 0.4 }, ou nulo se a semana não muda
   function acerta(a, s){
     if(!s.quanto) return s;
-    const o = { manutencao: s.manutencao, jeito: s.jeito, questoes_antes: s.questoes_antes }, tempo = {};
+    const o = { manutencao: s.manutencao, jeito: s.jeito, por_vez: s.por_vez, questoes_antes: s.questoes_antes }, tempo = {};
     const com = function(k, v){ const x = Object.assign({}, o, { tempo: Object.assign({}, tempo) }); if(k) x.tempo[k] = v; return x; };
     const mais = function(k){ return /mais/.test(s.quanto[k]); };
     Object.keys(s.quanto).sort(function(x, y){ return mais(x) - mais(y); }).forEach(function(k){
@@ -509,7 +515,7 @@
   function faz(s, nota, ef){
     const k = ST.sala, a = PE.A(), y = window.scrollY, m = aplica(s, nota);
     const resp = soNota(s) ? 'Nota enviada. ' + esc(primeiro(a.nome)) + ' lê no alto do plano.'
-      : 'Feito.' + (ef ? ' ' + esc(nota) + ' ' + ef.join('. ') + '.' : '') + (s.jeito ? ' Vale a partir de hoje, e o que já foi estudado fica.' : '') + ' O aluno vai ver a nota no plano' + (m.mudanca ? ' e a marca no Cronograma' : '') + '.';
+      : 'Feito.' + (ef ? ' ' + esc(nota) + ' ' + ef.join('. ') + '.' : '') + (s.jeito || s.por_vez ? ' Vale a partir de hoje, e o que já foi estudado fica.' : '') + ' O aluno vai ver a nota no plano' + (m.mudanca ? ' e a marca no Cronograma' : '') + '.';
     ST.manNota = null;
     const p = grava(m).then(function(ok){ if(ok){ S.chat[k].push({ ia: 1, t: resp }); PE.render(); window.scrollTo(0, y); foca(); } return ok; });
     window.scrollTo(0, y); return p;
@@ -546,7 +552,7 @@
       const perde = Object.keys(B.f).filter(function(k){ return alvo.indexOf(k) < 0 && d(k) >= 7; }).sort(function(p, q){ return d(q) - d(p); }).slice(0, 2);
       if(perde.length) L.push('Em troca, ' + perde.map(function(k){ return esc(mat(k)) + ' termina ' + (d(k) < 60 ? d(k) + ' dias' : PE.meses(d(k))) + ' depois'; }).join(' e '));
     }
-    if(s.jeito) L.push(P1.fases.filter(function(f){ return f.fim >= PE.HOJE; }).slice(0, 4).map(function(f){ return '<b>' + esc(f.nome) + '</b> até ' + PE.dataCurta(f.fim); }).join('; '));
+    if(s.jeito || s.por_vez) L.push(P1.fases.filter(function(f){ return f.fim >= PE.HOJE; }).slice(0, PE.ehEtapa(P1.fases[P1.fases.length - 2]) ? 8 : 4).map(function(f){ return '<b>' + esc(f.nome) + '</b> até ' + PE.dataCurta(f.fim); }).join('; '));
     else P1.fases.filter(function(f){ return f.tipo !== 'final'; }).forEach(function(f){ const o = P0.fases.find(function(z){ return z.nome === f.nome; }); if(o && o.fim !== f.fim && L.length < 5) L.push('<b>' + esc(f.nome) + '</b>: fim em ' + andou(o.fim, f.fim)); });
     L.push(P0.fim !== P1.fim ? 'Fim do plano: ' + andou(P0.fim, P1.fim) : L.length ? 'O fim do plano continua em ' + PE.dataCurta(P0.fim) : 'Nenhuma data muda');
     return L;
@@ -607,7 +613,7 @@
     });
     L.push('Último dia de leitura, aula ou estudo de cada matéria: ' + todasMats(a).filter(function(s){ return m.f[s]; }).map(function(s){ return mat(s) + ' ' + PE.dataCurta(m.f[s]) ; }).join('; ') + '.');
     const p = pesosDe(a), g = Object.keys(manDe(a));
-    L.push('Ajustes da equipe em vigor: ' + (Object.keys(p).map(function(s){ return mat(s) + ' ' + (p[s] > 0 ? '+' : '') + dec(p[s]); }).join('; ') || 'nenhum') + '. Em modo manutenção: ' + (g.map(mat).join(', ') || 'nenhuma') + '. Estudo: ' + (a.modo === 'ciclos' ? 'em ciclos' : 'integrado') + '. Lembrete de questões antes de ler: ' + (a.qAntes ? 'ligado' : 'desligado') + '.');
+    L.push('Ajustes da equipe em vigor: ' + (Object.keys(p).map(function(s){ return mat(s) + ' ' + (p[s] > 0 ? '+' : '') + dec(p[s]); }).join('; ') || 'nenhum') + '. Em modo manutenção: ' + (g.map(mat).join(', ') || 'nenhuma') + '. Estudo: ' + PE.jeitoRot(a, P).toLowerCase() + (a.modo === 'sequencia' ? ' (fila: ' + PE.filaSeq(a).map(mat).join(', ') + ')' : '') + '. Sugestão do sistema para "em sequência", pelas horas da semana: ' + PE.porVezSug(a) + ' matérias por vez. Lembrete de questões antes de ler: ' + (a.qAntes ? 'ligado' : 'desligado') + '.');
     const n = S.notas().slice(-6); if(n.length) L.push('Notas que o aluno já recebeu: ' + n.map(function(x){ return (x.em ? PE.dataCurta(x.em) + ': ' : '') + x.t; }).join(' | '));
     return L.join('\n').slice(0, 28000);
   }
@@ -617,7 +623,7 @@
     return { de: m.ia ? 'resposta' : 'equipe', texto: (m.txt || semHtml(m.t)) + (s.length ? '\n[Sugestões mostradas: ' + s.join(' | ') + ']' : '') };
   }); };
   function deSugestoes(r){
-    const L = (r.sugestoes || []).map(function(x){ return { titulo: x.titulo, nota: x.nota || '', s: { quanto: x.tempo, manutencao: x.manutencao && Object.keys(x.manutencao).reduce(function(o, k){ o[PE.SIG[k] || k] = x.manutencao[k]; return o; }, {}), jeito: x.jeito, questoes_antes: x.questoes_antes } }; });
+    const L = (r.sugestoes || []).map(function(x){ return { titulo: x.titulo, nota: x.nota || '', s: { quanto: x.tempo, manutencao: x.manutencao && Object.keys(x.manutencao).reduce(function(o, k){ o[PE.SIG[k] || k] = x.manutencao[k]; return o; }, {}), jeito: x.jeito, por_vez: x.por_vez, questoes_antes: x.questoes_antes } }; });
     if(r.reabrir) L.push({ titulo: 'Reabrir o formulário', reabrir: true, nota: r.reabrir });
     return L.length ? L : null;
   }

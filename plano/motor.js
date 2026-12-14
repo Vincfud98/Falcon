@@ -828,7 +828,13 @@
     });
     const principais = opt.mats || Object.keys(restam);
     const sobra = function(s){ return (restam[s] || []).reduce(function(a, x){ return a + x.falta; }, 0); };
-    const vazio = function(){ return principais.every(function(s){ return !(restam[s] || []).some(function(x){ return x.t.min > 0 && x.falta > 0; }); }); };
+    const acabouMat = function(s){ return !(restam[s] || []).some(function(x){ return x.t.min > 0 && x.falta > 0; }); };
+    // opt.ateUma ("Em sequência"): as matérias da vez; quando uma delas acaba, o trecho acaba (entra a próxima da fila). Se
+    // falta a outra da vez uma semana ou menos, o trecho espera por ela: as duas que acabam quase juntas não fazem uma etapa
+    // de um dia só
+    const naSemana = {}; if(opt.ateUma) semana.forEach(function(dd){ dd.forEach(function(x){ naSemana[x.sig] = (naSemana[x.sig] || 0) + x.min; }); });
+    const quase = function(s){ return !acabouMat(s) && sobra(s) <= (naSemana[s] || 0); };
+    const vazio = function(){ return principais.every(acabouMat) || !!opt.ateUma && opt.ateUma.some(acabouMat) && !opt.ateUma.some(quase); };
     const maxSes = function(sig){ let m = 0; semana.forEach(function(dd){ dd.forEach(function(sl){ if(sl.sig === sig){ const c = opt.fator ? Math.round(sl.min * opt.fator / 5) * 5 : sl.min; if(c > m) m = c; } }); }); return m; };
     const dias = [], quando = {};
     let d = D(desde), guarda = 0;

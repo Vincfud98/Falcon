@@ -176,10 +176,10 @@
     // sem nenhuma hora pintada ainda não há plano: a página convida para o formulário
     if(!PE.temHoras(a)){ el.innerHTML = PE.semPlanoHtml(a); return; }
     let h = '<div class="unit-hero unit-capa pe-capa-plano' + (capa.url ? (capa.outra ? ' pe-capa-outra' : '') : ' pe-capa-neutra') + '"><div class="unit-capa-img"' + (capa.url ? ' style="background-image:url(' + esc(capa.url) + ')"' : '') + '></div><div class="unit-capa-over"></div>' +
-      '<div class="unit-capa-topo"><div class="unit-capa-crumb"><a href="#/inicio">Início</a><span class="bc-sep">/</span><b>Meu plano</b></div><div class="unit-capa-num">' + (f.ciclo ? 'C' + f.ciclo : '∞') + '</div></div>' +
+      '<div class="unit-capa-topo"><div class="unit-capa-crumb"><a href="#/inicio">Início</a><span class="bc-sep">/</span><b>Meu plano</b></div><div class="unit-capa-num">' + (PE.ehEtapa(f) ? 'E' + f.nome.replace(/\D/g, '') : f.ciclo ? 'C' + f.ciclo : '∞') + '</div></div>' +
       '<div class="unit-capa-base"><span class="s-label">Plano de estudos · CACD</span><h1 class="s-title">' + (a.nome ? 'O plano de ' + esc(a.nome.split(' ')[0]) : 'O meu plano') + '</h1>' +
       '<div class="unit-capa-fichas">' + [
-        (a.inicio > PE.HOJE ? 'começa em ' : 'começou em ') + PE.dataCurta(a.inicio), 'agora: ' + f.nome, hm(hs * 60) + ' por semana', 'fim do plano: ' + PE.mesAno(P.fim), a.modo === 'ciclos' ? (a.ciclosModo === 'meus' ? 'ciclos montados por você' : 'Ciclo Ubique') : 'estudo integrado',
+        (a.inicio > PE.HOJE ? 'começa em ' : 'começou em ') + PE.dataCurta(a.inicio), 'agora: ' + f.nome, hm(hs * 60) + ' por semana', 'fim do plano: ' + PE.mesAno(P.fim), a.modo === 'ciclos' ? (a.ciclosModo === 'meus' ? 'ciclos montados por você' : 'Ciclo Ubique') : a.modo === 'sequencia' ? PE.jeitoRot(a, P).toLowerCase() : 'estudo integrado',
         PE.modoRot(a, P)
       ].concat(PE.seloMaterias(a) ? [PE.seloMaterias(a)] : []).map(function(x){ return '<span class="unit-capa-ficha">' + esc(x) + '</span>'; }).join('') + '</div>' +
       '<div class="pe-status"><span class="pe-dot"' + (liberado ? '' : ' style="--c:var(--amber)"') + '></span>' + (liberado ? 'Revisado e liberado ' + (ped.por === 'liberação automática' ? 'automaticamente (7 dias úteis sem revisão)' : 'por ' + esc(ped.por)) + ' em ' + PE.dataCurta(ped.liberadoEm) : rasc ? 'Rascunho: confira as respostas e peça o plano no último passo do formulário. <a class="pe-link" data-acao="irPasso" data-v="pedido">Ir para o último passo</a>' : ped.status === 'reaberto' ? 'A diretora pedagógica, Andrea Marinho, reabriu o seu formulário. <a class="pe-link" data-acao="irPasso" data-v="pedido">Ver o que ela escreveu</a>' : 'Com a diretora pedagógica, Andrea Marinho: liberação até ' + PE.dataCurta(ped.ate || PE.diasUteis(ped.em, 7)) + '. Você já pode ver como ele está ficando.') + '</div>' +
@@ -205,11 +205,11 @@
     }
     // números
     const hoje = PE.diaDe(PE.HOJE), minHoje = hoje ? hoje.sessoes.reduce(function(t, s){ return t + (s.naoDeu ? 0 : s.min); }, 0) : 0;
-    const c1 = P.fases.find(function(x){ return x.tipo === 'estudo'; });
+    const c1 = P.fases.find(function(x){ return x.tipo === 'estudo' && x.fim >= PE.HOJE; }) || P.fases.find(function(x){ return x.tipo === 'estudo'; });
     h += '<div class="pe-kpis">' +
       kpi('Hoje', minHoje ? hm(minHoje) : a.inicio > PE.HOJE ? 'ainda não' : 'folga', a.inicio > PE.HOJE ? 'começa em ' + PE.dataCurta(a.inicio) : hoje && hoje.folga ? hoje.folga.nome + (minHoje ? ': só os flashcards' : '') : (hoje ? hoje.sessoes.filter(function(s){ return !s.fixo; }).map(function(s){ return PE.SIG[s.sig] || s.sig; }).filter(function(x, i, l){ return l.indexOf(x) === i; }).join(', ') : '')) +
       kpi('Por semana', hm(hs * 60), PE.blocosDe(a) && PE.blocosDe(a).horas ? 'na semana que você arrumou' : 'pintado por você na grade') +
-      kpi(a.modo === 'ciclos' ? 'Fim do ' + c1.nome.split(' · ')[0].toLowerCase() : 'Fim da 1ª volta', PE.dataCurta(c1.fim), PE.semanas(PE.difDias(c1.ini, c1.fim) / 7)) +
+      kpi(a.modo === 'ciclos' ? 'Fim do ' + c1.nome.split(' · ')[0].toLowerCase() : PE.ehEtapa(c1) ? 'Fim da ' + c1.nome.toLowerCase() : 'Fim da 1ª volta', PE.dataCurta(c1.fim), PE.semanas(PE.difDias(c1.ini, c1.fim) / 7)) +
       kpi('Fim do plano', PE.mesAno(P.fim), P.ritmoMudo ? 'marque o que fizer, e ele se ajusta' : P.adesao < 0.995 ? 'no seu ritmo real (' + Math.round(P.adesao * 100) + '% cumprido): ' + PE.mesAno(PE.P75.fim) : 'com tudo cumprido até aqui') +
       kpi('Já feito', hm(Object.keys(feito).reduce(function(t, s){ return t + feito[s]; }, 0)), 'de ' + Math.round(totMin / 60) + ' h de estudo no plano') + '</div>';
     // Hora de revisar e Rendimento por hora: só aparecem com os resultados da pessoa
@@ -219,7 +219,7 @@
     // do ciclo de agora, as matérias, o Período de estudo e, logo depois, a ficha de cada matéria
     h += PE.passaportesHtml(a, P);
     // ciclos: os cartões como no Notion, dentro da temporada (a sanfona fica na temporada: retorno 3, ponto 2)
-    h += PE.sec(a.modo === 'ciclos' ? 'Os ciclos' : 'As fases', 'as matérias e as datas de cada um');
+    h += PE.sec(PE.parte(a).os, a.modo === 'sequencia' ? 'uma matéria termina, é revisada, e a próxima da fila entra' : 'as matérias e as datas de cada um');
     h += ciclosHtml(a, P);
     // a semana
     h += PE.sec('A sua semana · ' + sem.nome, 'a mesma na Rotina, no PDF e na agenda');
@@ -259,7 +259,7 @@
     return (a.flash === 'nao' ? '30 min de folha em branco no começo de cada dia. ' :
         'Flashcards todo dia (' + hm(ft.pilha) + ' da pilha + ' + hm(ft.folga) + ' de folga, ' + (fq === 'fim' ? 'depois de estudar' : fq === 'duas' ? 'no começo e 15 min no fim' : fq === 'cab' ? 'no começo do dia' : 'no começo do dia e, nos dias de 6 h ou mais, também 15 min no fim') + '), inclusive nas suas datas e nos feriados em que você não estuda: nesses dias, só a revisão. ') +
       'Idiomas em todos os dias de estudo (nenhum fica mais de 2 dias sem aparecer) e as matérias no meio. ' +
-      (rv.min ? 'A revisão da semana (' + hm(rv.min) + ') fica no seu último dia de estudo, ' + PE.DIAS[rv.dia].toLowerCase() + '. ' : 'Com flashcards, não há dia de revisão da semana: a revisão é diária, nos cards, e no fim de cada bloco entram de 1 a 3 sessões de revisão e todas as questões de prova do bloco. ') +
+      (rv.min ? 'A revisão da semana (' + hm(rv.min) + ') fica no seu último dia de estudo, ' + PE.DIAS[rv.dia].toLowerCase() + '. ' : 'Com flashcards, não há dia de revisão da semana: a revisão é diária, nos cards, e no fim de cada bloco entram de 1 a 3 sessões de revisão e todas as questões de prova do bloco. ' + (a.modo === 'sequencia' ? 'Quando uma matéria da fila termina, a semana ganha ' + hm(PE.revProntas(a)) + ' para rever as que já acabaram. ' : '')) +
       (PER[a.periodo] ? 'Nos dias com dois horários, a matéria mais densa fica ' + PER[a.periodo] + ', quando você disse que rende mais. ' : '') +
       'O cinza é trabalho e compromisso: o plano não usa essas horas.';
   };
@@ -284,7 +284,7 @@
     if(avc) t += '<p>Como você já passou pelo edital, o plano não manda começar lendo as unidades. Ele começa pelo diagnóstico de cada tema: itens de provas passadas, sem estudar antes. Onde você acerta, o plano revisa (o Caderno, os flashcards e os itens); onde você erra, ele põe mais tempo.</p>';
     t += '<p>' + (comF.length ? 'Em ' + esc(lista(comF)) + (avc ? ', a base da revisão são as unidades da Falcon, com as aulas no lugar delas. ' : ', você estuda pelas unidades da Falcon: o tempo de cada unidade é a leitura no seu ritmo mais a duração real das aulas, na ordem em que aparecem. ') : '') +
       (semF.length ? 'Em ' + esc(lista(semF)) + ', o plano segue os capítulos da estrutura curricular da Falcon: cada capítulo tem um prazo para você estudar pelo ' + esc(a.material || 'seu material') + ((a.cursos || []).length ? ' e pelos cursos que você marcou' : '') + ', na proporção do que os temas do edital ligados a ele caem na prova.' : '') + '</p>';
-    t += '<p>Com ' + hm(PE.horasSemana(a) * 60) + ' por semana, ' + (a.modo === 'ciclos' ? 'em ' + PE.ciclosDe(a).length + (PE.ciclosDe(a).length === 1 ? ' ciclo' : ' ciclos') : 'com todas as matérias juntas') + ', o plano fecha em ' + PE.mesAno(P.fim) + '. ' +
+    t += '<p>Com ' + hm(PE.horasSemana(a) * 60) + ' por semana, ' + (a.modo === 'ciclos' ? 'em ' + PE.ciclosDe(a).length + (PE.ciclosDe(a).length === 1 ? ' ciclo' : ' ciclos') : a.modo === 'sequencia' ? 'em sequência, com ' + (P.porVez || PE.porVez(a)) + ' matérias por vez' : 'com todas as matérias juntas') + ', o plano fecha em ' + PE.mesAno(P.fim) + '. ' +
       'Para situar a caminhada: segundo o ' + esc(PE.GUIA.frases().mediaPg) + ', quem passou levou em média ' + esc(PE.GUIA.frases().media) + ', contando quem começou do zero. Cada pessoa tem o seu tempo, e este plano é feito para o seu. <a class="pe-link" data-acao="guiaVer">Veja onde você está entre os aprovados</a>. ' +
       (acel.length ? 'Você já sai na frente: ' + acel.join(' e ') + '. ' : 'Quem já lê bem em inglês ou traz base da graduação costuma andar mais rápido. ') +
       (avc ? 'Agora o que decide é a constância e o tempo posto nos temas que mais custaram pontos. O plano se refaz sempre que a vida muda.</p>' : jv ? 'O que decide agora é a constância, e o plano se refaz sempre que a vida muda.</p>' : 'E quem começa do zero tem uma vantagem: não tem vícios de estudo para desfazer. O que decide é a constância, e o plano se refaz sempre que a vida muda.</p>');
@@ -315,30 +315,30 @@
     const t1 = PE.temporadaAtual(a, P);
     let h = '<div class="pe-temp atual' + (aberto ? ' aberto' : '') + '"><div class="pe-temp-h" role="button" tabindex="0" data-acao="secAbre" data-v="' + k + '" aria-expanded="' + aberto + '">' +
       '<span class="pe-g-ab' + (aberto ? ' on' : '') + '"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 6 15 12 9 18"/></svg></span>' +
-      '<span class="n">Temporada ' + t1.n + '</span><span class="t pe-nl-alvo">' + esc(t1.nome) + '<button class="pe-lapis" data-acao="tempNome" data-v="' + t1.n + '" title="mudar o nome da temporada" aria-label="mudar o nome da temporada">' + PE.LAPIS + '</button><span class="pe-temp-sub">' + (PE.estrategiaRot(t1) ? esc(PE.estrategiaRot(t1)) + ' · ' : '') + ini.slice(0, 4) + ' a ' + fim.slice(0, 4) + ' · ' + grupos.length + (a.modo === 'ciclos' ? ' ciclos' : ' fases') + '</span></span><span class="dt">' + PE.dataCurta(ini) + ' a ' + PE.dataCurta(fim) + ' · ' + PE.meses(tot) + '</span>' +
+      '<span class="n">Temporada ' + t1.n + '</span><span class="t pe-nl-alvo">' + esc(t1.nome) + '<button class="pe-lapis" data-acao="tempNome" data-v="' + t1.n + '" title="mudar o nome da temporada" aria-label="mudar o nome da temporada">' + PE.LAPIS + '</button><span class="pe-temp-sub">' + (PE.estrategiaRot(t1) ? esc(PE.estrategiaRot(t1)) + ' · ' : '') + ini.slice(0, 4) + ' a ' + fim.slice(0, 4) + ' · ' + (function(n){ return n + ' ' + (n === 1 ? PE.parte(a).n : PE.parte(a).ns); })(a.modo === 'sequencia' ? P.fases.filter(PE.ehEtapa).length : grupos.length) + '</span></span><span class="dt">' + PE.dataCurta(ini) + ' a ' + PE.dataCurta(fim) + ' · ' + PE.meses(tot) + '</span>' +
       '<span class="pe-barra"><i style="width:' + pct + '%"></i></span><span class="st on">' + pct + '%</span></div>';
     if(!aberto) return h + '</div>';
     h += '<div class="pe-temp-b pe-temp-b-ciclos"><div class="pe-ciclos" style="--n:' + Math.min(4, grupos.length) + '">' + grupos.map(function(g){
-      const f = g.f, fimC = g.rev ? g.rev.fim : f.fim, agora = PE.HOJE >= f.ini && PE.HOJE <= fimC, feitoC = PE.HOJE > fimC;
+      const f = g.f, E = PE.ehEtapa(f) ? PE.etapaInfo(P, f) : null, fimC = g.rev ? g.rev.fim : f.fim, agora = PE.HOJE >= f.ini && PE.HOJE <= fimC, feitoC = PE.HOJE > fimC;
       // v5 (F1): a última fase é a "Revisão geral"; a "Reta final · CACD AAAA" é outra fase, só de quem escolheu entrar nela
-      const rf = f.tipo === 'retafinal', partes = f.nome.split(' · '), rot = f.tipo === 'final' || rf ? partes[0] : f.ciclo ? 'Ciclo ' + f.ciclo : 'Estudo integrado';
-      const tit = rf ? partes[1] + ' · você escolheu' : partes[1] || (f.tipo === 'final' ? 'Simulados e revisão de tudo' : f.ciclo && !meus ? TIT[f.ciclo] : f.ciclo ? '' : 'Todas as matérias juntas');
+      const rf = f.tipo === 'retafinal', partes = f.nome.split(' · '), rot = E || f.tipo === 'final' || rf ? partes[0] : f.ciclo ? 'Ciclo ' + f.ciclo : 'Estudo integrado';
+      const tit = E ? (E.i === 0 ? 'As primeiras da fila' : E.entra.length ? (E.entra.length > 1 ? 'Entram ' : 'Entra ') + PE.nomes(E.entra) : 'A fila continua') : rf ? partes[1] + ' · você escolheu' : partes[1] || (f.tipo === 'final' ? 'Simulados e revisão de tudo' : f.ciclo && !meus ? TIT[f.ciclo] : f.ciclo ? '' : 'Todas as matérias juntas');
       const ids = f.idiomas || ['ING'].concat(PE.idiomas2(a)), muda = rf && PE.retaFinal ? (PE.retaFinal(a, P) || {}).oQueMuda || [] : [];
       const itens = rf ? muda.map(function(t){ return ['SIM', t, '']; })
         : f.tipo === 'final' ? [['SIM', 'Um simulado por semana', ''], ['REV', 'Revisão final, tema a tema', ''], ['ING', 'Idiomas todo dia', '']]
-        : f.mats.map(function(s){ return [s, s === 'LP' ? 'Português · gramática' : s === 'LPL' ? 'Português · leitura' : s === 'RED' ? 'Português · redação' : PE.NOME[s], Math.round((P.estudo[s] || 0) / 60) + ' h']; })
+        : f.mats.map(function(s){ return [s, s === 'LP' ? 'Português · gramática' : s === 'LPL' ? 'Português · leitura' : s === 'RED' ? 'Português · redação' : PE.NOME[s], E && E.mats.indexOf(s) >= 0 && E.entra.indexOf(s) < 0 ? (E.acaba.indexOf(s) >= 0 ? 'termina' : 'continua') : E && E.mats.indexOf(s) < 0 ? 'em paralelo' : Math.round((P.estudo[s] || 0) / 60) + ' h']; })
           .concat(ids.map(function(s){ return [s, PE.NOME[s], 'todo dia']; }));
       return '<div class="pe-ciclo' + (agora ? ' atual' : '') + '"><div class="pe-ciclo-cab"><span class="card-label">' + esc(rot) + (agora ? ' · agora' : feitoC ? ' · feito' : '') + '</span>' + (tit ? '<h4 class="card-title">' + esc(tit) + '</h4>' : '') + '</div>' +
         '<ul>' + itens.map(function(x){ return '<li><span class="pe-dot" style="--c:' + (PE.COR[x[0]] || 'var(--accent)') + '"></span><span>' + esc(x[1]) + PE.manutTag(a, x[0]) + '</span><span>' + esc(x[2]) + '</span></li>'; }).join('') + '</ul>' +
-        (g.rev ? '<p class="rv">Depois, ' + PE.semanas(PE.difDias(g.rev.ini, g.rev.fim) / 7) + ' de revisão do ciclo (' + Math.round(g.rev.min / 60) + ' h).</p>' : f.tipo === 'final' ? '<p class="rv">Primeiro o simulado inédito da Ubique; depois as provas que você menos viu.</p>' : '') +
+        (g.rev ? '<p class="rv">Depois, ' + PE.semanas(PE.difDias(g.rev.ini, g.rev.fim) / 7) + ' de revisão do ciclo (' + Math.round(g.rev.min / 60) + ' h).</p>' : E && E.prontas.length ? '<p class="rv">Volta' + (E.prontas.length > 1 ? 'm' : '') + ' toda semana, na revisão: ' + esc(PE.nomes(E.prontas)) + '.</p>' : E && E.i === 0 && E.acaba.length ? '<p class="rv">' + esc(PE.nomes(E.acaba)) + (E.acaba.length > 1 ? ' terminam' : ' termina') + ' primeiro.</p>' : f.tipo === 'final' ? '<p class="rv">Primeiro o simulado inédito da Ubique; depois as provas que você menos viu.</p>' : '') +
         '<div class="pe-ciclo-dur"><b>' + PE.meses(PE.difDias(f.ini, fimC) + 1) + '</b><span>' + PE.dataCurta(f.ini) + ' → ' + PE.dataCurta(fimC) + '</span>' +
           (f.ciclo && a.modo === 'ciclos' ? '<span class="pe-ciclo-esc">' + (f.escolhida ? 'duração escolhida por você · ' : '') + '<a class="pe-link" data-acao="ajustes" data-v="ciclos">mudar a duração</a></span>' : '') + '</div></div>';
     }).join('') + '</div>';
     // a fileira das fotos da grade
-    h += '<div class="pe-fotos"><span class="pe-rot">A grade de cada ciclo</span><div class="pe-fotos-l">' + grupos.map(function(g, i){
+    h += '<div class="pe-fotos"><span class="pe-rot">A grade de cada ' + (a.modo === 'sequencia' ? 'etapa' : 'ciclo') + '</span><div class="pe-fotos-l">' + grupos.map(function(g, i){
       const foto = (a.fotos || {})[g.f.nome];
       return '<button class="pe-foto-mini" data-acao="verFoto" data-v="' + i + '"' + (foto ? '' : ' disabled') + '>' + (foto ? fotoHtml(foto.grade) : '<span class="pe-foto-vazia"></span>') +
-        '<span class="pe-mini">' + esc(g.f.nome.split(' · ')[0]) + (foto ? ' · ' + hm(foto.grade.reduce(function(t, gr){ return t + PE.gradeMin(gr); }, 0)) + ' por semana' : ' · a foto sai quando o ciclo começar') + '</span></button>';
+        '<span class="pe-mini">' + esc(g.f.nome.split(' · ')[0]) + (foto ? ' · ' + hm(foto.grade.reduce(function(t, gr){ return t + PE.gradeMin(gr); }, 0)) + ' por semana' : ' · a foto sai quando ' + (a.modo === 'sequencia' ? 'a etapa' : 'o ciclo') + ' começar') + '</span></button>';
     }).join('') + '</div></div>';
     return h + '</div></div>';
   }
@@ -430,6 +430,7 @@
     const ets = et.map(function(e){ const ts = fila.filter(function(t){ return (t.refaz ? 'refaz' : t.tipo) === e[0] && P.quando[t.id]; }); return ts.length ? { n: e[1], tot: ts.length, ok: ts.filter(function(t){ return (fe[t.id] || 0) >= t.min; }).length } : null; }).filter(Boolean);
     const revs = P.fases.filter(function(f){ return f.tipo === 'revisao' && (f.mats || []).indexOf(s) >= 0; });
     h += '<span class="pe-rot">Etapas</span><div class="pe-etapas">' + ets.map(function(e){ return '<div class="pe-etapa"><b>' + e.ok + '<small> / ' + e.tot + '</small></b><span>' + esc(e.n) + '</span><i><em style="width:' + Math.round(e.ok / e.tot * 100) + '%"></em></i></div>'; }).join('') +
+      (P.revSeq && P.revSeq[s] || []).filter(function(t){ return P.quando[t.id]; }).slice(0, 1).map(function(t){ const l = P.revSeq[s].filter(function(x){ return P.quando[x.id]; }), de = l.reduce(function(q, x){ return P.quando[x.id].ini < q ? P.quando[x.id].ini : q; }, '9999'), ate = l.reduce(function(q, x){ return P.quando[x.id].fim > q ? P.quando[x.id].fim : q; }, '0'); return '<div class="pe-etapa"><b style="font-size:1rem">' + PE.dataCurta(de) + '</b><span>Revisão da matéria, até ' + PE.dataCurta(ate) + '</span><i><em style="width:' + (PE.HOJE > ate ? 100 : 0) + '%"></em></i></div>'; }).join('') +
       revs.map(function(f){ return '<div class="pe-etapa"><b style="font-size:1rem">' + PE.dataCurta(f.ini) + '</b><span>' + esc(f.nome) + '</span><i><em style="width:' + (PE.HOJE > f.fim ? 100 : 0) + '%"></em></i></div>'; }).join('') + '</div>';
     h += livrosFicha(a, P, s);
     // registro (retorno 3, ponto 4): linha do tempo, a data à esquerda e cada tarefa numa linha, com o ícone
@@ -939,7 +940,7 @@
         });
       });
     });
-    return h + '</div><p class="pe-mini" style="margin-top:.7rem">As datas vão do primeiro ao último dia em que cada parte aparece no plano; as matérias do ciclo dividem a semana, então os períodos podem se cruzar.</p>';
+    return h + '</div><p class="pe-mini" style="margin-top:.7rem">As datas vão do primeiro ao último dia em que cada parte aparece no plano; as matérias ' + PE.parte(PE.A()).do + ' dividem a semana, então os períodos podem se cruzar.</p>';
   };
   PE.ACOES.perAbre = function(b){ ST.abrir[b.dataset.v] = b.getAttribute('aria-expanded') !== 'true'; const y = window.scrollY; PE.render(); window.scrollTo(0, y); };
   PE.ACOES.perTodas = function(b){ PE.$$('.pe-pest-ab').forEach(function(x){ ST.abrir[x.dataset.v] = b.dataset.v === '1'; }); const y = window.scrollY; PE.render(); window.scrollTo(0, y); };

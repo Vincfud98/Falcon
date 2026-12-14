@@ -193,7 +193,7 @@
   const SELO_CICLO = { C1: [4, ['ondas', -34, 42, 112, -12]], C2: [-3], C3: [5, ['arco', -30, -10, 100, 0]], C4: [3] };
   function seloDoCiclo(f, sigs, cls){
     const id = f.ciclo && f.tipo === 'estudo' ? 'C' + ((f.ciclo - 1) % 3 + 1) : 'C4', c = SELO_CICLO[id], sub = sigs.length + (sigs.length === 1 ? ' matéria' : ' matérias');
-    return seloArte(id, { txt: nomeCurto(f), sub: sub, rot: c[0], obl: f.fim < PE.HOJE || f.ini <= PE.HOJE ? c[1] : null, cls: cls, alt: 'Selo do ' + nomeCurto(f) + ', ' + sub });
+    return seloArte(id, { txt: nomeCurto(f), sub: sub, rot: c[0], obl: f.fim < PE.HOJE || f.ini <= PE.HOJE ? c[1] : null, cls: cls, alt: 'Selo d' + (PE.ehEtapa(f) ? 'a ' : 'o ') + nomeCurto(f) + ', ' + sub });
   }
   function seloMateria(a, s, k, o){
     const c = (COLADO[s] || [[0]])[k % (COLADO[s] || [0]).length], n = PE.capsDe(s).length;
@@ -229,11 +229,13 @@
     return '<span class="p7-livro" style="width:' + l + 'px;height:' + h + 'px;transform:rotate(' + TORTO[k % 7] + 'deg)">' + picote(l, h, 5) + dentro +
       (ob && l >= 80 ? '<img class="p7-obl" src="' + IMG + 'obl-' + ob[0] + '.webp" alt="" style="left:' + ob[1] + '%;top:' + ob[2] + '%;width:' + ob[3] + '%;transform:rotate(' + ob[4] + 'deg)">' : '') + '</span>';
   }
+  // os textos que mudam com o jeito do plano ({parte}, {trecho}…): T.jeito diz as palavras de cada um
+  const doJeito = function(a, t){ const J = T.jeito[a.modo === 'sequencia' ? 'sequencia' : 'ciclos']; return String(t).replace(/\{(\w+)\}/g, function(m, k){ return J[k] || m; }); };
   // o nome curto da fase ("Ciclo 1"), sem o apelido que a pessoa deu ("Ciclo 1 · as histórias")
   const nomeCurto = function(f){ const n = String(f.nome || ''), c = n.indexOf(' · '); return c > 0 ? n.slice(0, c) : n; };
   // o visto colado no começo de cada ciclo: faixa de segurança no alto, os campos e as duas linhas de máquina no pé
   function vistoColado(a, P, f, minSem, porMateria){
-    const num = f.tipo === 'final' ? 'RG' : f.tipo === 'retafinal' ? 'RF' : f.ciclo ? 'C' + f.ciclo : 'IN', tit = nomeCurto(f), nome = String(f.nome || '');
+    const num = f.tipo === 'final' ? 'RG' : f.tipo === 'retafinal' ? 'RF' : PE.ehEtapa(f) ? 'E' + f.nome.replace(/\D/g, '') : f.ciclo ? 'C' + f.ciclo : 'IN', tit = nomeCurto(f), nome = String(f.nome || '');
     const campos = [['Titular', a.nome], ['Válido de', dataCarimbo(f.ini)], ['Até', dataCarimbo(f.fim)], ['Duração', semanasEntre(f.ini, f.fim) + ' semanas'], ['Por semana', hm(minSem)], ['Matérias e horas por semana', porMateria]];
     const l1 = linha44('V<UBQ' + nomeMaq(a)), l2 = linha44(num + '<' + aammdd(f.ini) + '<' + aammdd(f.fim) + '<CACD<' + maq(tit));
     // v6.1 (retorno 6): o logo volta ao canto do visto, como na v5; o selo consular do ciclo foi para o Cronograma aberto
@@ -369,12 +371,12 @@
       // o vídeo da Andrea: o link vem do painel do plano (Textos e vídeo); no papel, o quadro vira link. Sem vídeo, sem quadro
       (function(){ const url = PE.urlSegura(PE.ADM.videoAndrea), quadro = '<img src="img/andrea-marinho.jpg" alt="Andrea Marinho"><span class="p4-video-play">' + ico.play + '</span>';
         return url ? '<figure class="p4-video"><a class="p4-video-quadro" href="' + esc(url) + '" target="_blank" rel="noopener">' + quadro + '</a><figcaption>' + esc(T.video) + ' <a href="' + esc(url) + '" target="_blank" rel="noopener">Assistir ao vídeo</a></figcaption></figure>' : ''; })() +
-      '<div class="p4-carta">' + T.carta.map(function(p, i){ return '<p' + (i === 0 ? ' class="p4-saud"' : '') + '>' + esc(tpl(p, a, P).replace('{revisao}', rev)) + '</p>'; }).join('') +
+      '<div class="p4-carta">' + T.carta.map(function(p, i){ return '<p' + (i === 0 ? ' class="p4-saud"' : '') + '>' + esc(doJeito(a, tpl(p, a, P)).replace('{revisao}', rev)) + '</p>'; }).join('') +
       '<div class="p4-assina"><span class="p4-assina-nome">' + esc(T.assinatura.nome) + '</span><span>' + esc(T.assinatura.cargo) + '</span></div></div>');
 
     // 4. como ler
     nova('Como ler este plano', titulo('Antes de tudo', 'Como ler este plano', esc(T.comoLer.intro)) + mao('leia uma vez com calma', 'dir') +
-      '<div class="p4-tres">' + T.comoLer.partes.map(function(p, i){ return '<div class="p4-parte"><span class="p4-num">' + (i + 1) + '</span><h3>' + esc(p[0]) + '</h3><p>' + esc(p[1]) + '</p></div>'; }).join('') + '</div>' +
+      '<div class="p4-tres">' + T.comoLer.partes.map(function(p, i){ return '<div class="p4-parte"><span class="p4-num">' + (i + 1) + '</span><h3>' + esc(p[0]) + '</h3><p>' + esc(doJeito(a, p[1])) + '</p></div>'; }).join('') + '</div>' +
       '<h3 class="p4-h3">Três combinados</h3><ol class="p4-lista">' + T.comoLer.regras.map(function(r){ return '<li>' + esc(r) + '</li>'; }).join('') + '</ol>' +
       '<div class="p4-caixa"><b>As três marcas de cada tarefa.</b> Feito: terminou. Feito em parte: começou e parou no meio (diga até onde). Não deu: hoje não foi possível. Nenhuma delas é nota: todas ajudam o plano a se ajustar a você.</div>');
 
@@ -400,7 +402,7 @@
     nova('Método e técnica', metodoTecnica(a, mats));
 
     // 9. por que ciclos + as fases
-    nova('Os ciclos do seu plano', porqueCiclos(a, P));
+    nova(a.modo === 'sequencia' ? 'A sequência do seu plano' : 'Os ciclos do seu plano', porqueCiclos(a, P));
 
     // 10. v7 (retorno 7): "A sua semana", ciclo por ciclo, logo depois dos ciclos
     (P.semanas || []).forEach(function(w){ nova('A sua semana', paginaCiclo(a, P, w)); });
@@ -443,14 +445,14 @@
     if(TEMA === 'passaporte') nova('Observações', observacoes(a));
 
     // 21. contatos
-    nova('Acompanhamento e contatos', contatos());
+    nova('Acompanhamento e contatos', contatos(a));
 
     // o sumário, agora que as páginas têm número
     // v6 (R5-2): cada linha do sumário é um link para a folha (âncora #p4-fN). Na prévia, o clique rola a janela
     // até a folha (PE.ACOES.pdfIr); no PDF que o Chrome salva, o link interno vai para a página certa
     pags[1].corpo = titulo('Plano de estudos', 'Sumário') + '<ol class="p4-sumario">' + sumario.map(function(x){ return '<li><a href="#p4-f' + x.p + '"><span>' + esc(x.t) + '</span><i></i><b>' + x.p + '</b></a></li>'; }).join('') + '</ol>' +
       '<div class="p4-numeros"><div><span>Começo</span><b>' + PE.dataCurta(a.inicio) + '</b></div><div><span>Fim do plano</span><b>' + PE.mesAno(P.fim) + '</b></div>' +
-      '<div><span>Por semana</span><b>' + hm(PE.horasSemana(a) * 60) + '</b></div><div><span>Formato</span><b>' + (a.modo === 'integrado' ? 'integrado' : a.ciclosModo === 'meus' ? 'os seus ciclos' : 'Ciclo Ubique') + '</b></div>' +
+      '<div><span>Por semana</span><b>' + hm(PE.horasSemana(a) * 60) + '</b></div><div><span>Formato</span><b>' + (a.modo === 'integrado' ? 'integrado' : a.modo === 'sequencia' ? 'em sequência, ' + (P.porVez || PE.porVez(a)) + ' por vez' : a.ciclosModo === 'meus' ? 'os seus ciclos' : 'Ciclo Ubique') + '</b></div>' +
       '<div><span>Matérias</span><b>' + mats.length + '</b></div><div><span>Fases</span><b>' + P.fases.length + '</b></div>' +
       // v6: o tipo do plano (prazo definido ou sob medida), em quantas matérias há a Falcon e quantas temporadas
       '<div><span>Tipo de plano</span><b>' + esc(promessa(a, P).titulo) + '</b></div><div><span>Com a Falcon</span><b>' + (function(){ const ms = matsConteudo(a), n = ms.filter(function(s){ return temFalcon(a, s); }).length; return n === 0 ? 'nenhuma matéria' : n === ms.length ? 'todas as matérias' : n + ' de ' + ms.length + ' matérias'; })() + '</b></div>' +
@@ -566,7 +568,7 @@
     const jv = PE.jaVisto(a);
     if(jv || a.ponto === 'volta') fiz.push(['De onde você segue', !jv ? 'Você já estudou o edital inteiro e quer passar por tudo de novo. Cada matéria começa pelo diagnóstico, para pôr mais tempo onde você errar.' : jv.volta ? 'Você já estudou o edital inteiro. O plano faz o diagnóstico de cada tema e só devolve para a leitura o que não ficou; o resto volta nas revisões e nas questões de prova.' :
       'Você não começa do zero. ' + PE.jaLinhas(a).map(function(x){ return 'Em ' + x[0] + ', ' + x[1]; }).slice(0, 5).join('; ') + (PE.jaLinhas(a).length > 5 ? '; e assim nas outras que você marcou' : '') + '. O que você já estudou volta nas revisões e nas questões de prova de cada bloco.']);
-    fiz.push(['Por onde você parte', (nivel ? nivel + '. ' : '') + (a.modo === 'integrado' ? 'Por isso o plano é integrado: todas as matérias andam juntas.' : a.ciclosModo === 'meus' ? 'O plano segue os ciclos que você montou.' : 'Por isso o plano segue o Ciclo Ubique: poucas matérias por vez.')]);
+    fiz.push(['Por onde você parte', (nivel ? nivel + '. ' : '') + (a.modo === 'integrado' ? 'Por isso o plano é integrado: todas as matérias andam juntas.' : a.modo === 'sequencia' ? 'O plano anda em sequência, com ' + (PE.P && PE.P.porVez || PE.porVez(a)) + ' matérias por vez: uma termina, e a próxima da fila entra.' : a.ciclosModo === 'meus' ? 'O plano segue os ciclos que você montou.' : 'Por isso o plano segue o Ciclo Ubique: poucas matérias por vez.')]);
     // v7: o tipo do plano é um só texto (PE.promessaPlano); aqui, só o nome dele e onde ler
     const P0 = PE.P || {};
     fiz.push(['O tipo do seu plano', promessa(a, P0).titulo + '. ' + (ehPrazo(a, P0) ? 'Você deu a data de chegada, e o plano pôs cada matéria no calendário até lá.' : 'Você escolheu andar no seu passo, e o plano mediu quanto tempo você leva em cada tarefa.') + ' A página "O seu plano" conta o que você vai conseguir com ele.']);
@@ -580,7 +582,7 @@
     // v6 (R5-9): só algumas matérias no plano
     const doPlano = function(s){ return !PE.noPlano0 || PE.noPlano0(a, s); };
     if(a.materias && a.materias.length) fiz.push(['As matérias do plano', 'Você escolheu estudar só ' + a.materias.map(nomeMat).join(' e ').replace(/ e (?=.* e )/g, ', ') + '. Os ciclos, as fichas, o cronograma e a rotina são só delas, e todas as suas horas também. Para somar outra matéria, basta marcá-la no formulário.']);
-    if(['ING', 'ESP', 'FRA'].some(doPlano)) fiz.push(['Os idiomas', 'Inglês ' + (PE.NIVEL_IDIOMA[(a.niveis || {}).ING] || '—') + (a.idiomaProva && a.idiomaProva !== 'nsei' ? ', ' + (PE.NOME[a.idiomaProva] || '').toLowerCase() + ' ' + (PE.NIVEL_IDIOMA[(a.niveis || {})[a.idiomaProva]] || '—') : '') + '. Quanto menor o nível, mais minutos por semana; inglês e ' + id2.toLowerCase() + ' aparecem em todos os ciclos.']);
+    if(['ING', 'ESP', 'FRA'].some(doPlano)) fiz.push(['Os idiomas', 'Inglês ' + (PE.NIVEL_IDIOMA[(a.niveis || {}).ING] || '—') + (a.idiomaProva && a.idiomaProva !== 'nsei' ? ', ' + (PE.NOME[a.idiomaProva] || '').toLowerCase() + ' ' + (PE.NIVEL_IDIOMA[(a.niveis || {})[a.idiomaProva]] || '—') : '') + '. Quanto menor o nível, mais minutos por semana; inglês e ' + id2.toLowerCase() + ' aparecem em ' + (a.modo === 'sequencia' ? 'todas as etapas' : 'todos os ciclos') + '.']);
     const comF = PE.MATS.filter(function(s){ return doPlano(s) && temFalcon(a, s); }), cursos = (a.cursos || []).length, livros = (a.livros || []).length;
     // v6 (D5): sem a Falcon, o plano segue a estrutura curricular da Falcon até o capítulo (não os temas do edital)
     const semF = (PE.matsDoPlano ? PE.matsDoPlano(a) : PE.MATS).filter(function(s){ return PE.MATS.indexOf(s) >= 0 && !temFalcon(a, s) && ['ING', 'ESP', 'FRA'].indexOf(s) < 0; });
@@ -617,7 +619,7 @@
     const flash = /flashcard/i.test(g.virada) && /revis/i.test(g.virada) && a.flash !== 'nao' ? ' ' + t.viradaFlash : '';
     return [titulo('Pés no chão', t.titulo, esc(g.abre)) +
       (sr.length > 1 ? '<div class="p4-serie" style="--n:' + sr.length + '">' + sr.map(function(x){ return '<div><span>' + x.ano + '</span><b>' + esc(G.mediaDe(x)) + '</b></div>'; }).join('') + '</div><p class="p4-fonte">' + esc(g.serieNota) + '</p>' : '') +
-      [g.calma].concat(t.calma).map(function(p){ return '<p>' + esc(p) + '</p>'; }).join('') +
+      [g.calma].concat(t.calma).map(function(p){ return '<p>' + esc(doJeito(a, p)) + '</p>'; }).join('') +
       '<div class="p4-duas p4-tempo-duas"><div><h3 class="p4-h3">' + esc(g.horasTitulo) + '</h3>' + (hs ? barrasGuia(hs.barras, maiorDe(hs.barras)) : '') + '<p class="p4-fonte">' + esc(g.horasNota) + '</p></div>' +
       '<div><div class="p4-caixa">Você planeja <b>' + hm(h * 60) + '</b> por semana; ' + (eu ? (eu.v >= 10 ? eu.txt + ' dos aprovados de ' + G.ano() + ' estudavam nessa faixa. ' : 'há aprovados de ' + G.ano() + ' que estudavam nessa faixa. ') : '') + 'No seu ritmo, esta temporada termina por volta de <b>' + PE.mesAno(P.fim) + '</b>.</div>' + (g.trabalho ? '<p>' + esc(g.trabalho) + '</p>' : '') + '</div></div>' +
       (g.mitos.length ? '<p>' + esc(t.mitosAbre) + '</p><ul class="p4-lista p4-duas-col">' + g.mitos.map(function(m){ return '<li>' + esc(m) + ';</li>'; }).join('') + '</ul>' : '') + (g.virada ? '<p>' + esc(t.viradaAbre + ' ' + g.virada + '.' + flash) + '</p>' : '')];
@@ -651,13 +653,13 @@
 
   // ── por que ciclos, com as fases e os vistos ──
   function porqueCiclos(a, P){
-    const C = T.ciclos, txt = a.modo === 'integrado' ? C.integrado : a.ciclosModo === 'meus' ? C.meus : C.ubique;
+    const C = T.ciclos, seq = a.modo === 'sequencia', txt = seq ? C.sequencia.map(function(p){ return p.replace('{n}', P.porVez || PE.porVez(a)); }) : a.modo === 'integrado' ? C.integrado : a.ciclosModo === 'meus' ? C.meus : C.ubique;
     const linhas = P.fases.map(function(f){
       return '<tr class="' + (f.tipo === 'revisao' ? 'rev' : f.tipo === 'final' ? 'fin' : '') + '"><td>' + esc(f.nome) + '</td><td>' + (f.tipo === 'final' ? 'todas, com simulado semanal' : (f.mats || []).map(function(s){ return esc(PE.NOME[s] || s); }).join(', ')) + '</td><td class="n">' + PE.dataCurta(f.ini) + '</td><td class="n">' + PE.dataCurta(f.fim) + '</td><td class="n">' + semanasEntre(f.ini, f.fim) + '</td></tr>';
     });
-    return titulo('A estrutura', C.titulo) + txt.map(function(p){ return '<p>' + esc(p) + '</p>'; }).join('') + '<p>' + esc(C.revisao) + '</p>' +
+    return titulo('A estrutura', seq ? C.tituloSeq : C.titulo) + txt.map(function(p){ return '<p>' + esc(p) + '</p>'; }).join('') + '<p>' + esc(seq ? C.revisaoSeq : C.revisao) + '</p>' +
       '<h3 class="p4-h3">As fases do seu plano</h3>' + tabela([{ t: 'Fase' }, { t: 'Matérias' }, { t: 'De', n: 1 }, { t: 'Até', n: 1 }, { t: 'Semanas', n: 1 }], linhas, 'fases') +
-      '<p class="p4-fonte">As datas contam só os seus dias de estudo: folgas, feriados e as suas datas pessoais já estão fora. Cada fase começa no dia seguinte ao fim da anterior. Nas próximas páginas, cada ciclo tem a sua folha, com o visto no canto.</p>';
+      '<p class="p4-fonte">As datas contam só os seus dias de estudo: folgas, feriados e as suas datas pessoais já estão fora. Cada fase começa no dia seguinte ao fim da anterior. Nas próximas páginas, cada ' + (seq ? 'etapa' : 'ciclo') + ' tem a sua folha, com o visto no canto.</p>';
   }
 
   // ── a ordem do dia (hierarquia da especificidade) ──
@@ -685,13 +687,19 @@
   // os índices das sessões na ordem do relógio (quem escolheu o período em que rende mais tem a matéria densa nele)
   const noRelogio = function(d, a){ const h = PE.horarios(a, d); return d.sessoes.map(function(_, i){ return i; }).sort(function(x, y){ return (h[x] ? h[x].ini : 9999) - (h[y] ? h[y].ini : 9999) || x - y; }); };
 
+  // a etapa em uma frase: quem entra, quem termina (com a revisão) e quem já terminou e volta toda semana
+  function daEtapa(P, f){
+    const E = PE.etapaInfo(P, f), v = function(l, um, n){ return (l.length > 1 ? n : um) + PE.nomes(l) + '.'; };
+    return [E.i === 0 ? 'A fila começa por ' + PE.nomes(E.entra) + '.' : E.entra.length ? v(E.entra, 'Entra ', 'Entram ') : '',
+      E.acaba.length > 1 && E.acaba.length === E.mats.length ? 'Todas terminam nela' + (E.ultima ? ', e vem a revisão geral.' : ', cada uma com a revisão no fim.') : E.acaba.length && E.ultima ? v(E.acaba, 'Termina ', 'Terminam ').slice(0, -1) + ', e vem a revisão geral.' : E.acaba.length ? v(E.acaba, 'Termina, com a revisão no fim: ', 'Terminam, cada uma com a revisão no fim: ') : '', E.prontas.length ? v(E.prontas, 'Já terminou e volta toda semana: ', 'Já terminaram e voltam toda semana: ') : ''].filter(Boolean).join(' ');
+  }
   // ── cada ciclo: objetivo, datas, matérias com horas por semana e a grade ──
   function paginaCiclo(a, P, w){
     const f = P.fases.find(function(x){ return x.nome === w.nome || (w.ciclo && x.ciclo === w.ciclo && x.tipo !== 'revisao'); }) || {};
     const r = P.fases.find(function(x){ return x.tipo === 'revisao' && w.ciclo && x.ciclo === w.ciclo; });
     // a reta final (escolha da pessoa, depois do edital) pausa a fase em curso: o texto é o mesmo da tela (PE.retaFinal)
     const rf = f.tipo === 'retafinal' ? PE.retaFinal(a, P) : null;
-    const obj = rf ? 'Você escolheu entrar na reta final do CACD ' + (rf.ano || '') + ', do edital até a 2ª fase. ' + (rf.oQueMuda || []).join(' ') : a.modo === 'integrado' ? T.ciclos.objetivos.integrado : f.tipo === 'final' ? T.ciclos.objetivos[4] : a.ciclosModo === 'meus' ? 'O ciclo que você montou: ' + (f.mats || []).map(function(s){ return PE.NOME[s] || s; }).join(', ') + '.' : T.ciclos.objetivos[w.ciclo] || '';
+    const obj = rf ? 'Você escolheu entrar na reta final do CACD ' + (rf.ano || '') + ', do edital até a 2ª fase. ' + (rf.oQueMuda || []).join(' ') : a.modo === 'integrado' ? T.ciclos.objetivos.integrado : f.tipo === 'final' ? T.ciclos.objetivos[4] : PE.ehEtapa(f) ? daEtapa(P, f) : a.ciclosModo === 'meus' ? 'O ciclo que você montou: ' + (f.mats || []).map(function(s){ return PE.NOME[s] || s; }).join(', ') + '.' : T.ciclos.objetivos[w.ciclo] || '';
     const tot = [0, 1, 2, 3, 4, 5, 6].reduce(function(t, d){ return t + (w.sem[d] || []).reduce(function(x, s){ return x + s.min; }, 0); }, 0);
     const porSig = {}; for(let d = 0; d < 7; d++) (w.sem[d] || []).forEach(function(s){ porSig[s.sig] = (porSig[s.sig] || 0) + s.min; });
     const ordem = Object.keys(porSig).sort(function(x, y){ return porSig[y] - porSig[x]; }), nomeSig = function(s){ return s === 'REV' ? 'Revisão da semana' : s === 'FC' ? 'Flashcards' : PE.NOME[s] || s; };
@@ -899,7 +907,7 @@
       '<div class="p4-g-lin p4-g-fases"><span class="p4-g-nome">Fases</span><div class="p4-g-trilho">' + fases + '</div></div>' + linhas +
       '<div class="p4-g-hojes"><span class="p4-g-nome"></span><div class="p4-g-trilho">' + hojeX + '</div></div></div></div>' +
       '<h3 class="p4-h3">Cada matéria, do primeiro ao último dia</h3>' + tabela([{ t: 'Matéria' }, { t: 'Blocos', n: 1 }, { t: 'Começa', n: 1 }, { t: 'Termina', n: 1 }], resumo.filter(Boolean), 'curta') +
-      '<p class="p4-fonte">' + (sem ? '2027.1 é o primeiro semestre de 2027. ' : '') + (P.fases.some(function(f){ return f.tipo === 'retafinal'; }) ? 'A faixa vermelha sob as fases é a reta final que você escolheu.' : 'As próximas páginas abrem cada ciclo, com o nome de cada unidade e onde parar.') + '</p>';
+      '<p class="p4-fonte">' + (sem ? '2027.1 é o primeiro semestre de 2027. ' : '') + (P.fases.some(function(f){ return f.tipo === 'retafinal'; }) ? 'A faixa vermelha sob as fases é a reta final que você escolheu.' : 'As próximas páginas abrem cada ' + (a.modo === 'sequencia' ? 'etapa' : 'ciclo') + ', com o nome de cada unidade e onde parar.') + '</p>';
   }
 
   // ── cada ciclo aberto por matéria (ponto 7): módulos, unidades e revisões com o nome na barra, a revisão do
@@ -944,7 +952,7 @@
     const sobre = eixo.linhas + (rev ? '<span class="p5-gc-revciclo" style="left:' + x(rev.ini) + '%;width:' + (100 - x(rev.ini)) + '%">' + (100 - x(rev.ini) >= 17 ? '<i>Revisão do ciclo</i>' : '') + '</span>' : '') +
       // a reta final que interrompe este ciclo: uma faixa no período em que ele fica parado
       pausas.map(function(p){ return '<span class="p5-gc-pausa" style="left:' + x(p.ini) + '%;width:' + (x(p.fim) - x(p.ini)) + '%"><i>' + esc(nomeCurto(p)) + ' (pausa)</i></span>'; }).join('') +
-      '<span class="p5-gc-pare" style="left:' + x(M.iso(M.soma(M.D(f.fim), 1))) + '%"><i>' + (f.tipo === 'retafinal' ? 'fim da reta final' : 'fim do ciclo · pare aqui') + '</i></span>' +
+      '<span class="p5-gc-pare" style="left:' + x(M.iso(M.soma(M.D(f.fim), 1))) + '%"><i>' + (f.tipo === 'retafinal' ? 'fim da reta final' : PE.ehEtapa(f) ? 'fim da etapa' : 'fim do ciclo · pare aqui') + '</i></span>' +
       (PE.HOJE >= ini && PE.HOJE <= fim ? '<span class="p5-gc-hoje" style="left:' + x(PE.HOJE) + '%"><i>hoje</i></span>' : '');
     const grafico = function(rs){ return '<div class="p4-rolar"><div class="p5-gc"><div class="p5-gc-regua">' + eixo.regua + '</div><div class="p5-gc-corpo">' + sobre + rs.map(html).join('') + '</div></div></div>'; };
     // reparte as linhas pelas folhas, sem deixar o nome de uma matéria sozinho no pé. No Caderno o gráfico vai num
@@ -970,8 +978,9 @@
       if(eq.length === folhas.length) folhas = eq;
     }
     // onde parar: na linha vermelha a pessoa passa para a etapa seguinte
-    const prox = rev ? 'a revisão do ciclo' : P.fases.indexOf(f) < P.fases.length - 1 ? 'a fase seguinte' : '';
+    const etapa = PE.ehEtapa(f), prox = rev ? 'a revisão do ciclo' : P.fases.indexOf(f) < P.fases.length - 1 ? 'a fase seguinte' : '';
     const parar = f.tipo === 'retafinal' ? 'A linha vermelha marca o fim da 2ª fase da prova: ali a reta final acaba e o plano volta de onde parou.'
+      : etapa && prox ? 'A linha vermelha marca o fim da etapa: ali entra a próxima matéria da fila, e as que ainda não terminaram seguem.'
       : prox ? 'A linha vermelha marca onde o ciclo termina: ali você para e passa para ' + prox + '.' : 'A linha vermelha marca o fim do plano.';
     const nome = esc(f.nome), datas = PE.dataCurta(f.ini) + ' a ' + PE.dataCurta(f.fim) + (rev ? '; revisão do ciclo até ' + PE.dataCurta(rev.fim) : '');
     // v6.1 (retorno 6): no Passaporte, o selo consular do ciclo fica colado no alto da primeira folha (saiu do visto).
@@ -983,7 +992,7 @@
     }
     return folhas.map(function(rs, i){
       return (i === 0 ? seloCiclo + titulo('Cronograma aberto', f.nome, nome + ', de ' + datas + '. Cada matéria aberta em módulos e unidades; o nome está na barra. ' + parar) +
-        '<p class="p5-gc-leg"><span><i class="mod"></i>módulo</span><span><i class="un"></i>unidade ou tarefa</span><span><i class="rev"></i>revisão do fim do bloco</span>' + (rev ? '<span><i class="revciclo"></i>revisão do ciclo</span>' : '') + (pausas.length ? '<span><i class="pausa"></i>reta final (pausa)</span>' : '') + '<span><i class="pare"></i>' + (f.tipo === 'retafinal' ? 'fim da reta final' : 'fim do ciclo') + '</span></p>'
+        '<p class="p5-gc-leg"><span><i class="mod"></i>módulo</span><span><i class="un"></i>unidade ou tarefa</span><span><i class="rev"></i>revisão do fim do bloco</span>' + (rev ? '<span><i class="revciclo"></i>revisão do ciclo</span>' : '') + (pausas.length ? '<span><i class="pausa"></i>reta final (pausa)</span>' : '') + '<span><i class="pare"></i>' + (f.tipo === 'retafinal' ? 'fim da reta final' : etapa ? 'fim da etapa' : 'fim do ciclo') + '</span></p>'
         : '<span class="p4-rot">Cronograma aberto · continuação</span><h2 class="p4-h p4-h-menor">' + nome + '</h2>') + grafico(rs);
     });
   }
@@ -1093,13 +1102,13 @@
     // v6: no Passaporte, o trânsito da próxima revisão do plano (oval verde) no canto da folha
     const rv = TEMA === 'passaporte' ? (P.fases || []).find(function(f){ return (f.tipo === 'revisao' || f.tipo === 'final') && f.fim >= PE.HOJE; }) : null;
     const abre = (rv ? '<div class="p6-car-canto">' + transito(rv.ini, rv.fim, nomeCurto(rv)) + '</div>' : '') + titulo('Lembrar para sempre', R.titulo, esc(R.abre)) +
-      '<ol class="p4-escala">' + R.escalas.map(function(x){ return '<li><b>' + esc(x[0]) + '</b><span>' + esc(x[1]) + '</span></li>'; }).join('') + '</ol>' +
+      '<ol class="p4-escala">' + R.escalas.map(function(x){ return '<li><b>' + esc(doJeito(a, x[0])) + '</b><span>' + esc(doJeito(a, x[1])) + '</span></li>'; }).join('') + '</ol>' +
       '<p>' + esc(flash ? R.semFlash : R.semanal) + ' ' + esc(R.proporcao) + '</p>';
     const fl = flash ? '<div class="p4-caixa p4-caixa-forte"><h3 class="p4-h3">' + esc(R.flashTitulo) + '</h3><p>' + esc(R.flash) + '</p><p>' + esc(R.flashRegra) + '</p><p><b>No seu plano:</b> ' + esc(PE.textoFolgaFC(a)) + '.</p><p><b>' + esc(R.flashQuando) + '</b> ' + esc(R.flashPausa) + '</p>' +
       '<p class="p4-fonte">Hoje, o seu tempo de flashcards é de ' + PE.minFlash(a) + ' min por dia' + (a.flash === 'anki' ? ' (' + a.cartoes + ' cartões, em média ' + a.segCarta + ' s cada)' : '') + '. Como o Anki trata os atrasados: <a href="' + T.fontes.anki + '" target="_blank" rel="noopener">manual do Anki</a>. Por que testar-se e espaçar funciona: <a href="' + T.fontes.dunlosky + '" target="_blank" rel="noopener">Dunlosky e outros, 2013</a>.</p></div>' + mao('todo dia, sem atraso', 'dir') : '';
     // as próximas revisões da pessoa, com a lista do que rever (da semana ou a evocação; do fim do bloco; do ciclo)
     const de = a.inicio > PE.HOJE ? a.inicio : PE.HOJE;
-    const prox = [['A próxima revisão da semana', ['REV']], ['A próxima evocação', ['EVO']], ['A próxima revisão do fim do bloco', ['revbloco']], ['A próxima revisão do ciclo', ['revisao']]].map(function(x){ const p = proximaRevisao(P, de, P.fim, x[1]); return p ? { t: x[0], p: p } : null; }).filter(Boolean);
+    const prox = [['A próxima revisão da semana', ['REV']], ['A próxima evocação', ['EVO']], ['A próxima revisão do fim do bloco', ['revbloco']], [a.modo === 'sequencia' ? 'A próxima revisão de uma matéria que termina' : 'A próxima revisão do ciclo', ['revisao']]].map(function(x){ const p = proximaRevisao(P, de, P.fim, x[1]); return p ? { t: x[0], p: p } : null; }).filter(Boolean);
     const cards = prox.map(function(x){ return '<div class="p7-rev"><div class="p7-rev-cab"><b>' + esc(x.t) + '</b><span>' + PE.dataCurta(x.p.data) + ' · ' + hm(x.p.g.min) + '</span></div><p>' + esc(x.p.g.titulo) + (x.p.g.det ? ': ' + esc(x.p.g.det) : '') + '</p>' + passos(x.p.g) + '</div>'; });
     const sub = '<h3 class="p4-h3">O que revisar, passo a passo</h3><p>' + esc(R.passos) + '</p>', segue = '<span class="p4-rot">Revisões · continuação</span>';
     // a regra dos flashcards vai na mesma folha se couber; se não, abre a folha seguinte
@@ -1132,7 +1141,7 @@
     const datas = (a.datas || []).map(function(d){ return '<li><b>' + esc(d.nome) + '</b>: ' + PE.dataCurta(d.de) + (d.ate && d.ate !== d.de ? ' a ' + PE.dataCurta(d.ate) : '') + (d.anual ? ', todo ano' : '') + '</li>'; });
     const fer = a.feriadosModo ? (V.feriados[a.feriadosModo] || '').replace('{lista}', (a.feriadosEstuda || []).join(', ')) : '';
     const ls = (a.datas || []).length, caixaD = function(li, com, fim){ return li || fim ? '<div class="p4-caixa">' + (li ? (com ? '<p>' + esc(V.datasAbre) + '</p>' : '') + '<ul class="p4-lista curta">' + li + '</ul>' : '') + (fim ? '<p>' + esc(fim) + '</p>' : '') + '</div>' : ''; };
-    const abre = titulo('Imprevistos', V.titulo, esc(V.abre)) + '<dl class="p4-casos">' + V.casos.map(function(c){ return '<div><dt>' + esc(c[0]) + '</dt><dd>' + esc(c[1].replace('{naoPassei}', PE.GUIA.frases().naoPassei)) + '</dd></div>'; }).join('') + '</dl>';
+    const abre = titulo('Imprevistos', V.titulo, esc(V.abre)) + '<dl class="p4-casos">' + V.casos.map(function(c){ return '<div><dt>' + esc(c[0]) + '</dt><dd>' + esc(doJeito(a, c[1]).replace('{naoPassei}', PE.GUIA.frases().naoPassei)) + '</dd></div>'; }).join('') + '</dl>';
     if(ls <= 12) return flui(abre, '<span class="p4-rot">As suas datas · continuação</span>', [caixaD(datas.join(''), true, fer)].filter(Boolean));
     const partes = reparte(datas, 20);
     return flui(abre, '<span class="p4-rot">As suas datas · continuação</span>', partes.map(function(l, i){ return caixaD(l.join(''), i === 0, i === partes.length - 1 ? fer : ''); }));
@@ -1312,7 +1321,7 @@
   }
   const cartaoSimples = function(t){
     return '<div class="p6-temp"><div class="p6-temp-cab"><b>' + esc(t.nome) + '</b><span>' + esc(t.rotulo || '') + '</span></div>' +
-      '<p class="p6-temp-datas">' + PE.dataCurta(t.ini) + ' a ' + PE.dataCurta(t.fim) + ' · ' + mesesDe(t) + ' · prova: ' + esc(portao(t)) + '</p><p>Este plano: os ciclos, as revisões e a revisão geral.</p></div>';
+      '<p class="p6-temp-datas">' + PE.dataCurta(t.ini) + ' a ' + PE.dataCurta(t.fim) + ' · ' + mesesDe(t) + ' · prova: ' + esc(portao(t)) + '</p><p>Este plano: ' + (PE.A().modo === 'sequencia' ? 'as etapas' : 'os ciclos') + ', as revisões e a revisão geral.</p></div>';
   };
   // o que a pessoa fez numa temporada que acabou
   const feitoNa = function(p){ const r = p.resumo || {}, l = [];
@@ -1338,11 +1347,11 @@
   }
 
   // ── acompanhamento e contatos ──
-  function contatos(){
+  function contatos(a){
     const C = T.contatos;
-    return titulo('Até logo', C.titulo, esc(C.andrea)) +
+    return titulo('Até logo', C.titulo, esc(doJeito(a, C.andrea))) +
       '<div class="p4-agenda"><img src="img/andrea-marinho.jpg" alt=""><div><b>Andrea Marinho</b><span>' + esc(T.assinatura.cargo) + '</span><a href="' + PE.AGENDA + '" target="_blank" rel="noopener">' + ico.agenda + 'Agendar acompanhamento</a><small>' + esc(PE.AGENDA.replace('https://', '')) + '</small></div></div>' +
-      '<h3 class="p4-h3">O seu plano na Falcon</h3><dl class="p4-fiz">' + C.onde.map(function(o){ return '<dt>' + esc(o[0]) + '</dt><dd>' + esc(o[1]) + '</dd>'; }).join('') + '</dl>' +
+      '<h3 class="p4-h3">O seu plano na Falcon</h3><dl class="p4-fiz">' + C.onde.map(function(o){ return '<dt>' + esc(o[0]) + '</dt><dd>' + esc(doJeito(a, o[1])) + '</dd>'; }).join('') + '</dl>' +
       '<p class="p4-fecho">' + esc(C.fecho) + '</p><div class="p4-assina"><span class="p4-assina-nome">' + esc(T.assinatura.nome) + '</span><span>' + esc(T.assinatura.cargo) + '</span></div>';
   }
 })();

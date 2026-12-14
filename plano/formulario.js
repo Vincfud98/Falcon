@@ -21,7 +21,7 @@
   // A() é a pessoa com o rascunho por cima: as respostas grandes (GRANDES) ficam numa cópia até a pessoa confirmar; as
   // outras vão direto. Assim, experimentar um botão não mexe no plano nem enche o Cronograma de marcas.
   const emAndamento = PE.FORM_ANDANDO = function(a){ const p = a.pedido || {}; return (p.status === 'liberado' || p.status === 'revisao' || p.status === 'reaberto') && a.inicio < PE.HOJE; };
-  const CAMPOS = { estrategia: ['planoModo', 'duracao', 'materias'], ritmo: ['teste', '_ritmoTeste', 'ritmo', '_testeGuardado'], ciclos: ['modo', 'ciclosModo', 'ciclosMeus', 'cicloDur'], semana: ['grade', 'porDia'], materiais: ['falcon'], estudado: ['ponto', 'estudado', 'voltaModo'] };
+  const CAMPOS = { estrategia: ['planoModo', 'duracao', 'materias'], ritmo: ['teste', '_ritmoTeste', 'ritmo', '_testeGuardado'], ciclos: ['modo', 'ciclosModo', 'ciclosMeus', 'cicloDur', 'porVez', 'filaSeq'], semana: ['grade', 'porDia'], materiais: ['falcon'], estudado: ['ponto', 'estudado', 'voltaModo'] };
   const TIPOS = Object.keys(CAMPOS), GRANDES = [].concat.apply(['_materiasGuardadas'], TIPOS.map(function(t){ return CAMPOS[t]; }));
   const clona = function(x){ return x == null ? x : JSON.parse(JSON.stringify(x)); };
   function novoRascunho(a){
@@ -45,7 +45,7 @@
   function retrato(t, o){
     if(t === 'estrategia'){ const pz = modoDe(o) === 'prazo', d = o.duracao || {}; return [modoDe(o), pz ? d.ateProva || d.anos || null : null, o.materias || null]; }
     if(t === 'ritmo'){ const r = ritmoDela(o); return [!!o.teste, r.par, r.item]; }
-    if(t === 'ciclos'){ const c = o.modo === 'ciclos', meus = c && o.ciclosModo === 'meus'; return [o.modo, c ? o.ciclosModo || 'ubique' : null, meus ? o.ciclosMeus : null, c ? durLimpa(o) : null]; }
+    if(t === 'ciclos'){ const c = o.modo === 'ciclos', meus = c && o.ciclosModo === 'meus'; return [o.modo, c ? o.ciclosModo || 'ubique' : null, meus ? o.ciclosMeus : null, c ? durLimpa(o) : null].concat(o.modo === 'sequencia' ? [o.porVez || PE.porVez(o), PE.filaSeq(o)] : []); }
     if(t === 'estudado'){ const V = PE.jaVisto(o), e = o.estudado || {}; return [PE.temDiag(o), V ? V.volta ? 'volta' : [V.jeito, V.jeito === 'edital' ? e.ed : e.est] : null]; }
     if(t === 'semana') return [o.grade.map(function(g){ return g.replace(/[^e]/g, '.'); }), o.porDia];
     return PE.MATS.map(function(s){ return !!o.falcon[s]; });
@@ -69,7 +69,7 @@
   const fimMostra = function(){ const R = pendente(); return (R && R.sim && R.sim.fimDepois) || PE.P.fim; };
   const fimTxt = function(){ return PE.temHoras(PA()) ? PE.mesAno(fimMostra()) : '—'; };
   const matsTxt = function(o){ return o.materias ? 'só ' + o.materias.join(', ') : 'todas as matérias'; };
-  const nomeCiclos = function(o){ return o.modo !== 'ciclos' ? 'estudo integrado' : (o.ciclosModo === 'meus' ? 'os seus ciclos' : 'o Ciclo Ubique') + (durLimpa(o).length ? ', com ' + durLimpa(o).map(function(d){ return 'o ciclo ' + d[0] + ' em ' + durTxt({ n: d[1], u: d[2] }); }).join(' e ') : ''); };
+  const nomeCiclos = function(o){ return o.modo === 'sequencia' ? 'o estudo em sequência, com ' + PE.porVez(o) + ' matérias por vez' : o.modo !== 'ciclos' ? 'estudo integrado' : (o.ciclosModo === 'meus' ? 'os seus ciclos' : 'o Ciclo Ubique') + (durLimpa(o).length ? ', com ' + durLimpa(o).map(function(d){ return 'o ciclo ' + d[0] + ' em ' + durTxt({ n: d[1], u: d[2] }); }).join(' e ') : ''); };
   // a mudança em palavras: vai para a faixa do formulário, para o Cronograma e para o PDF
   function oQueMuda(a, R){
     const r = R.r;
@@ -81,8 +81,9 @@
       if(t === 'estudado'){ const l = PE.jaResumo(R.px); if(r.ponto === 'volta') return 'Você já deu uma volta no edital: cada matéria começa pelo diagnóstico' + (PE.jaVisto(R.px) ? ', e só volta para a leitura o tema que não ficou.' : ' e é estudada inteira de novo.'); return l.length ? (PE.temDiag(R.px) ? 'Um diagnóstico do que você já estudou; depois, o plano segue: ' : 'O plano segue de onde você está: ') + PE.jaLinhas(R.px).slice(0, 3).map(function(x){ return x[0] + ' ' + x[1]; }).join('; ') + (l.length > 3 ? '; e mais ' + (l.length - 3) : '') + '.' : 'O plano volta a contar com o edital inteiro.'; }
       if(t === 'ritmo') return r.teste ? 'Uma unidade de tamanho médio passa de cerca de ' + hm(tempoUnidade(ritmoDela(a)).tudo) + ' para cerca de ' + hm(tempoUnidade(ritmoDela(r)).tudo) + '.' : 'Sem o teste: o plano usa um ritmo médio.';
       if(t === 'ciclos'){
-        const base = function(o){ return [o.modo, o.modo === 'ciclos' ? o.ciclosModo || 'ubique' : null]; }, d0 = a.cicloDur || {}, d1 = r.cicloDur || {}, cs = PE.ciclosDe(R.px);
+        const base = function(o){ return [o.modo, o.modo === 'ciclos' ? o.ciclosModo || 'ubique' : o.modo === 'sequencia' ? PE.porVez(o) : null]; }, d0 = a.cicloDur || {}, d1 = r.cicloDur || {}, cs = PE.ciclosDe(R.px);
         if(JSON.stringify(base(a)) !== JSON.stringify(base(r))) return 'De ' + nomeCiclos(a) + ' para ' + nomeCiclos(r) + '.';
+        if(r.modo === 'sequencia') return 'A fila das matérias passa a ser ' + PE.filaSeq(r).join(', ') + '.';
         const dv = cs.filter(function(c){ return JSON.stringify(d0[c.n] || null) !== JSON.stringify(d1[c.n] || null); }).map(function(c){ return 'o ciclo ' + c.n + (d1[c.n] ? ' passa a durar ' + durTxt(d1[c.n]) : ' volta à duração do plano'); }).join(', e ');
         const divs = a.ciclosModo === 'meus' && JSON.stringify(a.ciclosMeus) !== JSON.stringify(r.ciclosMeus) ? 'Os seus ciclos têm uma nova montagem.' : '';
         return [divs, dv ? dv.charAt(0).toUpperCase() + dv.slice(1) + '.' : ''].filter(Boolean).join(' ');
@@ -338,7 +339,7 @@
     estudaDesde: ['Estuda desde', function(v){ return v.length === 4 ? v : PE.mesAno(v + '-01'); }], idade: ['Idade', function(v){ return v.n + ' anos'; }],
     grade: ['Sua semana', function(v){ const e = v.reduce(function(t, g){ return t + PE.gradeMin(g); }, 0), w = v.reduce(function(t, g){ return t + PE.gradeMin(g, 'w'); }, 0); return [e ? hm(e) + ' de estudo' : '', w ? hm(w) + ' de trabalho' : ''].filter(Boolean).join(' e '); }],
     periodo: ['Rende mais', function(v){ return ROT.periodo[v].toLowerCase(); }], questoesPrep: ['Questões', function(v){ return { objetivas: 'objetivas', discursivas: 'discursivas', ambas: 'objetivas e discursivas', poucas: 'poucas', nao: 'não faz' }[v]; }],
-    feriadosModo: ['Estuda nos feriados', simNao], flash: ['Flashcards', function(v){ return NOME_FLASH[v]; }], modo: ['Jeito', function(v){ return v === 'integrado' ? 'todas as matérias na semana' : 'em ciclos'; }],
+    feriadosModo: ['Estuda nos feriados', simNao], flash: ['Flashcards', function(v){ return NOME_FLASH[v]; }], modo: ['Jeito', function(v){ return v === 'integrado' ? 'todas as matérias na semana' : v === 'sequencia' ? 'em sequência' : 'em ciclos'; }],
     correcao: ['Correção profissional', simNao], idiomaProva: ['Idioma adicional', function(v){ return ROT.idiomaProva[v].toLowerCase(); }],
     provas: ['Provas', function(v){ return v.map(function(p){ return 'CACD ' + p.ano; }).join(', '); }], datas: ['Datas', function(v){ return v.map(function(d){ return d.nome + ' (' + PE.dataCurta(d.de) + (d.ate !== d.de ? ' a ' + PE.dataCurta(d.ate) : '') + ')'; }).join(', '); }],
     cursos: ['Cursos', function(v){ return v.map(function(c){ const r = c.ref ? refC(c.ref) : null; return r ? r.empresa + ' · ' + (c.mats || r.mats).map(curto).join(', ') : c.livre; }).join('; '); }],
@@ -1023,13 +1024,14 @@
     let h = cab('Como você estuda');
     const ub = PE.CICLOS.filter(function(c){ return !c.final; });
     const txtUb = ub.map(function(c){ return 'ciclo ' + c.n + ' com ' + c.mats.map(nomeCiclo).join(', '); }).join('; ') + '; e a reta final. Português, inglês e o seu segundo idioma em todos';
-    let ci = '<div class="pe-duas">' + op('modo', 'ciclos', a.modo === 'ciclos', 'Em ciclos', 'poucas matérias por vez') + op('modo', 'integrado', a.modo === 'integrado', 'Integrado', 'todas as matérias na mesma semana, com um simulado a cada 4 semanas, e a reta final no fim') + '</div>';
+    let ci = '<div class="pe-tres">' + op('modo', 'ciclos', a.modo === 'ciclos', 'Em ciclos', 'um grupo de matérias por vez, com a revisão do grupo no fim') + op('modo', 'sequencia', a.modo === 'sequencia', 'Em sequência', '2, 3 ou 4 matérias por vez: uma termina, e a próxima da fila entra') + op('modo', 'integrado', a.modo === 'integrado', 'Integrado', 'todas as matérias na mesma semana, com um simulado a cada 4 semanas, e a reta final no fim') + '</div>';
     if(a.modo === 'ciclos'){
       const cm = a.ciclosModo || 'ubique';
       ci += '<div class="pe-duas" style="margin-top:.8rem">' + op('ciclosModo', 'ubique', cm === 'ubique', ROT.ciclosModo.ubique, txtUb) + op('ciclosModo', 'meus', cm === 'meus', ROT.ciclosModo.meus, 'de 1 a 6 ciclos, cada um com o nome e as matérias que você quiser, idiomas inclusive') + '</div>';
       ci += cm === 'meus' ? editorCiclos(a) : ciclosUbique(a);
     }
-    h += bloco('Ciclos ou tudo junto', '', ci);
+    if(a.modo === 'sequencia') ci += '<div class="pe-ciclos-meus">' + PE.seqEditor({ a: a, porVez: PE.porVez(a), fila: PE.filaSeq(a), ac: 'sq' }) + (PE.temHoras(a) ? '<p class="pe-efeito"><b>No seu plano:</b> com ' + PE.porVez(a) + ' matérias por vez, o plano termina em ' + PE.mesAno(fimMostra()) + '.</p>' : '<p class="pe-efeito"><b>No seu plano:</b> as datas aparecem quando você pintar a sua semana.</p>') + '</div>';
+    h += bloco('Ciclos, sequência ou tudo junto', '', ci);
     // flashcards
     let fc = '<div class="pe-ops">' + ['falcon', 'anki', 'remnote', 'quizlet', 'outros', 'nao'].map(function(k){ return op('flash', k, a.flash === k, k === 'nao' ? 'Não uso' : NOME_FLASH[k].charAt(0).toUpperCase() + NOME_FLASH[k].slice(1)); }).join('') + '</div>';
     if(a.flash !== 'nao'){
@@ -1117,6 +1119,9 @@
   PE.ACOES.cicloDurN = function(b){ const n = b.dataset.v, v = Math.round(+b.value || 0), d = (A().cicloDur || {})[n]; poeDur(n, v > 0 ? { n: Math.min(60, v), u: d ? d.u : (ST.durU || {})[n] || 'meses' } : null); };
   PE.ACOES.cicloDurU = function(b){ const n = b.dataset.v, d = (A().cicloDur || {})[n]; ST.durU = ST.durU || {}; ST.durU[n] = b.value; if(d && d.n) poeDur(n, { n: d.n, u: b.value }); };
   PE.ACOES.modo = function(b){ A().modo = b.dataset.v; refaz(); };
+  PE.ACOES.sqVez = function(b){ A().porVez = +b.dataset.v; refaz(); };
+  PE.ACOES.sqSobe = function(b){ const a = A(); a.filaSeq = PE.seqMove(PE.filaSeq(a), b.dataset.v, -1); refaz(); };
+  PE.ACOES.sqDesce = function(b){ const a = A(); a.filaSeq = PE.seqMove(PE.filaSeq(a), b.dataset.v, 1); refaz(); };
   PE.ACOES.ciclosModo = function(b){
     const a = A(); if((a.ciclosModo || 'ubique') === b.dataset.v) return;
     a.ciclosModo = b.dataset.v; a.cicloDur = {};   // a duração é de cada ciclo: outra montagem começa pela do plano
@@ -1559,7 +1564,7 @@
     const dias = PE.ordemSemana(a).filter(function(d){ return PE.gradeMin(a.grade[d]) > 0; });
     const hj = a.hoje && a.hoje.grade ? a.hoje.grade.reduce(function(t, g){ return t + g.split('').filter(function(c){ return c !== '.'; }).length * 30; }, 0) : 0;
     const tecs = Object.keys(a.tecnicas || {}).filter(function(x){ return a.tecnicas[x]; }).map(function(id){ const t = window.PlanoDados.TECNICAS.lista.find(function(x){ return x.id === id; }); return t ? t.nome : id; });
-    const cic = a.modo !== 'ciclos' ? 'Integrado' : a.ciclosModo === 'meus' ? 'Em ciclos, os seus: ' + PE.ciclosDe(a).map(function(c){ return c.nome; }).join('; ') : 'Em ciclos (Ciclo Ubique)';
+    const cic = a.modo === 'sequencia' ? PE.jeitoRot(a) + ': ' + PE.filaSeq(a).join(', ') : a.modo !== 'ciclos' ? 'Integrado' : a.ciclosModo === 'meus' ? 'Em ciclos, os seus: ' + PE.ciclosDe(a).map(function(c){ return c.nome; }).join('; ') : 'Em ciclos (Ciclo Ubique)';
     const ex = exercicios(a), feitos = ex.filter(function(e){ return !!notaDe(a, e.k); });
     const niv = ['LP', 'ING'].concat(PE.idiomas2(a)).map(function(s){ const v = nivelDe(a, s); return NOME_L[s] + ' ' + PE.nivelTag(v.nivel, v.fonte === 'teste' ? ((a.redacao || {}).cefr || {})[s] : '') + ' <span class="pe-mini">(' + (v.fonte === 'teste' ? 'exercício' : v.fonte === 'declarado' ? 'você marcou' : 'padrão') + ')</span>'; }).join('; ');
     const ms = a.materias, conteudo = matsConteudo(a), com = conteudo.filter(function(s){ return a.falcon[s]; }), sem = conteudo.filter(function(s){ return !a.falcon[s]; });

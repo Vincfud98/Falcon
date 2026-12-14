@@ -29,7 +29,7 @@
   PE.capaUnidade = function(sig, n){ const sg = PE.SIG[sig] || sig; return esc(window.PlanoDados.CAPA_UN[sg + ' ' + n] || (PE.CURSO[sg] || {}).capa || window.PlanoDados.CAPA_IDIOMA[sg] || ''); };
 
   const NOME_SEM_MOD = { LPL: 'Leitura: provas antigas', RED: 'Discursivas de Português' };
-  const modDe = function(t, s){ return t.tipo === 'diag' || (t.tipo === 'marco' && t.diagFim) ? 'Diagnóstico' : t.tipo === 'idioma' ? 'Discursivas das provas antigas' : t.mod || NOME_SEM_MOD[s] || 'Outras tarefas'; };
+  const modDe = function(t, s){ return t.tipo === 'revisao' ? 'Revisão da matéria' : t.tipo === 'diag' || (t.tipo === 'marco' && t.diagFim) ? 'Diagnóstico' : t.tipo === 'idioma' ? 'Discursivas das provas antigas' : t.mod || NOME_SEM_MOD[s] || 'Outras tarefas'; };
   // a unidade ou o bloco de uma tarefa (as linhas de baixo do Gantt)
   function grupoDe(t){
     if(t.un) return { k: 'u:' + t.un, label: t.sig + ' ' + t.un + ' · ' + (t.titulo || ''), un: t.un };
@@ -47,7 +47,7 @@
   }
   function estrutura(P, s, f){
     const mods = [], porM = {};
-    (P.filas[s] || []).forEach(function(t){
+    (P.filas[s] || []).concat((P.revSeq || {})[s] || []).forEach(function(t){
       if(!P.quando[t.id] || t.tipo === 'marco' || !t.min) return;
       // só o que acontece dentro da fase (idiomas e matérias que voltam em outro ciclo aparecem em cada um)
       if(f && (P.quando[t.id].ini > f.fim || P.quando[t.id].fim < f.ini)) return;
@@ -102,12 +102,12 @@
     return tudo;
   };
   function filtroHtml(a, P, temps, FL){
-    const O = PE.filtroGanttOpcoes(a, P, temps), T = { tudo: 'Tudo', temp: 'Uma temporada', ciclo: 'Um ciclo', mat: 'Uma matéria' };
+    const O = PE.filtroGanttOpcoes(a, P, temps), T = { tudo: 'Tudo', temp: 'Uma temporada', ciclo: a.modo === 'sequencia' ? 'Uma etapa' : 'Um ciclo', mat: 'Uma matéria' };
     const seg = '<div class="seg pe-g-f-seg">' + Object.keys(T).map(function(k){ return '<button class="seg-btn' + (FL.tipo === k ? ' is-active' : '') + '" data-acao="gFiltro" data-v="' + k + '">' + T[k] + '</button>'; }).join('') + '</div>';
     const lista = FL.tipo !== 'tudo' ? '<select class="pe-in pe-g-f-sel" data-muda="gFiltroV" aria-label="' + T[FL.tipo] + '">' + O[FL.tipo].map(function(o){ return '<option value="' + esc(o.v) + '"' + (o.v === FL.v ? ' selected' : '') + '>' + esc(o.rot) + '</option>'; }).join('') + '</select>' : '';
     // no celular, uma lista de escolha só, com tudo dentro
     const grupo = function(k, rot){ return '<optgroup label="' + rot + '">' + O[k].map(function(o){ const v = k + ':' + o.v; return '<option value="' + esc(v) + '"' + (FL.tipo === k && FL.v === o.v ? ' selected' : '') + '>' + esc(o.rot) + '</option>'; }).join('') + '</optgroup>'; };
-    const cel = '<select class="pe-in pe-g-f-cel" data-muda="gFiltroCel" aria-label="Mostrar no Gantt"><option value="tudo"' + (FL.tipo === 'tudo' ? ' selected' : '') + '>Tudo (o plano inteiro)</option>' + grupo('temp', 'Temporadas') + grupo('ciclo', 'Ciclos') + grupo('mat', 'Matérias') + '</select>';
+    const cel = '<select class="pe-in pe-g-f-cel" data-muda="gFiltroCel" aria-label="Mostrar no Gantt"><option value="tudo"' + (FL.tipo === 'tudo' ? ' selected' : '') + '>Tudo (o plano inteiro)</option>' + grupo('temp', 'Temporadas') + grupo('ciclo', a.modo === 'sequencia' ? 'Etapas' : 'Ciclos') + grupo('mat', 'Matérias') + '</select>';
     const nota = FL.tipo === 'tudo' ? '<span class="pe-mini">o plano inteiro, de ' + PE.dataCurta(FL.ini) + ' a ' + PE.dataCurta(FL.fim) + '</span>'
       : '<span class="pe-mini pe-g-f-nota">Mostrando <b>' + esc(FL.rot) + '</b>: ' + PE.dataCurta(FL.ini) + ' a ' + PE.dataCurta(FL.fim) + ' · <a class="pe-link" data-acao="gFiltro" data-v="tudo">Mostrar tudo</a></span>';
     return '<div class="pe-g-filtro"><span class="pe-rot">Mostrar</span>' + seg + lista + cel + nota + '</div>';
@@ -161,7 +161,7 @@
         if(!aberto) return;
         mods.forEach(function(m, mi){
           const ch = 'o:' + fi + ':' + s + '|' + m.t, ab = !!ST.abrir[ch];
-          rows.push({ tipo: 'mod', fi: fi, sig: s, label: m.t, ini: m.ini, fim: m.fim, pct: pct(m.tarefas), seta: fi + ':' + s, chave: ch, aberto: ab, horas: m.min, n: m.grupos.length });
+          rows.push({ tipo: 'mod', rb: m.t === 'Revisão da matéria', fi: fi, sig: s, label: m.t, ini: m.ini, fim: m.fim, pct: pct(m.tarefas), seta: fi + ':' + s, chave: ch, aberto: ab, horas: m.min, n: m.grupos.length });
           if(!ab) return;
           m.grupos.forEach(function(g){ rows.push({ tipo: 'un', fi: fi, sig: s, label: g.label, un: g.un, rb: !!g.rb, ini: g.ini, fim: g.fim, pct: pct(g.tarefas), seta: fi + ':' + s + '|' + mi, horas: g.min, ids: g.tarefas.map(function(t){ return t.id; }).join(',') }); });
         });
@@ -268,7 +268,7 @@
     h += verticais;
     if(PE.HOJE >= a.inicio && PE.HOJE <= P.fim && PE.HOJE >= FL.ini && PE.HOJE <= FL.fim) h += '<div class="pe-g-hoje' + (x(PE.HOJE) > 90 ? ' esq' : '') + '" style="' + naLinha(PE.HOJE) + '"></div>';
     h += '<svg class="pe-g-setas" id="gSetas"></svg></div></div></div>';
-    h += '<div class="pe-g-leg"><span><i style="background:var(--accent)"></i>feito</span><span><i style="background:var(--accent-lo)"></i>a fazer</span><span><i style="border-style:dashed;background:repeating-linear-gradient(135deg,var(--accent-lo) 0 4px,transparent 4px 8px)"></i>revisão (do bloco e do ciclo)</span>' +
+    h += '<div class="pe-g-leg"><span><i style="background:var(--accent)"></i>feito</span><span><i style="background:var(--accent-lo)"></i>a fazer</span><span><i style="border-style:dashed;background:repeating-linear-gradient(135deg,var(--accent-lo) 0 4px,transparent 4px 8px)"></i>revisão (do bloco e ' + (a.modo === 'sequencia' ? 'da matéria' : 'do ciclo') + ')</span>' +
       '<span><i class="pe-g-lg-dm"></i>dia feito</span><span><i class="pe-g-lg-dm nd"></i>dia em que não deu</span>' + (provas.length ? '<span><i class="pe-g-lg-pv"></i>prova do CACD</span>' : '') + (temReta ? '<span><i class="pe-g-lg-reta"></i>reta final (se você quiser)</span>' : '') + (mudas.length ? '<span><i class="pe-g-lg-md"></i>mudança no plano</span>' : '') +
       '<span><svg width="26" height="10" style="vertical-align:middle;margin-right:.4rem"><path d="M1,5 H22" stroke="currentColor" stroke-width="1" fill="none"/><path d="M20,2 L24,5 L20,8" fill="currentColor"/></svg>ordem dentro da matéria</span><span>flashcards e a revisão da semana correm todos os dias e não aparecem aqui</span></div></div>';
     el.innerHTML = h;
@@ -337,11 +337,13 @@
   const pctDe = function(ts){ const fe = feitoPorTarefa(PE.P), tot = ts.reduce(function(q, t){ return q + t.min; }, 0); return ts.reduce(function(r, t){ return r + Math.min(t.min, fe[t.id] || 0); }, 0) / (tot || 1); };
   PE.detalheFase = function(fi){
     const P = PE.P, f = faseDeI(fi);
-    let h = '<span class="s-label">Cronograma · ' + esc(f.tipo === 'revisao' ? 'revisão do ciclo' : f.tipo === 'final' ? 'revisão geral' : f.tipo === 'retafinal' ? 'reta final, por escolha' : 'ciclo') + '</span><h3>' + esc(f.nome) + '</h3><p class="pe-mini" style="margin:0">' + PE.dataCurta(f.ini) + ' a ' + PE.dataCurta(f.fim) + ' · ' + PE.meses(Math.round((M.D(f.fim) - M.D(f.ini)) / 864e5) + 1) + '</p>';
+    let h = '<span class="s-label">Cronograma · ' + esc(f.tipo === 'revisao' ? 'revisão do ciclo' : f.tipo === 'final' ? 'revisão geral' : f.tipo === 'retafinal' ? 'reta final, por escolha' : PE.ehEtapa(f) ? 'etapa' : 'ciclo') + '</span><h3>' + esc(f.nome) + '</h3><p class="pe-mini" style="margin:0">' + PE.dataCurta(f.ini) + ' a ' + PE.dataCurta(f.fim) + ' · ' + PE.meses(Math.round((M.D(f.fim) - M.D(f.ini)) / 864e5) + 1) + '</p>';
     if(f.tipo === 'retafinal'){ const rf = PE.retaFinal ? PE.retaFinal(PE.A(), P) || {} : {};
       h += '<p class="pe-lead" style="margin-top:1rem">Você escolheu entrar na reta final. O que muda:</p>' +
         ((rf.oQueMuda || []).length ? '<ul class="pe-muda">' + rf.oQueMuda.map(function(t){ return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>' : ''); }
     if(f.tipo === 'revisao') h += '<p class="pe-lead" style="margin-top:1rem">Revisão do que o ciclo estudou: reconstruir de memória cada tema, conferir no Caderno e refazer os itens errados. ' + (f.mats || []).map(function(s){ return PE.NOME[s].split(' · ')[0]; }).join(', ') + '.</p>';
+    if(PE.ehEtapa(f)){ const E = PE.etapaInfo(P, f), v = function(l, um, n){ return l.length > 1 ? n : um; };
+      h += '<p class="pe-lead" style="margin-top:1rem">' + (E.i === 0 ? 'A fila começa por ' + esc(PE.nomes(E.entra)) + '. ' : E.entra.length ? v(E.entra, 'Entra ', 'Entram ') + esc(PE.nomes(E.entra)) + '. ' : '') + (E.acaba.length ? (E.acaba.length > 1 && E.acaba.length === E.mats.length ? 'Todas terminam nela' : v(E.acaba, 'Termina ', 'Terminam ') + esc(PE.nomes(E.acaba))) + (E.ultima ? ', e vem a revisão geral. ' : ', com a revisão no fim. ') : '') + (E.prontas.length ? v(E.prontas, 'Já terminou e volta toda semana: ', 'Já terminaram e voltam toda semana: ') + esc(PE.nomes(E.prontas)) + '.' : '') + '</p>'; }
     const linhas = (f.mats || []).concat((f.idiomas || []).filter(function(s){ return (f.mats || []).indexOf(s) < 0; }));
     if(f.tipo === 'estudo') h += '<div class="pe-rot" style="margin-top:1.2rem">Matérias (clique para abrir)</div><ul class="pe-lista pe-g-dl">' + linhas.map(function(s){
       const mods = estrutura(P, s, f), ts = [].concat.apply([], mods.map(function(m){ return m.tarefas; })), min = ts.reduce(function(q, t){ return q + t.min; }, 0);
@@ -353,7 +355,7 @@
   PE.ACOES.gMatAbre = function(b){ const p = b.dataset.v.split('|'); PE.detalheMatG(p[0], +p[1]); };
   PE.detalheMatG = function(sig, fi){
     const P = PE.P, f = faseDeI(fi), mods = estrutura(P, sig, f), ts = [].concat.apply([], mods.map(function(m){ return m.tarefas; }));
-    let h = '<span class="s-label">' + esc(f.nome) + '</span><div class="pe-dw-un">' + PE.bolinha(sig) + '<div><h3>' + esc(PE.NOME[sig]) + '</h3><p class="pe-mini" style="margin:0">' + (ts.length ? PE.dataCurta(mods[0].ini) + ' a ' + PE.dataCurta(mods[mods.length - 1].fim) + ' · ' : '') + Math.round(ts.reduce(function(q, t){ return q + t.min; }, 0) / 60) + ' h no ciclo · ' + Math.round(pctDe(ts) * 100) + '% feito</p></div></div>';
+    let h = '<span class="s-label">' + esc(f.nome) + '</span><div class="pe-dw-un">' + PE.bolinha(sig) + '<div><h3>' + esc(PE.NOME[sig]) + '</h3><p class="pe-mini" style="margin:0">' + (ts.length ? PE.dataCurta(mods[0].ini) + ' a ' + PE.dataCurta(mods[mods.length - 1].fim) + ' · ' : '') + Math.round(ts.reduce(function(q, t){ return q + t.min; }, 0) / 60) + (PE.ehEtapa(f) ? ' h na etapa · ' : ' h no ciclo · ') + Math.round(pctDe(ts) * 100) + '% feito</p></div></div>';
     h += '<div class="pe-rot" style="margin-top:1.2rem">Módulos, na ordem (clique para abrir)</div><ul class="pe-lista pe-g-dl">' + mods.map(function(m){
       const rb = m.grupos.filter(function(g){ return g.rb; })[0];
       return '<li data-acao="gModAbre" data-v="' + sig + '|' + fi + '|' + esc(m.t) + '"><span class="pe-grow"><b>' + esc(m.t) + '</b><span class="pe-mini" style="display:block">' + PE.dataCurta(m.ini) + ' a ' + PE.dataCurta(m.fim) + ' · ' + (function(n){ return n ? n + (n > 1 ? ' unidades' : ' unidade') : 'pelo seu material (a unidade da Falcon ainda não saiu)'; })(m.grupos.filter(function(g){ return g.un; }).length) + (rb ? ' · revisão do bloco no fim (' + rb.tarefas[0].dias + (rb.tarefas[0].dias > 1 ? ' dias)' : ' dia)') : '') + '</span></span>' + barrinha(pctDe(m.tarefas)) + '<span class="m">' + Math.round(m.min / 60) + ' h</span></li>';
