@@ -8,6 +8,10 @@
    Página "Fontes e receita da IA" (SQL 195): as fontes em que a geração automática busca (conteudo.news_fontes) e a
    versão da receita que ela segue (Biblioteca de prompts, slug news-edicao, que só a área Inteligência Artificial lê).
    Página "Estatísticas" (SQL 206): desenhada pelo admin-news-estat.js (window.NewsEstat), que este arquivo só chama.
+   Idiomas (SQL 238, news-gerar v6): mudou o português, o inglês, o espanhol e o francês se atualizam sozinhos, só no que mudou.
+   Desfazer: a última mudança da notícia (texto, foto, legenda, fontes, matérias, ordem) volta pelo botão ou pelo Ctrl+Z.
+   Ligar com a prova: a notícia escrita à mão ganha o "Já caiu na prova" (tópicos, itens, unidades) e os rascunhos
+   de verbete, lidos do texto dela.
    Script comum (sem módulo), carregado no fim do admin.html. Expõe window.NewsAdmin.abrir(el). */
 (function(){
   'use strict';
@@ -115,6 +119,19 @@
     '.nx-bx{max-height:52vh;overflow:auto;margin:.4rem 0 .8rem}',
     '.nx-bx .nx-st{margin:0 0 0 .4rem;vertical-align:1px}',
     '.nx-bx-res{display:block;margin-top:.3rem}',
+    '.nx-bx-conf{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin-top:.5rem;padding:.55rem .7rem;border:1px solid var(--accent-border);border-radius:var(--radius);background:var(--accent-lo);color:var(--text)}',
+    '.nx-bx-conf span{flex:1;min-width:220px}',
+    '.nx-desf{display:inline-flex;gap:.35rem}',
+    '.nx-desf:empty{display:none}',
+    '.nx-desf-foto{margin-top:.6rem}',
+    '.nx-ger-ativ a{color:var(--accent)}',
+    '.nx-trad{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin:.6rem 0 .9rem;font-size:.74rem;line-height:1.5;color:var(--text-mute)}',
+    '.nx-trad.aviso{padding:.5rem .7rem;border:1px solid var(--accent-border);border-radius:var(--radius);color:var(--text-dim)}',
+    '.nx-trad.erro{padding:.5rem .7rem;border:1px solid #c77272;border-radius:var(--radius);color:#c77272}',
+    '.nx-trad.geral{margin:0 0 .9rem}',
+    '.nx-trad:empty{display:none}',
+    '.nx textarea[readonly],.nx input[readonly]{opacity:.55}',
+    '.nx-conta.passou{color:#c77272}',
     '.nx-res-h{margin:1.3rem 0 .5rem;font-size:.62rem;letter-spacing:.22em;text-transform:uppercase;color:var(--accent)}',
     '.nx-res-h:first-child{margin-top:0}',
     '.nx-res-not{padding:.9rem 0;border-top:1px solid var(--accent-border-soft);overflow:hidden}',
@@ -149,7 +166,8 @@
             audio: null, audioNum: null, audioMsg: '', gerando: false,
             ger: undefined, gerTimer: null, gerCancelar: null, gerPedindo: false,
             pagina: 'edicoes', fontes: undefined, ftErro: '', ftSel: null, ftTimers: {}, ftApagar: null, ftNova: null, ftCriando: false, receita: null,
-            fotos: null, vbVivos: {}, bx: null };
+            fotos: null, fotoInfo: {}, vbVivos: {}, bx: null,
+            trad: {}, lig: {}, vbp: {}, desf: [], refaz: [], semIdioma: false };
 
   function sb(){ return window._sb; }
   function cont(){ return sb().schema('conteudo'); }
@@ -205,8 +223,10 @@
     S.edicoes = r.data || [];
   }
   async function carregarEdicao(numero){
+    var edAntes = S.ed ? S.ed.id : null, notAntes = S.noticias;
     S.ed = S.edicoes.filter(function(e){ return e.numero === numero; })[0] || null;
     S.numero = S.ed ? S.ed.numero : null;
+    if(!S.ed || S.ed.id !== edAntes){ S.desf = []; S.refaz = []; }
     S.noticias = []; S.caiu = {}; S.gab = {}; S.treine = null;
     if(!S.ed) return;
     var rs = await Promise.all([
@@ -222,6 +242,11 @@
     S.cards = rs[4] && !rs[4].error ? (rs[4].data || []) : null;   // null = falta o SQL 190
     if(S.cards && !S.cards.some(function(x){ return x.id === S.fcSel; })) S.fcSel = S.cards.length ? S.cards[0].id : null;
     S.noticias = rs[0].data || [];
+    // a notícia que mudou no servidor (o Reescrever, outra pessoa da equipe) perde o desfazer: o retrato guardado é de outro texto
+    var mudou = {};
+    S.noticias.forEach(function(x){ var a = notAntes.filter(function(y){ return y.id === x.id; })[0]; if(a && JSON.stringify(a.textos) !== JSON.stringify(x.textos)) mudou[x.id] = true; });
+    var fica = function(x){ return x.ordem || (!mudou[x.nid] && S.noticias.some(function(y){ return y.id === x.nid; })); };
+    S.desf = S.desf.filter(fica); S.refaz = S.refaz.filter(fica);
     if(!S.noticias.some(function(n){ return n.id === S.sel; })) S.sel = S.noticias.length ? S.noticias[0].id : null;
     S.vbs = await carregarVerbetes();
     S.fotos = await fotosDaEdicao();
@@ -238,14 +263,16 @@
         .sort(function(a, b){ return a.nome.localeCompare(b.nome, 'pt'); });
     } else S.mats = [];
     // o gabarito dos itens mostrados (só a equipe; se a leitura não for permitida, os itens aparecem sem ele)
+    await carregarGab();
+  }
+  async function carregarGab(){
     var itens = [];
-    S.noticias.forEach(function(n){ (n.itens_caiu || []).forEach(function(i){ itens.push(i); }); });
-    if(itens.length){
-      try{
-        var g = await sb().schema('questoes').from('tf_items').select('id,key').in('id', itens);
-        ((g && g.data) || []).forEach(function(x){ S.gab[x.id] = x.key; });
-      }catch(_){ }
-    }
+    S.noticias.forEach(function(n){ (n.itens_caiu || []).forEach(function(i){ if(S.gab[i] === undefined) itens.push(i); }); });
+    if(!itens.length) return;
+    try{
+      var g = await sb().schema('questoes').from('tf_items').select('id,key').in('id', itens);
+      ((g && g.data) || []).forEach(function(x){ S.gab[x.id] = x.key; });
+    }catch(_){ }
   }
   // Os rascunhos de verbete das notícias da edição (a fila conteudo.verbete_sugestoes do painel de verbetes).
   // null = a coluna "noticias" ainda não existe (antes do SQL 190): o bloco não aparece.
@@ -266,14 +293,16 @@
     }catch(_){ return null; }
   }
   function textoPuro(h){ var d = document.createElement('div'); d.innerHTML = String(h || ''); return String(d.textContent || '').replace(/\s+/g, ' ').trim(); }
+  // a legenda e a licença de cada foto: trocou a foto, vêm as dela (antes ficava o crédito da foto anterior)
+  function guardaFoto(im){ if(im && im.url && (im.legenda || im.licenca)) S.fotoInfo[im.url] = JSON.parse(JSON.stringify(im)); }
   // As fotos da edição para o seletor: as que estão em uso, as que a geração trouxe e as da pasta da edição
   // (antes eram só as em uso: a foto trocada sumia da lista)
   async function fotosDaEdicao(){
     var urls = [], poe = function(u){ if(u && urls.indexOf(u) < 0) urls.push(u); };
-    S.noticias.forEach(function(x){ poe(x.imagem && x.imagem.url); });
+    S.noticias.forEach(function(x){ poe(x.imagem && x.imagem.url); guardaFoto(x.imagem); });
     try{
       var g = await cont().from('news_geracoes').select('noticias:resultado->noticias').eq('edicao_id', S.ed.id).eq('status', 'pronta');
-      ((g && g.data) || []).forEach(function(r){ (r.noticias || []).forEach(function(n){ poe(n && n.imagem && n.imagem.url); }); });
+      ((g && g.data) || []).forEach(function(r){ (r.noticias || []).forEach(function(n){ poe(n && n.imagem && n.imagem.url); if(n && n.imagem && !S.fotoInfo[n.imagem.url]) guardaFoto(n.imagem); }); });
     }catch(_){ }
     try{
       var pasta = 'news/' + S.ed.numero, l = await sb().storage.from(BUCKET).list(pasta, { limit: 500, sortBy: { column: 'name', order: 'asc' } });
@@ -290,7 +319,7 @@
     if(!S.vbs) return '';
     var lista = S.vbs.filter(function(v){ return (v.noticias || []).map(Number).indexOf(Number(n.id)) >= 0; });
     var pode = podeAprovar(), rot = { sugerida: 'sugerido', rascunho: 'rascunho', aprovada: 'aprovado', descartada: 'descartado' };
-    var h = '<div class="field"><label>Verbetes desta notícia · rascunhos da IA</label>';
+    var h = '<div class="field" id="nxVbs"><label>Verbetes desta notícia · rascunhos da IA</label>';
     if(!lista.length) h += '<div class="nx-vb-vazio">Nenhum termo proposto nesta notícia.</div>';
     else h += '<div class="nx-vbs">' + lista.map(function(v){
       var vivo = v.status === 'aprovada' && v.verbete_id && S.vbVivos[String(v.verbete_id)] != null;
@@ -302,8 +331,40 @@
       return '<div class="nx-vb' + (v.status === 'descartada' ? ' fora' : '') + '"><div class="nx-vb-cab"><b>' + esc(v.termo) + '</b><span class="nx-vb-st ' + esc(v.status) + '">' + esc((v.tipo ? v.tipo + ' · ' : '') + (rot[v.status] || v.status)) + '</span>'
         + '<span class="nx-vb-acoes">' + acoes + '</span></div>' + (def && v.status !== 'descartada' ? '<p class="nx-vb-def">' + esc(def) + '</p>' : '') + '</div>';
     }).join('') + '</div>';
-    return h + '<span class="nx-ajuda">Aprovado, o verbete vale para a plataforma inteira: o nome passa a ser marcado na News e nas unidades. Descartado, sai da fila e não volta a ser sugerido.'
+    var b = S.vbp[n.id] || {};
+    h += b.passo ? '<span class="nx-ajuda" role="status">' + esc(b.passo) + '</span>'
+      : '<span class="nx-ger-acoes"><button type="button" class="nx-item-acao" data-nx-vb-procurar>' + (lista.length ? 'Procurar mais verbetes' : 'Procurar verbetes nesta notícia') + '</button></span>'
+        + (b.erro ? '<span class="nx-ajuda nx-erro">' + esc(b.erro) + '</span>' : '') + (b.info ? '<span class="nx-ajuda">' + esc(b.info) + '</span>' : '');
+    return h + '<span class="nx-ajuda">A IA lê o texto em português, acha até 5 nomes que ainda não são verbete e escreve os rascunhos (cerca de US$ 0,15 cada). Aprovado, o verbete vale para a plataforma inteira: o nome passa a ser marcado na News e nas unidades. Descartado, sai da fila e não volta a ser sugerido.'
       + (pode ? ' "Revisar e aprovar" abre o formulário do verbete já preenchido; salvar aprova.' : ' Quem aprova é quem edita verbetes (o superadmin ou o pedagógico); daqui você pode descartar.') + '</span></div>';
+  }
+  function pintarVbs(){ var b = document.getElementById('nxVbs'), n = noticiaSel(); if(b && n) b.outerHTML = vbHtml(n); }
+  // a notícia escrita à mão (ou mudada) pede os verbetes dela: os nomes e, depois, um rascunho por pedido
+  async function procurarVerbetes(n){
+    var b = S.vbp[n.id] || (S.vbp[n.id] = {});
+    if(b.passo) return;
+    var pt = txt(n, 'pt');
+    b.erro = ''; b.info = '';
+    if(nPal(pt.texto) < 30){ b.erro = 'Escreva antes o texto em português (pelo menos umas 30 palavras).'; pintarVbs(); return; }
+    b.passo = 'Procurando os nomes que merecem verbete…'; pintarVbs();
+    try{
+      var d = await chamarGerador({ acao: 'verbetes_nomes', noticia_id: n.id, titulo: pt.titulo, texto: pt.texto });
+      var c = d.candidatos || [], feitos = 0, falhas = [];
+      var diz = function(){ b.passo = 'Escrevendo ' + (c.length === 1 ? 'o rascunho' : 'os rascunhos') + ' (' + feitos + ' de ' + c.length + '): ' + c.map(function(x){ return x.termo; }).join(', ') + '…'; pintarVbs(); };
+      if(c.length){
+        diz();
+        await Promise.all(c.map(function(x){
+          return chamarGerador(Object.assign({ acao: 'verbetes_escrever', noticia_id: n.id }, x)).catch(function(){ falhas.push(x.termo); }).then(function(){ feitos++; diz(); });
+        }));
+      }
+      var ok = c.length - falhas.length;
+      if(falhas.length) b.erro = 'Não veio o rascunho de ' + falhas.join(', ') + '. Tente de novo.';
+      else if(!c.length) b.info = d.ligados ? 'Os nomes do texto já tinham rascunho na fila: estão na lista acima.' : 'Nenhum nome novo: os que o texto traz já são verbete ou já passaram pela fila.';
+      if(ok) toast(ok === 1 ? 'Um rascunho de verbete pronto para revisar.' : ok + ' rascunhos de verbete prontos para revisar.');
+    }catch(e){ b.erro = 'Não deu para procurar os verbetes: ' + ((e && e.message) || e); }
+    b.passo = '';
+    S.vbs = await carregarVerbetes();
+    pintarVbs();
   }
   async function vbStatus(id, status){
     var v = (S.vbs || []).filter(function(x){ return String(x.id) === String(id); })[0]; if(!v) return;
@@ -399,7 +460,7 @@
       + urls.map(function(u){ return '<option value="' + esc(u) + '"' + (u === im.url ? ' selected' : '') + '>' + esc(nomeArquivo(u) + uso(u)) + '</option>'; }).join('') + '</select>'
       + '<label class="btn btn-ghost btn-sm" style="cursor:pointer;align-self:flex-start">' + (S.subindo ? 'Enviando…' : 'Subir imagem') + '<input type="file" accept="image/*" data-nx-subir hidden' + (S.subindo ? ' disabled' : '') + '></label></div></div>'
       + '<label>Legenda (descrição e autor)</label><input type="text" data-nx-img="legenda" value="' + esc(im.legenda || '') + '">'
-      + '<label style="margin-top:.7rem">Licença (só a equipe vê; não vai para a legenda)</label><input type="text" data-nx-img="licenca" value="' + esc(im.licenca || '') + '"></div>';
+      + '<label style="margin-top:.7rem">Licença (só a equipe vê; não vai para a legenda)</label><input type="text" data-nx-img="licenca" value="' + esc(im.licenca || '') + '"><div class="nx-desf-foto">' + desfHtml() + '</div></div>';
   }
 
   function editorHtml(){
@@ -408,7 +469,7 @@
     var n = noticiaSel();
     var st = e.status === 'publicada' ? ['pub', 'Publicada'] : e.status === 'revisao' ? ['pronta', 'Pronta para publicar'] : ['rev', 'Em revisão'];
     var h = '<section class="nx-cx"><div class="nx-topo"><h3>Editor da edição nº ' + e.numero + '</h3><span class="nx-st ' + st[0] + '">' + st[1] + '</span>'
-      + '<span class="nx-gravado' + (S.gravadoErro ? ' erro' : '') + '" id="nxGravado">' + esc(S.gravado) + '</span>'
+      + '<span class="nx-gravado' + (S.gravadoErro ? ' erro' : '') + '" id="nxGravado">' + esc(S.gravado) + '</span>' + desfHtml()
       + '<a href="index.html#/news/' + e.numero + '" target="_blank" rel="noopener">Ver no app, como o aluno</a></div>';
     if(e.status === 'publicada') h += '<div class="nx-no-ar">Esta edição já está no ar: o que você muda aqui aparece na hora para os alunos.</div>';
     h += '<div class="seg nx-vistas" role="group" aria-label="Parte da edição"><button type="button" class="seg-btn' + (S.vista === 'noticias' ? ' is-active' : '') + '" data-nx-vista="noticias">Notícias (' + S.noticias.length + ')</button>'
@@ -418,7 +479,7 @@
     if(S.vista === 'treine') return h + treineHtml() + barraHtml(e) + '</section>';
     if(S.vista === 'cards' && S.cards) return h + cardsHtml() + barraHtml(e) + '</section>';
     if(S.vista === 'audio') return h + audioHtml() + barraHtml(e) + '</section>';
-    h += '<div class="nx-lista">' + S.noticias.map(function(x, i){
+    h += tradGeralHtml() + '<div class="nx-lista">' + S.noticias.map(function(x, i){
       return '<div class="nx-item' + (x.id === S.sel ? ' is-on' : '') + (x.fora ? ' fora' : '') + '"><button type="button" class="nx-item-t" data-nx-sel="' + x.id + '">'
         + (i === 0 ? 'Manchete · ' : (i + 1) + '. ') + esc(tituloPt(x)) + '</button>'
         + (i > 0 ? '<button type="button" class="nx-item-acao" data-nx-subir-n="' + x.id + '">Subir</button>' : '')
@@ -426,14 +487,16 @@
     }).join('') + '</div>';
     if(n){
       var L = txt(n, S.lang), f = (n.fontes || [])[0] || {}, f2 = (n.fontes || [])[1] || {};
+      var so = S.lang !== 'pt' && ((S.trad[n.id] || {}).andando || []).indexOf(S.lang) >= 0 ? ' readonly' : '';   // a IA está escrevendo este idioma
       h += '<div class="seg" role="group" aria-label="Idioma">' + LANGS.map(function(l){ return '<button type="button" class="seg-btn' + (S.lang === l ? ' is-active' : '') + '" data-nx-lang="' + l + '">' + NOME_L[l] + '</button>'; }).join('') + '</div>'
-        + '<div class="nx-linha"><div class="field"><label>Lugar (abre o texto)</label><input type="text" data-nx-txt="lugar" value="' + esc(L.lugar || '') + '" placeholder="BRASÍLIA"></div>'
+        + tradHtml(n)
+        + '<div class="nx-linha"><div class="field"><label>Lugar (abre o texto)</label><input type="text" data-nx-txt="lugar" value="' + esc(L.lugar || '') + '" placeholder="BRASÍLIA"' + so + '></div>'
         + '<div class="field"><label>Dia do fato</label><input type="date" data-nx-dia value="' + esc(n.data || '') + '"></div></div>'
-        + '<div class="field"><label>Título</label><input type="text" data-nx-txt="titulo" value="' + esc(L.titulo || '') + '"></div>'
-        + '<div class="field"><label>O que aconteceu</label><textarea data-nx-txt="texto">' + esc(L.texto || '') + '</textarea>'
-        + '<span class="nx-ajuda">Uma linha em branco separa os parágrafos.' + (S.lang === 'pt' ? ' Mudou o português? Confira também os outros idiomas. Idioma sem texto mostra o português.' : '') + '</span>'
+        + '<div class="field"><label>Título</label><input type="text" data-nx-txt="titulo" value="' + esc(L.titulo || '') + '"' + so + '></div>'
+        + '<div class="field"><label>O que aconteceu</label><textarea data-nx-txt="texto"' + so + '>' + esc(L.texto || '') + '</textarea>'
+        + '<span class="nx-ajuda">Uma linha em branco separa os parágrafos.' + (S.lang === 'pt' ? ' ' + contaHtml(n) : ' O que você corrigir aqui fica: quando o português mudar, a IA mexe só na parte que mudou.') + '</span>'
         + (e.status !== 'publicada' ? '<span class="nx-ger-acoes"><button type="button" class="nx-item-acao" data-nx-reescrever="' + n.id + '">Reescrever com a IA</button></span>' : '') + '</div>'
-        + '<div class="field"><label>Já caiu na prova · por que importa (gerado com o banco, editável; fica em português)</label><textarea data-nx-prova>' + esc(n.para_prova || '') + '</textarea></div>'
+        + '<div class="field"><label>Já caiu na prova · por que importa (gerado com o banco, editável; fica em português)</label><textarea data-nx-prova>' + esc(n.para_prova || '') + '</textarea>' + ligarHtml(n) + '</div>'
         + '<div class="field"><label>Já caiu na prova · itens reais mostrados (do banco)</label>' + caiuHtml(n) + '</div>'
         + vbHtml(n)
         + '<div class="field"><label>Matérias (as etiquetas do filtro da edição)</label><div class="nx-mats">' + S.mats.map(function(m){
@@ -815,13 +878,16 @@
     return true;
   }
   // repinta sem tirar o cursor do campo em que a pessoa está escrevendo
+  var ATRS = ['data-ft-campo', 'data-nx-txt', 'data-nx-img', 'data-nx-fonte', 'data-nx-prova', 'data-col', 'data-tr-campo', 'data-fc-campo'];
   function pintarMantendoCursor(){
-    var a = document.activeElement, campo = a && a.getAttribute ? a.getAttribute('data-ft-campo') : null;
-    var ini = a && 'selectionStart' in a ? a.selectionStart : null, fim = a && 'selectionEnd' in a ? a.selectionEnd : null;
+    var a = document.activeElement, sel = null;
+    if(a && a.getAttribute && S.el && S.el.contains(a)) ATRS.some(function(k){ if(!a.hasAttribute(k)) return false; sel = '[' + k + '="' + a.getAttribute(k) + '"]'; return true; });
+    var ini = null, fim = null, rol = a ? a.scrollTop : 0;
+    try{ ini = a.selectionStart; fim = a.selectionEnd; }catch(_){ }
     pintar();
-    if(!campo) return;
-    var b = S.el.querySelector('[data-ft-campo="' + campo + '"]');
-    if(b){ b.focus(); try{ if(ini != null) b.setSelectionRange(ini, fim); }catch(_){ } }
+    if(!sel) return;
+    var b = S.el.querySelector(sel);
+    if(b){ b.focus({ preventScroll: true }); b.scrollTop = rol; try{ if(ini != null) b.setSelectionRange(ini, fim); }catch(_){ } }
   }
   async function ftCriar(){
     var x = S.ftNova;
@@ -916,7 +982,7 @@
         await gravarPendentes();
         await carregarEdicoes();
         if(S.numero != null) await carregarEdicao(S.numero);
-        pintar();
+        pintarMantendoCursor();
         if(S.bx && S.bx.aberto) bxCarregar();
       } else pintarGer();
     }, 15000);
@@ -1074,6 +1140,7 @@
   }
   async function gravarNoticia(n, campos){
     var dados = campos || { textos: n.textos, para_prova: n.para_prova, data: n.data || null, imagem: n.imagem, fontes: n.fontes, subject_ids: n.subject_ids };
+    if(dados.textos) dados.traducao = n.traducao || {};   // de que português cada tradução foi feita (SQL 238)
     var r = await cont().from('news_noticias').update(dados).eq('id', n.id).select('id');
     if(r.error || !(r.data || []).length){
       marcarGravado('Não gravou: ' + ((r.error && r.error.message) || 'sem permissão'), true);
@@ -1123,8 +1190,12 @@
       if(up.error) throw up.error;
       var url = sb().storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
       if(S.fotos && S.fotos.indexOf(url) < 0) S.fotos.push(url);
-      n.imagem = Object.assign({}, n.imagem || {}, { url: url });
-      if(await gravarNoticia(n, { imagem: n.imagem })) toast('Foto enviada.');
+      lembrar(n, ['imagem'], 'a troca da foto');
+      var tinha = !!(n.imagem && n.imagem.url);
+      guardaFoto(n.imagem);
+      // foto nova no lugar de outra: a legenda e a licença da anterior não servem para ela
+      n.imagem = tinha ? { url: url } : Object.assign({}, n.imagem || {}, { url: url });
+      if(await gravarNoticia(n, { imagem: n.imagem })) toast(tinha ? 'Foto trocada. Escreva a legenda e a licença dela.' : 'Foto enviada.');
     }catch(e){
       var m = e && e.message;
       toast(m === 'grande' ? 'Mesmo reduzida, a foto passou de 5 MB. Use uma foto menor.'
@@ -1132,6 +1203,229 @@
           : 'A foto não foi enviada: ' + (m || e), 'error');
     }
     S.subindo = false; pintar();
+  }
+
+  // ── desfazer ──
+  // Cada mudança da notícia guarda o retrato de antes. O botão (ou o Ctrl+Z) volta a última; o Refazer desvolta.
+  // No texto, o português e as traduções voltam juntos: desfazer o português não gasta uma tradução nova.
+  var ROT_TXT = { lugar: 'o lugar', titulo: 'o título', texto: 'o texto' };
+  function copia(v){ return v === undefined ? null : JSON.parse(JSON.stringify(v)); }
+  function retratoDe(n, campos){ var o = {}; campos.forEach(function(k){ o[k] = copia(n[k]); }); return o; }
+  function chaveDoCampo(t){
+    var k;
+    if((k = t.getAttribute('data-nx-txt'))) return 'txt:' + S.lang + ':' + k;
+    if(t.hasAttribute('data-nx-prova')) return 'prova';
+    if((k = t.getAttribute('data-nx-img'))) return 'img:' + k;
+    if((k = t.getAttribute('data-nx-fonte'))) return 'fonte:' + k;
+    return null;
+  }
+  // chamar ANTES de mudar. A digitação seguida no mesmo campo é uma mudança só (pausa de 6 s ou sair do campo fecha)
+  function lembrar(n, campos, rotulo, chave, ordem){
+    var ult = S.desf[S.desf.length - 1], agora = Date.now();
+    if(chave && ult && ult.aberta && ult.chave === chave && ult.nid === n.id && agora - ult.em < 6000){ ult.em = agora; return; }
+    S.desf.forEach(function(x){ x.aberta = false; });
+    S.desf.push(ordem ? { ordem: ordem, rotulo: rotulo } : { nid: n.id, campos: campos, antes: retratoDe(n, campos), rotulo: rotulo, chave: chave || null, lang: S.lang, aberta: !!chave, em: agora });
+    if(S.desf.length > 80) S.desf.shift();
+    S.refaz = [];
+    pintarDesf();
+  }
+  function desfHtml(){
+    var u = S.desf[S.desf.length - 1], r = S.refaz[S.refaz.length - 1];
+    return '<span class="nx-desf" data-nx-desf>' + (u ? '<button type="button" class="nx-item-acao" data-nx-desfazer title="Volta a última mudança (Ctrl+Z ou Cmd+Z)">Desfazer: ' + esc(u.rotulo) + '</button>' : '')
+      + (r ? '<button type="button" class="nx-item-acao" data-nx-refazer>Refazer</button>' : '') + '</span>';
+  }
+  // fica em dois lugares: no alto do editor e no bloco da foto
+  function pintarDesf(){ if(S.el) S.el.querySelectorAll('[data-nx-desf]').forEach(function(b){ b.outerHTML = desfHtml(); }); }
+  async function desfazer(refaz){
+    var de = refaz ? S.refaz : S.desf, para = refaz ? S.desf : S.refaz, x = de.pop();
+    if(!x){ pintarDesf(); return; }
+    if(x.ordem){
+      para.push({ ordem: S.noticias.map(function(y){ return y.id; }), rotulo: x.rotulo });
+      S.noticias.sort(function(a, b){ var i = x.ordem.indexOf(a.id), j = x.ordem.indexOf(b.id); return (i < 0 ? 999 : i) - (j < 0 ? 999 : j); });
+      pintar(); await reordenar(S.noticias); carregarCaiu();
+      return;
+    }
+    var n = S.noticias.filter(function(y){ return y.id === x.nid; })[0];
+    // a notícia saiu da tela ou o próprio campo já voltou ao que era: vale a mudança anterior
+    if(!n || JSON.stringify(retratoDe(n, x.campos)) === JSON.stringify(x.antes)) return desfazer(refaz);
+    para.push(Object.assign({}, x, { antes: retratoDe(n, x.campos), aberta: false }));
+    clearTimeout(S.timers[n.id]); delete S.timers[n.id];
+    var tt = S.trad[n.id]; if(tt){ clearTimeout(tt.timer); tt.timer = null; tt.erro = ''; }
+    x.campos.forEach(function(k){ n[k] = copia(x.antes[k]); });
+    S.sel = n.id; S.vista = 'noticias'; if(x.lang) S.lang = x.lang;
+    pintar();
+    var tudo = { textos: n.textos, para_prova: n.para_prova, data: n.data || null, imagem: n.imagem, fontes: n.fontes, subject_ids: n.subject_ids };
+    x.campos.forEach(function(k){ tudo[k] = n[k]; });
+    await gravarNoticia(n, tudo);
+    if(x.campos.indexOf('fora') >= 0 || x.campos.indexOf('itens_caiu') >= 0) carregarCaiu();
+    if(x.campos.indexOf('textos') >= 0){ (S.trad[n.id] || (S.trad[n.id] = {})).mexeu = true; tradAgendar(n, TRAD_SAIU); }
+  }
+  function teclaDesfazer(ev){
+    if(!(ev.metaKey || ev.ctrlKey) || ev.altKey || String(ev.key).toLowerCase() !== 'z') return;
+    if(!S.el || !document.body.contains(S.el) || !S.el.offsetParent || S.pagina !== 'edicoes' || S.vista !== 'noticias') return;
+    if(document.querySelector('.modal-backdrop.active')) return;
+    var a = document.activeElement, escreve = a && (/^(TEXTAREA|SELECT)$/.test(a.tagName) || (a.tagName === 'INPUT' && !/^(checkbox|file|button)$/.test(a.type)) || a.isContentEditable);
+    if(escreve && a.tagName !== 'SELECT'){
+      var ch = S.el.contains(a) ? chaveDoCampo(a) : null;
+      if(!ch) return;   // campo que não é da notícia: o navegador cuida
+      var ult = S.desf[S.desf.length - 1];
+      if(ev.shiftKey || (ult && ult.chave === ch && ult.nid === S.sel)){
+        // o navegador desfaz a digitação deste campo; quando não há mais nada dele, volta a última mudança da notícia
+        var antes = a.value;
+        setTimeout(function(){ if(a.value === antes) desfazer(ev.shiftKey); }, 0);
+        return;
+      }
+      if(!ult) return;
+    }
+    ev.preventDefault();
+    desfazer(ev.shiftKey);
+  }
+
+  // ── os outros idiomas acompanham o português (SQL 238, news-gerar v6) ──
+  // n.traducao guarda, por idioma, o português que aquela tradução traduz. Português de hoje diferente = desatualizada.
+  // Atualiza sozinho quando a pessoa mexeu no português e sai do campo, troca de notícia ou de idioma, ou para de escrever;
+  // e antes de publicar. Só abrir uma notícia desatualizada não muda nada: aparece o aviso com o botão.
+  var OUTRAS = ['en', 'es', 'fr'], NOME_PT = { en: 'inglês', es: 'espanhol', fr: 'francês' }, CAMPOS_PT = ['lugar', 'titulo', 'texto', 'porque'];
+  var TRAD_DIGITANDO = 25000, TRAD_SAIU = 3000;
+  function limpo(v){ return String(v == null ? '' : v).replace(/\r/g, '').replace(/[ \t ]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{2,}/g, '\n\n').trim(); }
+  function nPal(v){ return limpo(v).split(/\s+/).filter(Boolean).length; }
+  function emPt(t){ var o = {}; CAMPOS_PT.forEach(function(k){ o[k] = limpo((t || {})[k]); }); return o; }
+  function mesmoPt(a, b){ a = emPt(a); b = emPt(b); return CAMPOS_PT.every(function(k){ return a[k] === b[k]; }); }
+  function tradFaltam(n){
+    var pt = txt(n, 'pt');
+    return OUTRAS.filter(function(l){
+      if(!limpo(txt(n, l).texto)) return true;
+      var b = (n.traducao || {})[l];
+      return b ? !mesmoPt(b, pt) : false;
+    });
+  }
+  // notícia ainda no começo não é traduzida: espera o título e umas 30 palavras
+  function tradPronta(n){
+    var pt = txt(n, 'pt'), tem = OUTRAS.some(function(l){ return limpo(txt(n, l).texto); });
+    return !!limpo(pt.titulo) && nPal(pt.texto) >= (tem ? 8 : 30);
+  }
+  function tradAtrasadas(){ return S.noticias.filter(function(n){ return !n.fora && tradPronta(n) && tradFaltam(n).length; }); }
+  function listaPt(ls){ ls = ls.map(function(l){ return 'o ' + NOME_PT[l]; }); return ls.length < 2 ? ls.join('') : ls.slice(0, -1).join(', ') + ' e ' + ls[ls.length - 1]; }
+  function tradHtml(n){
+    var t = S.trad[n.id] || {}, f = tradFaltam(n), c = '', m;
+    if(t.andando) m = 'Atualizando ' + listaPt(t.andando) + '…';
+    else if(t.erro){ c = ' erro'; m = esc(t.erro) + ' <button type="button" class="nx-item-acao" data-nx-trad-ja>Tentar de novo</button>'; }
+    else if(!tradPronta(n)) m = 'Escreva o título e o texto em português: os outros idiomas nascem sozinhos.';
+    else if(!f.length) m = 'Inglês, espanhol e francês em dia com o português.';
+    else {
+      c = ' aviso';
+      m = (n.fora ? 'O português mudou. Os outros idiomas se atualizam quando a notícia for incluída.' : 'Falta atualizar ' + listaPt(f) + '. ' + (t.mexeu ? 'Isso acontece sozinho quando você termina de mexer no português.' : 'O português mudou depois desta tradução.'))
+        + ' <button type="button" class="nx-item-acao" data-nx-trad-ja>Atualizar agora</button>';
+    }
+    return '<div class="nx-trad' + c + '" id="nxTrad" role="status">' + m + '</div>';
+  }
+  function tradGeralHtml(){
+    var todas = tradAtrasadas(), andam = S.noticias.filter(function(n){ return (S.trad[n.id] || {}).andando; }).length, m = '';
+    // a notícia aberta já tem o aviso dela, embaixo dos idiomas
+    var outras = todas.filter(function(n){ return n.id !== S.sel && !(S.trad[n.id] || {}).andando; });
+    if(outras.length) m = (outras.length === 1 ? 'Outra notícia está' : 'Outras ' + outras.length + ' notícias estão') + ' com os idiomas desatualizados: ' + outras.map(function(n){ return S.noticias.indexOf(n) + 1; }).join(', ') + '. <button type="button" class="nx-item-acao" data-nx-trad-todas>Atualizar todas</button>';
+    else if(andam > 1) m = 'Atualizando os idiomas de ' + andam + ' notícias…';
+    return '<div class="nx-trad geral' + (outras.length ? ' aviso' : '') + '" id="nxTradGeral">' + m + '</div>';
+  }
+  function pintarTrad(){
+    var a = document.getElementById('nxTrad'), g = document.getElementById('nxTradGeral'), n = noticiaSel();
+    if(a && n) a.outerHTML = tradHtml(n);
+    if(g) g.outerHTML = tradGeralHtml();
+  }
+  function tradAgendar(n, ms){
+    var t = S.trad[n.id] || (S.trad[n.id] = {});
+    clearTimeout(t.timer); t.timer = null;
+    if(!t.mexeu || n.fora || !tradFaltam(n).length || !tradPronta(n)) return;
+    t.timer = setTimeout(function(){ t.timer = null; traduzir(n); }, ms);
+  }
+  function traduzir(n){
+    var t = S.trad[n.id] || (S.trad[n.id] = {});
+    clearTimeout(t.timer); t.timer = null;
+    if(t.andando) return t.espera;
+    var langs = tradFaltam(n);
+    if(!langs.length || !tradPronta(n)){ pintarTrad(); return Promise.resolve(true); }
+    t.andando = langs; t.erro = '';
+    var pt = emPt(txt(n, 'pt')), base = {}, atual = {};
+    langs.forEach(function(l){ if(limpo(txt(n, l).texto)) atual[l] = copia(txt(n, l)); if((n.traducao || {})[l]) base[l] = copia(n.traducao[l]); });
+    if(S.sel === n.id && S.lang !== 'pt') pintar(); else pintarTrad();
+    t.espera = (async function(){
+      var erro = '', v = n;
+      try{
+        var d = await chamarGerador({ acao: 'traduzir', noticia_id: n.id, idiomas: langs, pt: pt, base: base, atual: atual });
+        v = S.noticias.filter(function(x){ return x.id === n.id; })[0] || n;   // a edição pode ter voltado do servidor no meio
+        v.textos = v.textos || {}; v.traducao = Object.assign({}, v.traducao || {});
+        var feitas = langs.filter(function(l){
+          var nova = (d.textos || {})[l];
+          // a equipe mexeu nesse idioma enquanto a IA escrevia: vale o que a pessoa escreveu
+          if(!nova || !limpo(nova.texto) || JSON.stringify(emPt(txt(v, l))) !== JSON.stringify(emPt(atual[l]))) return false;
+          v.textos[l] = Object.assign({}, v.textos[l] || {}, nova); v.traducao[l] = pt;
+          return true;
+        });
+        if(feitas.length) await gravarNoticia(v, { textos: v.textos });
+        var falhou = langs.filter(function(l){ return (d.erros || {})[l]; });
+        if(falhou.length) erro = 'Não deu para atualizar ' + listaPt(falhou) + '.';
+      }catch(e){ erro = 'Não deu para atualizar os outros idiomas: ' + ((e && e.message) || e); }
+      t.andando = null; t.erro = erro;
+      if(S.sel === v.id && S.lang !== 'pt' && S.vista === 'noticias') pintarMantendoCursor(); else pintarTrad();
+      // o português mudou de novo enquanto a IA escrevia
+      if(!erro) tradAgendar(v, TRAD_SAIU);
+      return !erro;
+    })();
+    return t.espera;
+  }
+  async function traduzirTodas(){
+    var fila = tradAtrasadas().slice();
+    var um = async function(){ while(fila.length) await traduzir(fila.shift()); };
+    await Promise.all([um(), um(), um()]);
+    pintarTrad();
+  }
+  // antes de marcar como pronta, agendar ou publicar: ninguém recebe uma tradução velha sem a equipe saber
+  async function garantirIdiomas(diz){
+    if(S.semIdioma || !tradAtrasadas().length) return true;
+    diz('Atualizando os idiomas…');
+    await traduzirTodas();
+    var f = tradAtrasadas(); if(!f.length) return true;
+    S.semIdioma = true;
+    toast((f.length === 1 ? 'Uma notícia ficou' : f.length + ' notícias ficaram') + ' com os outros idiomas desatualizados. Tente de novo em "Atualizar todas" ou clique mais uma vez para seguir assim mesmo.', 'error');
+    return false;
+  }
+  function contaHtml(n){
+    var p = nPal(txt(n, 'pt').texto), par = limpo(txt(n, 'pt').texto).split('\n\n').filter(Boolean).length, man = S.noticias[0] === n;
+    return '<span class="nx-conta' + (p > (man ? 280 : 230) ? ' passou' : '') + '" id="nxConta">' + p + (p === 1 ? ' palavra' : ' palavras') + ' em ' + par + (par === 1 ? ' parágrafo' : ' parágrafos') + '. A medida: ' + (man ? 'manchete, até 280 palavras.' : '130 a 200 palavras.') + '</span>';
+  }
+
+  // ── ligar com a prova: a notícia escrita à mão ganha o "Já caiu na prova" (news-gerar v6) ──
+  function ligarHtml(n){
+    var l = S.lig[n.id] || {}, tem = !!limpo(n.para_prova);
+    return '<span id="nxLigar">' + (l.passo ? '<span class="nx-ajuda" role="status">' + esc(l.passo) + '</span>'
+      : '<span class="nx-ger-acoes"><button type="button" class="nx-item-acao" data-nx-ligar>' + (tem ? 'Refazer a ligação com a prova' : 'Analisar o texto e ligar com a prova') + '</button></span>'
+        + (l.erro ? '<span class="nx-ajuda nx-erro">' + esc(l.erro) + '</span>' : '')
+        + '<span class="nx-ajuda">A IA lê o título e o texto em português, acha os tópicos do edital, escreve este campo e escolhe os itens reais, as unidades e o trecho da aula. ' + (tem ? 'Troca o que está aqui (dá para desfazer). ' : 'Depois procura os verbetes do texto. ') + 'Leva cerca de um minuto.</span>') + '</span>';
+  }
+  function pintarLigar(){ var b = document.getElementById('nxLigar'), n = noticiaSel(); if(b && n) b.outerHTML = ligarHtml(n); }
+  async function ligarProva(n){
+    var l = S.lig[n.id] || (S.lig[n.id] = {});
+    if(l.passo) return;
+    var pt = txt(n, 'pt');
+    if(!limpo(pt.titulo) || nPal(pt.texto) < 30){ l.erro = 'Escreva antes o título e o texto em português (pelo menos umas 30 palavras).'; pintarLigar(); return; }
+    var corpo = { noticia_id: n.id, lugar: pt.lugar || '', titulo: pt.titulo, texto: pt.texto, data: n.data || '' };
+    l.erro = ''; l.passo = 'Procurando os tópicos do edital…'; pintarLigar();
+    try{
+      var a = await chamarGerador(Object.assign({ acao: 'prova_topicos' }, corpo));
+      l.passo = 'Escrevendo com os itens de prova de ' + a.topicos.map(function(x){ return x.codigo; }).join(', ') + '…'; pintarLigar();
+      var d = await chamarGerador(Object.assign({ acao: 'prova_escrever', topico_ids: a.topicos.map(function(x){ return x.id; }), palavras: a.palavras, materias: (n.subject_ids || []).length ? n.subject_ids : a.materias }, corpo));
+      var v = S.noticias.filter(function(x){ return x.id === n.id; })[0] || n;
+      var campos = ['para_prova', 'itens_caiu', 'unidades', 'trechos', 'edital_topic_ids', 'subject_ids'];
+      lembrar(v, campos, 'a ligação com a prova');
+      v.para_prova = d.para_prova; v.itens_caiu = d.itens; v.unidades = d.unidades; v.trechos = d.trechos;
+      v.edital_topic_ids = a.topicos.map(function(x){ return x.id; });
+      if(!(v.subject_ids || []).length) v.subject_ids = a.materias || [];   // as matérias que a equipe marcou ficam
+      l.passo = null;
+      if(await gravarNoticia(v, retratoDe(v, campos))) toast('Ligação com a prova pronta: ' + d.itens.length + ' itens reais. Confira o texto.');
+      await carregarCaiu();
+      // a notícia que ainda não tem verbete ganha os rascunhos na mesma análise
+      if(S.vbs && !S.vbs.some(function(x){ return (x.noticias || []).map(Number).indexOf(Number(v.id)) >= 0; })) procurarVerbetes(v);
+    }catch(e){ l.passo = null; l.erro = 'Não deu para ligar com a prova: ' + ((e && e.message) || e); pintarLigar(); }
   }
 
   // ── ações ──
@@ -1143,6 +1437,7 @@
   async function subir(id){
     var k = S.noticias.findIndex(function(x){ return x.id === id; });
     if(k <= 0) return;
+    lembrar(null, null, 'a ordem das notícias', null, S.noticias.map(function(x){ return x.id; }));
     var t = S.noticias[k - 1]; S.noticias[k - 1] = S.noticias[k]; S.noticias[k] = t;
     pintar();
     await reordenar(S.noticias);
@@ -1150,8 +1445,9 @@
   }
   async function tirar(id){
     var n = S.noticias.filter(function(x){ return x.id === id; })[0]; if(!n) return;
+    lembrar(n, ['fora'], n.fora ? 'incluir a notícia' : 'tirar a notícia');
     n.fora = !n.fora; pintar();
-    if(!(await gravarNoticia(n, { fora: n.fora }))){ n.fora = !n.fora; pintar(); return; }
+    if(!(await gravarNoticia(n, { fora: n.fora }))){ n.fora = !n.fora; S.desf.pop(); pintar(); return; }
     carregarCaiu();
   }
   // o "Já caiu" volta do servidor quando a lista muda (tirada sai, incluída volta)
@@ -1160,7 +1456,8 @@
       var r = await sb().schema('aluno').rpc('news_edicao', { p_numero: S.numero });
       S.caiu = {};
       (((r && r.data) || {}).noticias || []).forEach(function(n){ if(n && n.caiu) S.caiu[n.id] = n.caiu; });
-      pintar();
+      await carregarGab();
+      pintarMantendoCursor();
     }catch(_){ }
   }
   async function novaNoticia(){
@@ -1180,6 +1477,7 @@
   }
   async function marcarPronta(){
     var novo = S.ed.status === 'revisao' ? 'rascunho' : 'revisao';
+    if(novo === 'revisao' && !(await garantirIdiomas(function(m){ marcarGravado(m); }))) return;
     if(await gravarEdicao({ status: novo })){
       S.edicoes.forEach(function(e){ if(e.id === S.ed.id) e.status = novo; });
       toast(novo === 'revisao' ? 'Marcada como pronta. O superadmin publica.' : 'A edição voltou para revisão.');
@@ -1213,29 +1511,66 @@
         + (x.status === 'falhou' && x.erro ? '<span class="nx-ger-ativ erro">' + esc(x.erro) + '</span>' : '') + '</li>';
     }).join('') + '</ul>';
   }
+  function bxAcoesHtml(ref, ocupado){
+    if(S.bx.confirma === ref && !ocupado) return '<span class="nx-bx-conf" data-bx-acoes><span>A IA confere o fato e escreve a notícia nos quatro idiomas: cerca de US$ 1,50, de 10 a 15 minutos.</span>'
+      + '<button type="button" class="btn btn-sm" data-bx-sim="' + esc(ref) + '">Escrever</button><button type="button" class="nx-item-acao" data-bx-nao>Voltar</button></span>';
+    return '<span class="nx-ger-acoes" data-bx-acoes><button type="button" class="nx-item-acao" data-bx-escrever="' + esc(ref) + '"' + (ocupado ? ' disabled title="Espere o pedido em andamento terminar"' : '') + '>Escrever esta notícia</button></span>';
+  }
+  function bxTopoHtml(){
+    var d = S.bx.dados;
+    return bxPedidosHtml(d.pedidos) + ((d.pedidos || []).some(gerAtiva) ? '<p class="nx-modal-txt"><b>Há um pedido em andamento.</b> Espere ele terminar para pedir outro; esta lista se atualiza sozinha.</p>' : '');
+  }
+  function bxListaHtml(){
+    var d = S.bx.dados, fatos = d.fatos || [], ocupado = (d.pedidos || []).some(gerAtiva);
+    if(!fatos.length) return '<div class="nx-vb-vazio">' + (d.tem_geracao ? 'Todos os fatos que a IA achou já estão na edição ou foram descartados na conferência. Use "Procurar mais fatos".' : 'Esta edição não veio da geração automática: não há fatos guardados. Use "Procurar mais fatos".') + '</div>';
+    return '<p class="nx-res-h">' + fatos.length + (fatos.length === 1 ? ' fato' : ' fatos') + ' fora da edição</p><ul class="nx-ger nx-bx">' + fatos.map(function(f){
+      return '<li data-bx-li="' + esc(f.ref) + '"><b>' + esc(f.titulo) + '</b>' + (f.reserva ? '<span class="nx-st pronta">Reserva da escolha</span>' : '') + (f.procura ? '<span class="nx-st">Da busca extra</span>' : '')
+        + '<span class="nx-ger-ativ">' + [dataCurta(f.data), f.lugar, f.fonte].filter(Boolean).map(esc).join(' · ') + (f.url ? ' · <a href="' + esc(f.url) + '" target="_blank" rel="noopener">abrir a fonte</a>' : '') + '</span>'
+        + (f.resumo ? '<span class="nx-bx-res">' + esc(f.resumo) + '</span>' : '') + bxAcoesHtml(f.ref, ocupado) + '</li>';
+    }).join('') + '</ul>';
+  }
+  // o que muda a lista de verdade: os fatos e poder ou não pedir
+  function bxChave(){ var d = S.bx.dados || {}; return (d.fatos || []).map(function(f){ return f.ref; }).join(',') + '|' + (d.pedidos || []).some(gerAtiva); }
   function bxHtml(){
     var b = S.bx;
     if(b.erro) return '<p class="nx-erro">' + esc(b.erro) + '</p>';
     if(!b.dados) return '<div class="loading">Carregando</div>';
-    var d = b.dados, fatos = d.fatos || [], ocupado = (d.pedidos || []).some(gerAtiva);
-    var h = '<p class="nx-modal-txt">Os fatos da semana que a IA achou e a edição não usou (ver a lista não custa nada). Escolhido um, a IA confere o fato na fonte e escreve a notícia com a receita de agora, nos quatro idiomas, com o Para a prova, o Já caiu, o Treine, os flashcards, os verbetes e a foto. Ela entra no fim da lista, <b>tirada</b>: confira e clique em Incluir. Cerca de US$ 1,50 e de 10 a 15 minutos.</p>'
-      + bxPedidosHtml(d.pedidos)
-      + (ocupado ? '<p class="nx-modal-txt"><b>Há um pedido em andamento.</b> Espere ele terminar para pedir outro; esta lista se atualiza sozinha.</p>' : '');
-    if(!fatos.length) h += '<div class="nx-vb-vazio">' + (d.tem_geracao ? 'Todos os fatos que a IA achou já estão na edição ou foram descartados na conferência. Use "Procurar mais fatos".' : 'Esta edição não veio da geração automática: não há fatos guardados. Use "Procurar mais fatos".') + '</div>';
-    else h += '<p class="nx-res-h">' + fatos.length + (fatos.length === 1 ? ' fato' : ' fatos') + ' fora da edição</p><ul class="nx-ger nx-bx">' + fatos.map(function(f){
-      var conf = b.confirma === f.ref;
-      return '<li><b>' + esc(f.titulo) + '</b>' + (f.reserva ? '<span class="nx-st pronta">Reserva da escolha</span>' : '') + (f.procura ? '<span class="nx-st">Da busca extra</span>' : '')
-        + '<span class="nx-ger-ativ">' + [dataCurta(f.data), f.lugar, f.fonte].filter(Boolean).map(esc).join(' · ') + (f.url ? ' · <a href="' + esc(f.url) + '" target="_blank" rel="noopener">abrir a fonte</a>' : '') + '</span>'
-        + (f.resumo ? '<span class="nx-bx-res">' + esc(f.resumo) + '</span>' : '')
-        + '<span class="nx-ger-acoes"><button type="button" class="nx-item-acao" data-bx-escrever="' + esc(f.ref) + '"' + (ocupado ? ' disabled' : '') + '>' + (conf ? 'Clique de novo para escrever (cerca de US$ 1,50)' : 'Escrever esta notícia') + '</button></span></li>';
-    }).join('') + '</ul>';
-    return h;
+    b.chave = bxChave();
+    return '<p class="nx-modal-txt">Os fatos da semana que a IA achou e a edição não usou (ver a lista não custa nada). Escolhido um, a IA confere o fato na fonte e escreve a notícia com a receita de agora, nos quatro idiomas, com o Para a prova, o Já caiu, o Treine, os flashcards, os verbetes e a foto. Ela entra no fim da lista, <b>tirada</b>: confira e clique em Incluir. Cerca de US$ 1,50 e de 10 a 15 minutos.</p>'
+      + '<div data-bx-topo>' + bxTopoHtml() + '</div><div data-bx-lista>' + bxListaHtml() + '</div>';
   }
   function bxPintar(){
     if(!S.bx || !S.bx.aberto) return;
-    var corpo = document.querySelector('#nxModal .modal-body'); if(corpo) corpo.innerHTML = bxHtml();
-    var bp = document.querySelector('#nxModal [data-bx-procurar]');
-    if(bp){ var oc = !!(S.bx.dados && (S.bx.dados.pedidos || []).some(gerAtiva)); bp.disabled = oc || !S.bx.dados; bp.textContent = S.bx.confirma === 'procurar' ? 'Clique de novo para procurar (cerca de US$ 2,50)' : 'Procurar mais fatos'; }
+    var corpo = document.querySelector('#nxModal .modal-body'); if(!corpo) return;
+    var topo = corpo.querySelector('[data-bx-topo]'), lista = corpo.querySelector('[data-bx-lista]');
+    if(!topo || !lista || S.bx.erro || !S.bx.dados) corpo.innerHTML = bxHtml();
+    else {
+      topo.innerHTML = bxTopoHtml();
+      // a lista só é redesenhada quando muda, e continua no ponto em que a pessoa estava
+      if(S.bx.chave !== bxChave()){
+        var ul = lista.querySelector('.nx-bx'), rol = ul ? ul.scrollTop : 0;
+        S.bx.chave = bxChave(); lista.innerHTML = bxListaHtml();
+        ul = lista.querySelector('.nx-bx'); if(ul) ul.scrollTop = rol;
+      }
+    }
+    bxRodape();
+  }
+  function bxRodape(){
+    var bp = document.querySelector('#nxModal [data-bx-procurar]'); if(!bp) return;
+    bp.disabled = !S.bx.dados || (S.bx.dados.pedidos || []).some(gerAtiva);
+    bp.textContent = S.bx.confirma === 'procurar' && !bp.disabled ? 'Confirmar: procurar mais fatos (cerca de US$ 2,50)' : 'Procurar mais fatos';
+  }
+  // pede a confirmação no próprio fato: só os botões dele mudam (a lista não anda)
+  function bxConfirmar(chave){
+    var antes = S.bx.confirma, oc = !!(S.bx.dados && (S.bx.dados.pedidos || []).some(gerAtiva));
+    S.bx.confirma = chave;
+    document.querySelectorAll('#nxModal [data-bx-li]').forEach(function(li){
+      var ref = li.getAttribute('data-bx-li');
+      if(ref !== antes && ref !== chave) return;
+      var a = li.querySelector('[data-bx-acoes]'); if(a) a.outerHTML = bxAcoesHtml(ref, oc);
+    });
+    bxRodape();
+    var sim = document.querySelector('#nxModal [data-bx-sim]'); if(sim){ sim.focus({ preventScroll: true }); sim.closest('[data-bx-li]').scrollIntoView({ block: 'nearest' }); }
   }
   async function bxCarregar(){
     if(!S.bx) return;
@@ -1264,15 +1599,9 @@
       + '<p class="nx-erro" id="nxGerErro" hidden></p>',
       '<button type="button" class="btn btn-ghost" data-nx-fechar>Voltar</button><button type="button" class="btn" data-rx-ir="' + n.id + '">Reescrever</button>');
   }
-  // os três pedidos pagos: dois cliques na lista (o 1º mostra o custo); o Reescrever já confirmou na janela
+  // os três pedidos pagos, já confirmados (a lista e o rodapé confirmam no lugar; o Reescrever, na janela dele)
   async function bxPedir(corpo, bt){
     if(S.gerPedindo) return;
-    var chave = corpo.acao === 'procurar' ? 'procurar' : corpo.ref;
-    if(corpo.acao !== 'reescrever' && S.bx && S.bx.confirma !== chave){
-      S.bx.confirma = chave; bxPintar();
-      setTimeout(function(){ if(S.bx && S.bx.confirma === chave){ S.bx.confirma = null; bxPintar(); } }, 5000);
-      return;
-    }
     S.gerPedindo = true; bt.disabled = true; bt.textContent = 'Pedindo…';
     try{
       await chamarGerador(corpo);
@@ -1280,12 +1609,12 @@
         : corpo.acao === 'reescrever' ? 'Reescrita pedida. A notícia muda sozinha no editor quando terminar.'
         : 'Notícia pedida. Quando terminar, ela aparece no fim da lista, tirada.');
       if(corpo.acao === 'reescrever') fecharModal();
-      else if(S.bx){ S.bx.confirma = null; bxCarregar(); }
+      else if(S.bx){ S.bx.confirma = null; await bxCarregar(); var mb = document.querySelector('#nxModal .modal-body'); if(mb) mb.scrollTop = 0; }   // o pedido aparece no alto da janela
       await carregarGeracoes(); pintarGer();
     }catch(e){
       var msg = (e && e.message) || String(e);
       if(corpo.acao === 'reescrever'){ var er = document.getElementById('nxGerErro'); if(er){ er.hidden = false; er.textContent = msg; } bt.disabled = false; bt.textContent = 'Reescrever'; }
-      else { toast('Não pediu: ' + msg, 'error'); if(S.bx){ S.bx.confirma = null; bxCarregar(); } }
+      else { toast('Não pediu: ' + msg, 'error'); if(S.bx){ bxConfirmar(null); bxCarregar(); } }
     }
     S.gerPedindo = false;
   }
@@ -1390,14 +1719,16 @@
       pedirGeracao({ acao: 'gerar', tipo: 'teste', periodo_ini: ini, periodo_fim: fim }, bg); return;
     }
     if((bg = ev.target.closest('[data-ger-agora-ir]'))){ pedirGeracao({ acao: 'gerar', tipo: 'edicao' }, bg); return; }
-    if((bg = ev.target.closest('[data-bx-escrever]'))){ bxPedir({ acao: 'noticia', edicao_id: S.ed.id, ref: bg.getAttribute('data-bx-escrever') }, bg); return; }
-    if((bg = ev.target.closest('[data-bx-procurar]'))){ bxPedir({ acao: 'procurar', edicao_id: S.ed.id }, bg); return; }
+    if((bg = ev.target.closest('[data-bx-escrever]'))){ bxConfirmar(bg.getAttribute('data-bx-escrever')); return; }
+    if(ev.target.closest('[data-bx-nao]')){ bxConfirmar(null); return; }
+    if((bg = ev.target.closest('[data-bx-sim]'))){ bxPedir({ acao: 'noticia', edicao_id: S.ed.id, ref: bg.getAttribute('data-bx-sim') }, bg); return; }
+    if((bg = ev.target.closest('[data-bx-procurar]'))){ if(S.bx && S.bx.confirma !== 'procurar') bxConfirmar('procurar'); else bxPedir({ acao: 'procurar', edicao_id: S.ed.id }, bg); return; }
     if((bg = ev.target.closest('[data-rx-ir]'))){ bxPedir({ acao: 'reescrever', noticia_id: Number(bg.getAttribute('data-rx-ir')) }, bg); return; }
     if(ev.target.closest('[data-nx-agendar]') || ev.target.closest('[data-nx-desagendar]')){
       var ba = ev.target.closest('[data-nx-agendar]') || ev.target.closest('[data-nx-desagendar]'), marca = !!ev.target.closest('[data-nx-agendar]');
       var quando = marca ? horaDeAgendar() : null, rot0 = ba.textContent;
       ba.disabled = true; ba.textContent = marca ? 'Agendando…' : 'Desmarcando…';
-      if(marca && !(await gravarPendentes())){ ba.disabled = false; ba.textContent = rot0; return; }
+      if(marca && !((await gravarPendentes()) && (await garantirIdiomas(function(m){ ba.textContent = m; })))){ ba.disabled = false; ba.textContent = rot0; return; }
       var ra = await sb().schema('conteudo').rpc('news_agendar', { p_numero: S.ed.numero, p_quando: quando ? quando.toISOString() : null });
       if(ra.error){ ba.disabled = false; ba.textContent = rot0; toast((marca ? 'Não agendou: ' : 'Não desmarcou: ') + ra.error.message, 'error'); return; }
       fecharModal();
@@ -1407,7 +1738,7 @@
     }
     if(ev.target.closest('[data-nx-confirma-pub]')){
       var bt = ev.target.closest('[data-nx-confirma-pub]'); bt.disabled = true; bt.textContent = 'Publicando…';
-      if(!(await gravarPendentes())){ bt.disabled = false; bt.textContent = 'Publicar agora'; return; }
+      if(!((await gravarPendentes()) && (await garantirIdiomas(function(m){ bt.textContent = m; })))){ bt.disabled = false; bt.textContent = 'Publicar agora'; return; }
       var r = await sb().schema('conteudo').rpc('news_publicar', { p_numero: S.ed.numero });
       if(r.error){ bt.disabled = false; bt.textContent = 'Publicar agora'; toast('Não publicou: ' + r.error.message, 'error'); return; }
       fecharModal();
@@ -1419,10 +1750,12 @@
   function abrirPublicar(){
     var abertas = S.noticias.filter(function(n){ return !n.fora; }).length;
     var col = colunaVazia(S.ed.coluna) ? 'sem coluna' : 'a coluna do convidado';
-    var ag = S.ed.publicar_em && S.ed.status !== 'publicada', q = horaDeAgendar();
+    var ag = S.ed.publicar_em && S.ed.status !== 'publicada', q = horaDeAgendar(), atr = tradAtrasadas().length;
+    S.semIdioma = false;
     modal('Publicar a edição nº ' + S.ed.numero, 'The Peregrine Herald',
       '<p class="nx-modal-txt">A edição vai para os alunos em português, inglês, espanhol e francês, com ' + abertas + ' notícias e ' + col + '. Cada conta ativa recebe o aviso no sino, uma vez só. O link "News" passa a aparecer no alto do app para todos.</p>'
       + '<p class="nx-modal-txt">Sem conta, a pessoa lê só a manchete; na conta gratuita, a manchete e mais duas notícias, sem a coluna; na conta paga, tudo.</p>'
+      + (atr ? '<p class="nx-modal-txt"><b>' + (atr === 1 ? 'Uma notícia está' : atr + ' notícias estão') + ' com os outros idiomas desatualizados.</b> Eles se atualizam antes de a edição sair (menos de um minuto).</p>' : '')
       + (ag ? '<p class="nx-modal-txt"><b>Agendada: ' + esc(rotuloHora(S.ed.publicar_em)) + '.</b> Sai sozinha nessa hora. Dá para desmarcar ou publicar agora.</p>'
             : '<p class="nx-modal-txt"><b>Agendar:</b> a edição sai sozinha ' + esc(rotuloHora(q)) + ', com o aviso no sino. Até lá, a equipe ainda pode corrigir, e dá para desmarcar.</p>'),
       '<button type="button" class="btn btn-ghost" data-nx-fechar>Voltar</button>'
@@ -1437,7 +1770,13 @@
     el.addEventListener('click', function(ev){
       var b;
       if((b = ev.target.closest('[data-nx-ed]'))){ var num = Number(b.getAttribute('data-nx-ed')); if(num !== S.numero){ S.sel = null; COL.aberta = false; COL.lang = 'pt'; carregar(num); } return; }
-      if((b = ev.target.closest('[data-nx-sel]'))){ S.sel = Number(b.getAttribute('data-nx-sel')); pintar(); return; }
+      if((b = ev.target.closest('[data-nx-sel]'))){ var saiu = noticiaSel(); S.sel = Number(b.getAttribute('data-nx-sel')); pintar(); if(saiu && saiu.id !== S.sel) tradAgendar(saiu, 300); return; }
+      if(ev.target.closest('[data-nx-desfazer]')){ desfazer(false); return; }
+      if(ev.target.closest('[data-nx-refazer]')){ desfazer(true); return; }
+      if(ev.target.closest('[data-nx-trad-todas]')){ traduzirTodas(); return; }
+      if(ev.target.closest('[data-nx-trad-ja]')){ var nt = noticiaSel(); if(nt) traduzir(nt); return; }
+      if(ev.target.closest('[data-nx-vb-procurar]')){ var nv = noticiaSel(); if(nv) procurarVerbetes(nv); return; }
+      if(ev.target.closest('[data-nx-ligar]')){ var nl = noticiaSel(); if(nl) ligarProva(nl); return; }
       if((b = ev.target.closest('[data-nx-pagina]'))){ S.pagina = b.getAttribute('data-nx-pagina'); S.estatNovo = S.pagina === 'estat'; pintar(); if(S.pagina === 'fontes' && !S.fontes) carregarFontes(); return; }   // null = não abriu (tenta de novo)
       if((b = ev.target.closest('[data-ft-sel]'))){ var fs0 = b.getAttribute('data-ft-sel'); S.ftSel = fs0 === 'nova' ? 'nova' : Number(fs0); pintar(); return; }
       if((b = ev.target.closest('[data-ft-subir]'))){ ftSubir(Number(b.getAttribute('data-ft-subir'))); return; }
@@ -1462,7 +1801,7 @@
       if((b = ev.target.closest('[data-fc-apagar]'))){ fcApagar(Number(b.getAttribute('data-fc-apagar'))); return; }
       if(ev.target.closest('[data-fc-novo]')){ fcNovo(); return; }
       if((b = ev.target.closest('[data-tr-gab]'))){ var xg = trSel(); if(xg){ xg.gabarito = b.getAttribute('data-tr-gab') === 'c'; pintar(); trGravar(xg, { gabarito: xg.gabarito }); } return; }
-      if((b = ev.target.closest('[data-nx-lang]'))){ S.lang = b.getAttribute('data-nx-lang'); pintar(); return; }
+      if((b = ev.target.closest('[data-nx-lang]'))){ S.lang = b.getAttribute('data-nx-lang'); pintar(); if(S.lang !== 'pt' && noticiaSel()) tradAgendar(noticiaSel(), 0); return; }
       if((b = ev.target.closest('[data-nx-subir-n]'))){ subir(Number(b.getAttribute('data-nx-subir-n'))); return; }
       if((b = ev.target.closest('[data-nx-tirar]'))){ tirar(Number(b.getAttribute('data-nx-tirar'))); return; }
       if(ev.target.closest('[data-nx-nova]')){ novaNoticia(); return; }
@@ -1516,17 +1855,20 @@
         agendarColuna(); return;
       }
       if(!n) return;
-      var k = t.getAttribute('data-nx-txt');
+      var k = t.getAttribute('data-nx-txt'), doNavegador = /^history/.test(ev.inputType || '');   // o Ctrl+Z do próprio campo não é mudança nova
       if(k){
+        if(!doNavegador) lembrar(n, ['textos', 'traducao'], ROT_TXT[k] + (S.lang === 'pt' ? '' : ' em ' + NOME_PT[S.lang]), chaveDoCampo(t));
         n.textos = n.textos || {};
         n.textos[S.lang] = Object.assign({}, n.textos[S.lang] || {});
         n.textos[S.lang][k] = t.value;
         if(k === 'titulo' && S.lang === 'pt'){ var s = el.querySelector('.nx-item.is-on .nx-item-t'); if(s){ var i = S.noticias.indexOf(n); s.textContent = (i === 0 ? 'Manchete · ' : (i + 1) + '. ') + tituloPt(n); } }
+        if(S.lang === 'pt'){ if(k === 'texto'){ var ct = el.querySelector('#nxConta'); if(ct) ct.outerHTML = contaHtml(n); } (S.trad[n.id] || (S.trad[n.id] = {})).mexeu = true; tradAgendar(n, TRAD_DIGITANDO); pintarTrad(); }
         agendar(n); return;
       }
-      if(t.hasAttribute('data-nx-prova')){ n.para_prova = t.value; agendar(n); return; }
-      if((k = t.getAttribute('data-nx-img'))){ n.imagem = Object.assign({}, n.imagem || {}); n.imagem[k] = t.value; agendar(n); return; }
+      if(t.hasAttribute('data-nx-prova')){ if(!doNavegador) lembrar(n, ['para_prova'], 'o Para a prova', chaveDoCampo(t)); n.para_prova = t.value; agendar(n); return; }
+      if((k = t.getAttribute('data-nx-img'))){ if(!doNavegador) lembrar(n, ['imagem'], k === 'legenda' ? 'a legenda da foto' : 'a licença da foto', chaveDoCampo(t)); n.imagem = Object.assign({}, n.imagem || {}); n.imagem[k] = t.value; agendar(n); return; }
       if((k = t.getAttribute('data-nx-fonte'))){
+        if(!doNavegador) lembrar(n, ['fontes'], 'a fonte', chaveDoCampo(t));
         var p = k.split('|'), idx = Number(p[0]);
         var fs = (n.fontes || []).slice(0, 2);
         while(fs.length <= idx) fs.push({ nome: '', url: '' });
@@ -1567,15 +1909,29 @@
       if(t.getAttribute('data-fc-campo') === 'noticia_id'){ var xc = fcSel(); if(xc){ xc.noticia_id = t.value ? Number(t.value) : null; fcGravar(xc, { noticia_id: xc.noticia_id }); } return; }
       if(t.getAttribute('data-tr-campo') === 'noticia_id'){ var xn = trSel(); if(xn){ xn.noticia_id = t.value ? Number(t.value) : null; pintar(); trGravar(xn, { noticia_id: xn.noticia_id }); } return; }
       if(!n) return;
-      if(t.hasAttribute('data-nx-dia')){ n.data = t.value || null; agendar(n); return; }
+      if(t.hasAttribute('data-nx-dia')){ lembrar(n, ['data'], 'o dia do fato'); n.data = t.value || null; agendar(n); return; }
       if(t.hasAttribute('data-nx-mat')){
         var id = Number(t.getAttribute('data-nx-mat')), ids = (n.subject_ids || []).filter(function(x){ return x !== id; });
+        lembrar(n, ['subject_ids'], 'as matérias');
         if(t.checked) ids.push(id);
         n.subject_ids = ids; agendar(n); return;
       }
-      if(t.hasAttribute('data-nx-foto')){ n.imagem = Object.assign({}, n.imagem || {}, { url: t.value }); if(!t.value) delete n.imagem.url; pintar(); gravarNoticia(n, { imagem: n.imagem }); return; }
+      if(t.hasAttribute('data-nx-foto')){
+        lembrar(n, ['imagem'], t.value ? 'a troca da foto' : 'tirar a foto');
+        guardaFoto(n.imagem);
+        // cada foto volta com a legenda e a licença dela; a que não tem fica com os campos vazios, para escrever
+        n.imagem = t.value ? Object.assign({}, S.fotoInfo[t.value] || {}, { url: t.value }) : {};
+        pintar(); gravarNoticia(n, { imagem: n.imagem }); return;
+      }
       if(t.hasAttribute('data-nx-subir') && t.files && t.files[0]){ var f = t.files[0]; t.value = ''; subirFoto(n, f); }
     });
+    // saiu do campo: a próxima digitação é outra mudança, e os outros idiomas podem se atualizar
+    el.addEventListener('focusout', function(ev){
+      var t = ev.target; if(!t.getAttribute) return;
+      S.desf.forEach(function(x){ x.aberta = false; });
+      if(t.hasAttribute('data-nx-txt') && S.lang === 'pt' && noticiaSel()) tradAgendar(noticiaSel(), TRAD_SAIU);
+    });
+    document.addEventListener('keydown', teclaDesfazer);
   }
 
   function abrir(el){
