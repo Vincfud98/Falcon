@@ -1417,8 +1417,8 @@
   }
   // a nota, parte por parte, como no edital; embaixo, o que cada erro foi
   function notaHtml(e, n){
-    const c = critDe(e), g = n.cgpl, CI = window.CorrecaoIdioma, ne = g.ne + (g.ne === 1 ? ' erro' : ' erros');
-    const conta = 'NE = ' + ne + (g.ne ? ' (−' + pts(g.desconto_erros) + ')' : '') + (c.omissoes ? '; omissões: ' + g.o1 + ' do tipo 1 e ' + g.o2 + ' do tipo 2' + (g.desconto_omissoes ? ' (−' + pts(g.desconto_omissoes) + ')' : '') : '');
+    const c = critDe(e), g = n.cgpl, CI = window.CorrecaoIdioma;
+    const conta = (CI ? CI.contaNE(g) : 'NE = ' + g.ne + ' (−' + pts(g.desconto_erros) + ')') + (c.omissoes ? '; omissões: ' + g.o1 + ' do tipo 1 e ' + g.o2 + ' do tipo 2' + (g.desconto_omissoes ? ' (−' + pts(g.desconto_omissoes) + ')' : '') : '');
     return '<div class="pe-nota-ed"><div class="pe-nota-ed-h"><span class="pe-rot" style="margin:0">Nota pelo critério do edital</span><b>' + pts(n.total) + ' <small>de ' + pts(n.max) + '</small></b>' + (n.nv ? PE.nivelTag(n.nv.nivel, n.nv.cefr) : '') + '</div>' +
       (n.resumo ? '<p class="pe-nota-res">' + esc(n.resumo) + '</p>' : '') +
       '<div class="pe-tabwrap"><table class="pe-tab pe-nota-tab"><thead><tr><th>Parte</th><th>O que conta</th><th class="n">Máximo</th><th class="n">Nota</th></tr></thead><tbody>' +
@@ -1500,7 +1500,7 @@
       if(n) col[s] = n;
       h += '<div class="pe-cmp-col"><div class="pe-cmp-h">' + BANDEIRA[BAND_L[s]] + '<b>' + NOME_L[s] + '</b></div>' +
         (n ? '<div class="pe-cmp-nota"><b>' + pts(n.total) + '</b> de ' + pts(n.max) + '</div>' + (n.nv ? PE.nivelTag(n.nv.nivel, n.nv.cefr) : '') +
-          '<dl class="pe-cmp-dl"><dt>Fidelidade</dt><dd>' + pts(n.partes[0].nota) + ' de ' + pts(n.partes[0].max) + '</dd><dt>' + esc(n.cgpl.sig) + '</dt><dd>' + pts(n.cgpl.nota) + ' de ' + pts(n.cgpl.max) + '</dd><dt>NE</dt><dd>' + n.cgpl.ne + (n.cgpl.ne === 1 ? ' erro' : ' erros') + '</dd><dt>Omissões</dt><dd>' + n.cgpl.o1 + ' do tipo 1, ' + n.cgpl.o2 + ' do tipo 2</dd></dl>' +
+          '<dl class="pe-cmp-dl"><dt>Fidelidade</dt><dd>' + pts(n.partes[0].nota) + ' de ' + pts(n.partes[0].max) + '</dd><dt>' + esc(n.cgpl.sig) + '</dt><dd>' + pts(n.cgpl.nota) + ' de ' + pts(n.cgpl.max) + '</dd><dt>NE</dt><dd>' + n.cgpl.ne + (n.cgpl.ne === 1 ? ' erro' : ' erros') + (n.cgpl.np ? ' e ' + n.cgpl.np + (n.cgpl.np === 1 ? ' provável' : ' prováveis') : '') + '</dd><dt>Omissões</dt><dd>' + n.cgpl.o1 + ' do tipo 1, ' + n.cgpl.o2 + ' do tipo 2</dd></dl>' +
           '<button class="btn-ghost btn-sm" data-acao="redIdx" data-v="' + idx[s] + '">Ver a correção</button>'
           : '<p class="pe-mini">Você ainda não fez a versão para o ' + NOME_L[s].toLowerCase() + '. Nível que vale hoje: ' + PE.nivelTag(v.nivel) + (v.fonte === 'declarado' ? ' (o que você marcou)' : v.fonte === 'padrao' ? ' (padrão)' : '') + '.</p><button class="btn-secondary btn-sm" data-acao="redIdx" data-v="' + idx[s] + '">Fazer a versão</button>') + '</div>';
     });
