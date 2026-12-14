@@ -1485,8 +1485,14 @@
     a.fotos = (a.pedido || {}).status === 'rascunho' ? {} : a.fotos || {};
     if(PE.temHoras(a)) PE.P.fases.forEach(function(f){ if(f.tipo !== 'revisao' && f.ini <= PE.HOJE && !a.fotos[f.nome]) a.fotos[f.nome] = { grade: a.grade.slice(), em: f.ini }; });
     if(motivo && antes){
-      const mud = PE.P.fases.map(function(f){ const o = antes.fases.find(function(x){ return x[0] === f.nome; }); return o && o[1] !== f.fim ? f.nome + ': de ' + PE.dataCurta(o[1]) + ' para ' + PE.dataCurta(f.fim) : null; }).filter(Boolean);
-      PE.aviso = motivo + ' ' + (mud.length ? 'O que andou: ' + mud.slice(0, 2).join('; ') + (PE.P.fim !== antes.fim ? '. Fim do plano: ' + PE.dataCurta(PE.P.fim) + '.' : '.') : 'Nenhuma data mudou: havia folga para absorver.');
+      // só o que ainda vem pela frente: a fase que já terminou não anda. Quando o plano passa a ter outras fases (dos ciclos
+      // para a sequência, por exemplo), não há o que comparar: conta o que vem agora
+      const vem = PE.P.fases.filter(function(f){ return f.fim >= PE.HOJE && f.tipo !== 'retafinal'; }), era = function(f){ return antes.fases.find(function(x){ return x[0] === f.nome; }); }, data = PE.dataCurta;
+      if(vem.some(function(f){ return f.tipo === 'estudo' && !era(f); })) PE.aviso = motivo + ' Agora vem ' + vem.slice(0, 2).map(function(f){ return f.nome + ', até ' + data(f.fim); }).join('; depois, ') + '. Fim do plano: ' + (PE.P.fim !== antes.fim ? 'de ' + data(antes.fim) + ' para ' : '') + data(PE.P.fim) + '.';
+      else {
+        const mud = vem.map(function(f){ const o = era(f); return o && o[1] !== f.fim ? f.nome + ': de ' + data(o[1]) + ' para ' + data(f.fim) : null; }).filter(Boolean);
+        PE.aviso = motivo + ' ' + (mud.length ? 'O que andou: ' + mud.slice(0, 2).join('; ') + (PE.P.fim !== antes.fim ? '. Fim do plano: ' + data(PE.P.fim) + '.' : '.') : 'Nenhuma data mudou: havia folga para absorver.');
+      }
     }
     const ad = adesao(PE.P);
     PE.P.adesao = ad;
