@@ -134,7 +134,7 @@
     // o que a Sala faz com um pedido (SQL 226), só na memória
     ajustar: function(id, m){
       const p = abre(id).plano;
-      ['pesos', 'manutencao'].forEach(function(c){ if(m[c]) p.ajustes[c] = clona(m[c]); });
+      ['pesos', 'manutencao', 'pesoCai'].forEach(function(c){ if(m[c]) p.ajustes[c] = clona(m[c]); });
       if(m.respostas) Object.assign(p.respostas, clona(m.respostas));
       if('blocos' in m){ if(m.blocos) p.respostas.blocos = clona(m.blocos); else delete p.respostas.blocos; p.respostas.grade = clona(m.grade); p.mudancas = p.mudancas.filter(function(x){ return !(x.em === PE.HOJE && x.tipo === 'semana'); }).concat(m.mudanca_semana ? [clona(m.mudanca_semana)] : []); }
       if(m.mudanca) p.mudancas = p.mudancas.filter(function(x){ return !(x.em === m.mudanca.em && x.tipo === m.mudanca.tipo); }).concat([clona(m.mudanca)]);

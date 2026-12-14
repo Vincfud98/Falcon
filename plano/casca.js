@@ -63,7 +63,7 @@
 
   // ── a pessoa: as respostas do banco + o que a plataforma sabe dela ──
   // o que NÃO vai nas respostas: é do perfil, do servidor ou de outra coluna
-  const FORA = { nome: 1, foto: 1, pedido: 1, mudancas: 1, _epocas: 1, naoDeu: 1, extras: 1, emParte: 1, adiantadas: 1, reg: 1, ajusteDir: 1, manutencao: 1 };
+  const FORA = { nome: 1, foto: 1, pedido: 1, mudancas: 1, _epocas: 1, naoDeu: 1, extras: 1, emParte: 1, adiantadas: 1, reg: 1, ajusteDir: 1, manutencao: 1, pesoCai: 1 };
   const clona = function(x){ return x == null ? x : JSON.parse(JSON.stringify(x)); };
   function pedidoDe(p){
     if(!p) return { status: 'rascunho' };
@@ -94,8 +94,8 @@
     const etq = (r.etiquetas || []).map(function(e){ return { t: e[0], mats: e[1] || [], obra: e[2], n: e[3] || 0 }; }), limpo = PE.chaveLivro;
     PE.ADM.livrosEtiqueta = etq.filter(function(e){ return !e.obra; });
     if(p){ Object.assign(a, clona(p.respostas)); a._epocas = p.epocas && p.epocas.length ? clona(p.epocas) : null; a.mudancas = clona(p.mudancas || []); }
-    // o que a diretora ajustou na Sala: o peso das matérias na semana e o modo manutenção
-    const aj = (p && p.ajustes) || {}; a.ajusteDir = clona(aj.pesos || {}); a.manutencao = clona(aj.manutencao || {});
+    // o que a diretora ajustou na Sala: o peso das matérias na semana, o modo manutenção e o peso do que cai na leitura
+    const aj = (p && p.ajustes) || {}; a.ajusteDir = clona(aj.pesos || {}); a.manutencao = clona(aj.manutencao || {}); a.pesoCai = clona(aj.pesoCai || null);
     if(etq.some(function(e){ return e.obra; })) a.livros = (a.livros || []).map(function(l){ const e = l.livre && etq.find(function(x){ return x.obra && limpo(x.t) === limpo(l.livre); }); return e && PE.livroDe(e.obra) ? { id: e.obra } : l; });
     a.nome = conta.nome || ''; a.foto = conta.foto || ''; a.pedido = pedidoDe(p);
     a.naoDeu = {}; a.extras = {}; a.reg = {};

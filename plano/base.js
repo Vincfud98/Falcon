@@ -525,6 +525,49 @@
     ((window.PlanoDados.ESTRUTURA || {})[sg] || []).forEach(function(m){ m.caps.forEach(function(c){ out.push({ id: c.id, t: c.t, mod: m.mod, ed: (c.ed || []).slice(), fonte: c.fonte, un: (c.un || []).slice(), pv: (c.pv || []).slice(), todas: (c.todas || c.un || []).slice() }); }); });
     return out;
   };
+  // ── o peso do que cai no tempo de cada unidade (14/12/2026) ──
+  // A leitura de uma unidade ganha ou perde tempo conforme o que ela cobra para o tamanho que tem, até o limite (50% de
+  // fábrica); o total da matéria não muda, o tempo só troca de lugar. A cobrança usa os pesos da equação dos temas (todas as
+  // provas, as últimas 10 e as últimas 5), sem a constância. Só a 1ª fase entra na conta, e só a leitura muda: aula e questão têm
+  // tempo próprio. A unidade sem item de prova ligado fica com o tempo do tamanho dela. Ligado de fábrica; quem desliga ou
+  // muda o limite de uma matéria é a diretora (ajustes.pesoCai). O aluno vê só o jeito de ler (PE.JEITO).
+  PE.PESO_LIM = 0.5;
+  PE.pesoCai = function(a, s){ const x = a.pesoCai || {}, l = (x.lim || {})[PE.SIG[s] || s]; return x.ligado === false ? 0 : l == null ? PE.PESO_LIM : l; };
+  // us = [{ n, par, it: [todas, últimas 10, últimas 5] }]; devolve as mesmas, com f (quanto o tempo muda; 1 = nada) e jeito
+  PE.pesoLeitura = function(us, lim){
+    const c = PE.ADM.coef, K = [c.h, c.r10, c.r5], L = us.filter(function(u){ return u.par > 0 && u.it && u.it[0] > 0; });
+    us.forEach(function(u){ u.f = 1; u.jeito = ''; });
+    if(!(lim > 0) || L.length < 2) return us;
+    const S = function(f){ return L.reduce(function(t, u){ return t + f(u); }, 0); }, tp = S(function(u){ return u.par; }), T = [0, 1, 2].map(function(j){ return S(function(u){ return u.it[j]; }) || 1; });
+    L.forEach(function(u){ u.q = Math.sqrt(K.reduce(function(t, k, j){ return t + k * u.it[j] / T[j]; }, 0) / (u.par / tp)); });
+    const f = function(u, k){ return Math.max(1 - lim, Math.min(1 + lim, k * u.q)); };
+    let de = 0.01, ate = 50; for(let i = 0; i < 60; i++){ const k = (de + ate) / 2; if(S(function(u){ return u.par * f(u, k); }) > tp) ate = k; else de = k; }
+    L.forEach(function(u){ u.f = f(u, de); u.jeito = M.jeitoDe(u.f); delete u.q; });
+    return us;
+  };
+  // as unidades da Falcon de uma matéria, com os itens de prova de cada uma (na prevista, a estimativa do tema)
+  PE.pesoUnidades = function(a, s, unidades){
+    const sg = PE.SIG[s] || s;
+    return PE.pesoLeitura((unidades || PE.unidadesDe(sg, a)).map(function(u){ const i = PE.itensUn(sg, u.n); return { n: u.n, t: u.t, par: u.par, prevista: !!u.prevista, it: i ? [i.provas, i.ult10, i.ult5] : null }; }), PE.pesoCai(a, s));
+  };
+  function pesaLeitura(f, a, an){
+    Object.keys(an).forEach(function(s){
+      if(!f[s]) return; const lim = PE.pesoCai(a, s);
+      // sem a Falcon, o tempo do capítulo já sai do peso do tema; aqui só se tira o jeito de ler, se a diretora desligou
+      if(!a.falcon[PE.SIG[s] || s]){ if(!lim) f[s] = f[s].map(function(t){ return t.jeito ? Object.assign({}, t, { jeito: '' }) : t; }); return; }
+      if(!lim) return;
+      const por = {}; PE.pesoUnidades(a, s, an[s].unidades).forEach(function(u){ if(u.f !== 1) por[u.n] = u; });
+      f[s] = f[s].map(function(t){ const u = t.tipo === 'leitura' && por[t.un]; return u ? Object.assign({}, t, { min: Math.max(5, Math.round(t.min * u.f)) }, u.jeito ? { jeito: u.jeito } : {}) : t; });
+    });
+  }
+  // o que o aluno lê: o jeito de ler em cada tarefa e, no primeiro dia da unidade, por quê
+  PE.JEITO = {
+    atenta: { nome: 'Leitura atenta', como: ' em leitura atenta, com notas no Caderno', frase: 'este assunto cai mais: leia com calma, anote e volte aos trechos difíceis' },
+    fluida: { nome: 'Leitura fluida', como: ' em leitura fluida, com o essencial no Caderno', frase: 'este assunto cai menos: leia no seu embalo, com tranquilidade, e anote só o essencial' }
+  };
+  PE.jeitoTxt = function(it){ const j = PE.JEITO[it.t.jeito]; return !j || it.parte > 1 || (it.t.p0 || 1) > 1 ? '' : j.frase; };
+  const jeitoComo = function(t){ const j = PE.JEITO[t.jeito]; return j ? j.como : ', com notas no Caderno'; };
+
   function filas(a){
     const r = a.ritmo, f = {}, an = {}, cortes = a._cortes || [];
     const modo = cortes.indexOf('brainstorm') >= 0 ? 'brainstorm' : a.discModo || 'brainstorm';
@@ -562,6 +605,7 @@
     });
     // v5 (ponto 3): com a Falcon em HM, o bloco "estudar a era pelo material" vira as unidades previstas da ementa
     if(f.HM && a.falcon.HM) f.HM = PE.hmPrevistas(f.HM, a);
+    pesaLeitura(f, a, an);
     // v7 (R7-10): a leitura mais rápida que o ritmo da pessoa é marca interna (t.rapida, para a Sala); a tarefa diz sempre "Ler"
     if(voo) Object.keys(f).forEach(function(s){ f[s] = f[s].map(function(t){ return t.tipo === 'leitura' || (t.tipo === 'topico' && !t.manutencao) ? Object.assign({}, t, { rapida: true }) : t; }); });
     // leitura: as provas de Português antes de 2020 (os itens de 2020 em diante já entram por tema)
@@ -1323,7 +1367,7 @@
   // As respostas que mandam no desenho do plano. Quando uma delas muda com o plano em andamento, os dias que já
   // passaram ficam como estão (a._epocas) e o plano novo vale de hoje em diante.
   const RESPOSTAS = ['planoModo', 'duracao', 'cicloDur', 'modo', 'grade', 'porDia', 'semanaIni', 'ciclosModo', 'ciclosMeus', 'materias', 'falcon', 'banco', 'cursos', 'livros', 'material',
-    'niveis', 'idiomaProva', 'discModo', 'questoesPrep', 'qAntes', 'flash', 'cartoes', 'segCarta', 'flashQuando', 'formacao', 'graduacao', 'provas', 'ponto', 'estudado', 'voltaModo', 'feitos', 'diagRes', 'diagTema', 'diagAplicado', 'ajusteDir', 'manutencao', 'moverExtra', 'teste', 'blocos'];
+    'niveis', 'idiomaProva', 'discModo', 'questoesPrep', 'qAntes', 'flash', 'cartoes', 'segCarta', 'flashQuando', 'formacao', 'graduacao', 'provas', 'ponto', 'estudado', 'voltaModo', 'feitos', 'diagRes', 'diagTema', 'diagAplicado', 'ajusteDir', 'manutencao', 'pesoCai', 'moverExtra', 'teste', 'blocos'];
   PE.fotoRespostas = function(a){
     const f = {}; RESPOSTAS.forEach(function(k){ if(a[k] !== undefined && a[k] !== null) f[k] = copia(a[k]); });
     if(f.cursos) f.cursos.forEach(function(c){ delete c.capa; });
@@ -1542,7 +1586,7 @@
     const t = it.t, a = PE.A(), r = a.ritmo;
     let titulo = '', det = '';
     const faixa = function(tot){ const i0 = Math.min(tot, Math.floor(it.de / (t.min || 1) * tot + 1e-6) + 1), i1 = it.ate >= t.min ? tot : Math.max(i0, Math.min(tot, Math.floor(it.ate / (t.min || 1) * tot + 1e-6))); return i0 === 1 && i1 >= tot ? (tot === 1 ? 'o único item' : 'todos os ' + tot + ' itens') : i0 === i1 ? 'item ' + i0 + ' de ' + tot : 'itens ' + i0 + ' a ' + i1 + ' de ' + tot; };
-    if(t.tipo === 'leitura'){ titulo = 'Ler ' + t.sig + ' ' + t.un + ' · ' + t.titulo; det = M.trechoLeitura(it, r, PE.rotLeitura(t)) + ', com notas no Caderno' + (PE.ehPrevista(t) ? ' (' + PE.avisoPrevista(t) + ')' : ''); }
+    if(t.tipo === 'leitura'){ titulo = 'Ler ' + t.sig + ' ' + t.un + ' · ' + t.titulo; det = M.trechoLeitura(it, r, PE.rotLeitura(t)) + jeitoComo(t) + (PE.ehPrevista(t) ? ' (' + PE.avisoPrevista(t) + ')' : ''); }
     else if(t.tipo === 'questoes'){ titulo = 'Questões de ' + t.sig + ' ' + t.un + ' · ' + t.titulo; det = faixa(t.itens) + (PE.ehPrevista(t) ? ' (' + PE.avisoPrevista(t) + ')' : '') + (t.soProvas ? ' de provas anteriores (os inéditos entram na próxima temporada)' : '') + '; ler o comentário de cada erro'; }
     else if(t.tipo === 'brainstorm'){ titulo = 'Brainstorm da discursiva ' + t.cod + ' de ' + (t.sig === 'RED' ? 'Português' : t.sig); det = 'em ' + hm(t.min) + ': ler o comando e listar argumentos, exemplos e a ordem do texto, sem escrever; ' + ((a.discModo || 'brainstorm') === 'redigir' && (a._cortes || []).indexOf('brainstorm') < 0 ? 'o texto vem logo depois' : (a._cortes || []).indexOf('brainstorm') >= 0 ? 'depois, compare com o padrão de resposta da prova' : 'o texto inteiro fica para a revisão'); }
     else if(t.tipo === 'discursiva'){ titulo = 'Discursiva ' + t.cod + ' de ' + t.sig + (t.revisao ? ' · texto inteiro' : ''); det = 'sem consulta, em ' + hm(t.min) + ', o tempo da prova; depois ' + PE.textoCorrecao(a) + (t.revisao ? ', e com o seu brainstorm' : ''); }
@@ -1550,7 +1594,7 @@
     else if(t.tipo === 'topico' && t.cap != null){
       // v6 (D5): sem a Falcon, o capítulo da estrutura da Falcon, no material da pessoa (o edital vai em t.ed)
       titulo = 'Estudar no seu material: ' + t.titulo;
-      det = 'pelo ' + PE.materialDe(a, t.sig, PE.moduloDe(t.sig, t.cap)) + ', com notas no Caderno; tempo do capítulo ' + hm(t.min) + ', hoje ' + hm(it.min);   // os tópicos do edital vão na linha "No edital" das telas e do PDF (g.ed), não aqui
+      det = 'pelo ' + PE.materialDe(a, t.sig, PE.moduloDe(t.sig, t.cap)) + jeitoComo(t).replace(/^,?/, ',') + '; tempo do capítulo ' + hm(t.min) + ', hoje ' + hm(it.min) + (PE.jeitoTxt(it) ? '; ' + PE.jeitoTxt(it) : '');   // os tópicos do edital vão na linha "No edital" das telas e do PDF (g.ed), não aqui
     }
     else if(t.tipo === 'topico' && t.modulo){ titulo = (t.parcial ? 'Completar ' : 'Estudar ') + t.titulo; det = (t.parcial ? 'o que as unidades ainda não cobrem, ' : '') + 'pelo ' + PE.materialDe(a, t.sig, PE.moduloDe(t.sig, null, t.mod)) + '; tempo do bloco ' + hm(t.min) + ', hoje ' + hm(it.min) + ' (temas do edital ' + t.cod + ')'; }
     else if(t.tipo === 'topico'){ titulo = (t.parcial ? 'Completar ' : 'Estudar ') + t.titulo + ' (edital ' + t.cod + ')'; det = (t.parcial ? 'o que as unidades ainda não cobrem, ' : '') + 'pelo ' + PE.materialDe(a, t.sig, PE.moduloDe(t.sig, null, t.mod)) + '; tempo do bloco ' + hm(t.min) + ', hoje ' + hm(it.min); }
@@ -1680,8 +1724,8 @@
     const dia = it.partes > 1 ? 'dia ' + it.parte + ' de ' + it.partes : '';
     if(t.tipo === 'leitura'){
       const det = [dia, t.lembrete === 'qAntes' && !PE.ehPrevista(t) && (!it.parte || it.parte === 1) ? 'antes de começar, passe os olhos nas questões da unidade, sem responder' : '',
-        PE.ehPrevista(t) ? PE.avisoPrevista(t) : ''].filter(Boolean).join('; ');
-      out.push({ tipo: 'leitura', txt: 'Ler ' + M.trechoLeitura(it, r, PE.rotLeitura(t)) + ', com notas no Caderno', det: det, min: it.min });
+        PE.ehPrevista(t) ? PE.avisoPrevista(t) : '', PE.jeitoTxt(it)].filter(Boolean).join('; ');
+      out.push({ tipo: 'leitura', txt: 'Ler ' + M.trechoLeitura(it, r, PE.rotLeitura(t)) + jeitoComo(t), det: det, min: it.min });
     } else if(t.tipo === 'aula'){
       const lista = aulasDoPedaco(it);
       if(PE.ehPrevista(t)) out.push({ tipo: 'aula', txt: 'Assistir às aulas da unidade', det: [dia, 'cerca de ' + hm(t.min) + ', a média das aulas de ' + PE.NOME[t.sig], 'a unidade ainda vai sair'].filter(Boolean).join('; '), min: it.min });

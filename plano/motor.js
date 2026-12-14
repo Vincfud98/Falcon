@@ -57,6 +57,8 @@
   // ── a tarefa e o tempo dela, no ritmo da pessoa ──
   // ritmo.par = parágrafos por hora estudando com notas; ritmo.item = segundos por item C/E
   // (ler, responder e conferir o comentário); ritmo.disc = minutos para uma discursiva.
+  // o jeito de ler, pelo tempo a mais ou a menos que a unidade (ou o capítulo) ganhou com o peso do que cai
+  const jeitoDe = function(f){ return f >= 1.15 ? 'atenta' : f <= 0.85 ? 'fluida' : ''; };
   const minLeitura = function(par, r){ return Math.max(5, Math.round(par * 60 / r.par)); };
   const minItens = function(n, r){ return Math.max(5, Math.round(n * r.item / 60)); };
 
@@ -356,14 +358,15 @@
     // só os temas ligados a algum capítulo dividem o tempo (o tempo da matéria inteira vai para os capítulos)
     const somaP = (o.macros || []).reduce(function(x, m){ return x + (tot[m.c] && P[m.c] ? P[m.c].P : 0); }, 0);
     const caps = (o.caps || []).map(function(c){
-      let T = 0, it = 0, princ = null, best = -1;
+      let T = 0, it = 0, princ = null, best = -1, p1 = 0, s1 = 0;
       Object.keys(conta[c.id]).forEach(function(k){
         const fr = conta[c.id][k] / tot[k], p = P[k] ? P[k].P : 0;
         T += somaP > 0 ? B * p * fr / somaP : 0;
-        it += itensDe(mac[k], ultK) * fr;
+        it += itensDe(mac[k], ultK) * fr; p1 += p * fr; s1 += (P[k] ? P[k].S : 0) * fr;
         if(p * fr > best){ best = p * fr; princ = k; }
       });
-      return { c: c, T: T, it: Math.round(it), macro: princ };
+      // o tempo do capítulo já sai do peso do tema (P); comparado com o tamanho dele (S), dá o jeito de ler
+      return { c: c, T: T, it: Math.round(it), macro: princ, jeito: s1 > 0 ? jeitoDe(p1 / s1) : '' };
     }).filter(function(x){ return x.T > 0 || x.it > 0; });
     const K = caps.length, N = ds.length;
     const bs = function(base){
@@ -378,7 +381,7 @@
     caps.forEach(function(x, i){
       const c = x.c, base = { sig: sig, mod: c.mod, cap: c.id, capTitulo: c.t, macro: x.macro, ed: (c.ed || []).slice(), fonte: c.fonte };
       if(x.T > 0) f.push(Object.assign({ id: sig + '-K' + c.id, tipo: 'topico', titulo: c.t, cod: base.ed.join(', '), min: Math.max(30, Math.round(x.T / 15) * 15), divide: true,
-        txt: 'Estudar no seu material' + (o.material ? ' (' + o.material + ')' : '') + ': ' + c.t }, base));
+        txt: 'Estudar no seu material' + (o.material ? ' (' + o.material + ')' : '') + ': ' + c.t }, x.jeito ? { jeito: x.jeito } : {}, base));
       if(x.it > 0) f.push(Object.assign({ id: sig + '-KI' + c.id, tipo: 'itens', titulo: c.t, cod: base.ed.join(', '), itens: x.it, min: minItens(x.it, r), divide: true,
         txt: 'Resolver ' + x.it + ' itens de prova de ' + c.t }, base));
       const n = K ? Math.floor((i + 1) * N / K) - Math.floor(i * N / K) : 0;
@@ -1051,7 +1054,7 @@
   }
 
   const API = { D: D, iso: iso, soma: soma, DIAS: DIAS, pascoa: pascoa, feriados: feriados, feriado: feriado, folga: folga,
-    minLeitura: minLeitura, minItens: minItens, filaFalcon: filaFalcon, filaIdioma: filaIdioma,
+    minLeitura: minLeitura, jeitoDe: jeitoDe, minItens: minItens, filaFalcon: filaFalcon, filaIdioma: filaIdioma,
     PROVAS: PROVAS, ULT10: ULT10, ULT5: ULT5, COEF: COEF, lerMacro: lerMacro, densidades: densidades, volumes: volumes, pesosMacro: pesosMacro,
     filaMateria: filaMateria, filaEstrutura: filaEstrutura, filaRevisao: filaRevisao, filaRetaFinal: filaRetaFinal, filaDiag: filaDiag, discPendentes: discPendentes, itensDe: itensDe,
     semanaModelo: semanaModelo, sessoesDeBlocos: sessoesDeBlocos, blocosDia: blocosDia, restoMaior: restoMaior, AULA_MEDIA_MIN: AULA_MEDIA_MIN, escalaIdiomas: escalaIdiomas, maiorJejum: maiorJejum, projetar: projetar, poeMarca: poeMarca, cortaItens: cortaItens, trechoLeitura: trechoLeitura, posicaoLeitura: posicaoLeitura };

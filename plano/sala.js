@@ -299,6 +299,8 @@
     const at = PE.faseDe(P, PE.HOJE), sem = P.semanas.find(function(s){ return at && s.ciclo === at.ciclo; }) || P.semanas[0];
     h += (sem ? '<div class="pe-rot" style="margin-top:1.2rem">Peso das matérias na semana do ciclo atual</div><ul class="pe-lista" style="margin-top:0">' +
       sem.mats.map(function(m){ return '<li><span class="sg" style="--c:' + PE.COR[m.sig] + '">' + m.sig + '</span><span class="pe-grow">' + dec(m.peso) + (m.por.length ? ' <span class="pe-mini">· ' + esc(m.por.join('; ')) + '</span>' : '') + '</span></li>'; }).join('') + '</ul>' : '') + '</div>';
+    // como a pessoa está indo e o peso do que cai (plano/peso.js): só a equipe vê
+    h += PE.relatorioHtml(a, P) + PE.pesoHtml(a);
     // a semana em blocos (plano/blocos.js): a mesma do aluno. O que a diretora muda aqui fica gravado e ele recebe o aviso com a nota
     if(PE.temHoras(a)) h += '<div class="sl-sec-h sl-sec"><h2>A semana de ' + esc(primeiro(a.nome)) + '</h2><p class="sl-nota">' + hm(PE.horasSemana(a) * 60) + ' de estudo; cada mudança mostra as consequências antes de salvar</p></div><div class="sl-cartao pe-sala-sem">' + PE.BLOCOS.html() + '</div>';
     // v7: o tipo de plano (a conta técnica), as temporadas que existem (as terminadas e a atual, sem prévia) e as mudanças
@@ -512,6 +514,7 @@
     const p = grava(m).then(function(ok){ if(ok){ S.chat[k].push({ ia: 1, t: resp }); PE.render(); window.scrollTo(0, y); foca(); } return ok; });
     window.scrollTo(0, y); return p;
   }
+  PE.SALA = { acerta: acerta, efeitoDe: efeitoDe, faz: faz, semFolga: semFolga, medeMats: medeMats, mat: mat, primeiro: primeiro };      // o relatório (peso.js)
   PE.ACOES.chatSug = function(b){
     const a = PE.A(), chat = S.chat[ST.sala]; if(S.indo || !chat) return;
     escreve = false; chat.push({ t: esc(b.dataset.v) });

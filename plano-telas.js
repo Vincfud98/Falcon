@@ -11,7 +11,7 @@
   'use strict';
   const V = (String((document.currentScript || {}).src || '').match(/[?&]v=([\w.-]+)/) || [])[1] || '0';
   const TELAS = ['motor', 'base', 'casca', 'marcas', 'guia', 'meu-plano', 'cronograma', 'formulario', 'ajustar', 'rotina', 'blocos'];
-  const DA_EQUIPE = ['exemplos', 'sala', 'painel'];
+  const DA_EQUIPE = ['exemplos', 'sala', 'peso', 'painel'];
   const VALE = 120000;                                     // o que foi pedido ao servidor vale por 2 minutos
   let cat = null, pronto = null, ultima = 0, vez = 0;      // pronto = { quem, dia, assinatura } das telas que estão montadas
   let rede = null, indo = null, porta = null;              // porta = o último ctx (para a virada do dia)
