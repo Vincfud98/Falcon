@@ -109,16 +109,16 @@
       + caixa('Total até hoje', usd(tot), brl(tot))
       + caixa('Média por edição', comGasto.length ? usd(totEd / comGasto.length) : usd(0), comGasto.length ? brl(totEd / comGasto.length) + ' · ' + plural(comGasto.length, 'edição', 'edições') : 'nenhuma edição ainda')
       + (comGasto.length ? caixa('Última edição', usd(soma(por[comGasto[0].numero])), brl(soma(por[comGasto[0].numero])) + ' · nº ' + comGasto[0].numero) : '')
-      + (fora.length ? caixa('Fora das edições', usd(soma(fora)), brl(soma(fora)) + ' · testes') : '')
+      + (fora.length ? caixa('Fora das edições', usd(soma(fora)), brl(soma(fora)) + ' · testes e notícias retiradas') : '')
       + '</div><div class="ng-barra"><p>Dólar: o que cada pedido custou de verdade na IA. Real: pelo câmbio da plataforma, R$ ' + dec(cambio(), 2) + ' por dólar, o mesmo das Estatísticas do Comercial.</p>'
       + '<button type="button" class="btn btn-ghost btn-sm" data-ng-csv>Baixar planilha</button></div>';
     h += eds.map(function(e){
       var l = por[e.numero] || [], t = soma(l), lt = n0(e.leitores);
       var sub = e.semEdicao ? 'ainda sem rascunho' : dia(e.periodo_ini) + ' a ' + dia(e.periodo_fim) + ' · ' + situacao(e)
-        + (e.status === 'publicada' && lt && t ? ' · ' + plural(lt, 'leitor', 'leitores') + ', ' + usd(t / lt) + ' por leitor' : '');
+        + (e.status === 'publicada' && lt && t ? ' · ' + plural(lt, 'leitor', 'leitores') + ', ' + usd(t / lt) + ' por leitor' : '') + (l.length ? '' : ' · ainda sem gasto');
       return blocoHtml('Edição nº ' + e.numero, sub, l);
     }).join('');
-    if(fora.length) h += blocoHtml('Fora das edições', 'Testes de geração que não viraram edição', fora);
+    if(fora.length) h += blocoHtml('Fora das edições', 'Testes de geração e o que foi gasto com notícias que não estão mais em nenhuma edição', fora);
     return h;
   }
   function pintar(){ if(S.el) S.el.innerHTML = '<div class="ng">' + html() + '</div>'; }
