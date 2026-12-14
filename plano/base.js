@@ -1379,7 +1379,7 @@
     // o que falta da tarefa depois das sessões de hoje (o resto que seria lido nos outros dias)
     P.dias.forEach(function(d){ if(d.data !== hoje) return; d.sessoes.forEach(function(s){ s.itens.forEach(function(it){ if(vis[it.t.id] && it.min) vis[it.t.id].hoje = (vis[it.t.id].hoje || 0) + it.min; }); }); });
     out.forEach(function(x){ const t = PE.achaTarefa(P, x.id); let feito = 0; P.dias.some(function(d){ if(d.data > hoje) return true; d.sessoes.forEach(function(s){ s.itens.forEach(function(it){ if(it.t.id === x.id) feito = Math.max(feito, it.ate || 0); }); }); return false; }); x.min = Math.max(1, Math.round(t.min - feito)); delete x.resta; });
-    return out;
+    return out.filter(function(x){ return x.min > 2; });   // resto de 1 ou 2 minutos conta como tarefa acabada
   };
   // estudar a mais: o tempo entra nas próximas tarefas da matéria, na ordem do plano
   PE.itensAMais = function(a, sig, min){

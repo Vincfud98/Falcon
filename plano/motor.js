@@ -856,11 +856,6 @@
         if(livre > 0 && !sl.fixo) ses.sobra = livre;
         dia.sessoes.push(ses);
       });
-      extras.forEach(function(x){
-        const ses = { sig: x.sig, min: x.min, extra: true, desc: x.desc || '', itens: [] };
-        if(restam[x.sig]) encher(ses, restam[x.sig], x.min, false, k);
-        dia.sessoes.push(ses);
-      });
       ((opt.adiantadas || {})[k] || []).forEach(function(id){
         const s = Object.keys(restam).find(function(q){ return restam[q].some(function(x){ return x.t.id === id; }); });
         if(!s) return;
@@ -889,6 +884,12 @@
         let ses = dia.sessoes.find(function(y){ return y.adiantou && y.sig === it.t.sig; });
         if(!ses){ ses = { sig: it.t.sig, min: 0, extra: true, adiantou: true, desc: '', ch: 'a|' + it.t.sig, itens: [] }; dia.sessoes.push(ses); }
         ses.itens.push(it); ses.min += it.min; desconta(id, 0, false, true, k); feitas[id] = true;
+      });
+      // o estudo a mais vem por último: ele pega o que sobrou da fila depois do que a pessoa já marcou e adiantou hoje
+      extras.forEach(function(x){
+        const ses = { sig: x.sig, min: x.min, extra: true, desc: x.desc || '', itens: [] };
+        if(restam[x.sig]) encher(ses, restam[x.sig], x.min, false, k);
+        dia.sessoes.push(ses);
       });
       dias.push(dia);
       d = soma(d, 1);
