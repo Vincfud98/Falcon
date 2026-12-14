@@ -70,8 +70,9 @@
   // opt.fracItens: corte "só as últimas 10 provas" (fração dos itens da unidade que são dessas provas).
   // opt.macro: código do macrotema. Unidade prevista (u.prevista) entra com o tamanho cadastrado.
   // Marco = fim do módulo (dispara a revisão de fim de bloco).
+  // t.texto, no brainstorm: o texto inteiro vem logo depois dele (vai na foto do dia: o texto segue a escolha daquele dia)
   function discUnidade(f, base, sig, cod, r, modo){
-    f.push(Object.assign({}, base, { id: sig + ' ' + base.un + '-B' + cod, tipo: 'brainstorm', cod: cod, min: r.brain || 20, divide: false,
+    f.push(Object.assign({}, base, { id: sig + ' ' + base.un + '-B' + cod, tipo: 'brainstorm', cod: cod, min: r.brain || 20, divide: false, texto: modo === 'redigir',
       txt: 'Brainstorm da discursiva ' + cod + ' de ' + sig }));
     if(modo === 'redigir') f.push(Object.assign({}, base, { id: sig + ' ' + base.un + '-D' + cod, tipo: 'discursiva', cod: cod, min: r.disc, divide: false,
       txt: 'Discursiva ' + cod + ' de ' + sig }));
@@ -245,7 +246,7 @@
     const bs = function(md, c){
       if(!ds.length) return;
       const cod = ds.shift(), b = { sig: sig, mod: md.t, macro: c, cod: cod, divide: false };
-      f.push(Object.assign({ id: sig + '-B' + cod, tipo: 'brainstorm', min: r.brain || 20, txt: 'Brainstorm da discursiva ' + cod + ' de ' + sig }, b));
+      f.push(Object.assign({ id: sig + '-B' + cod, tipo: 'brainstorm', texto: o.discModo === 'redigir', min: r.brain || 20, txt: 'Brainstorm da discursiva ' + cod + ' de ' + sig }, b));
       if(o.discModo === 'redigir') f.push(Object.assign({ id: sig + '-D' + cod, tipo: 'discursiva', min: r.disc, txt: 'Discursiva ' + cod + ' de ' + sig }, b));
     };
     const itensBloco = function(md, m, n, id){
@@ -372,7 +373,7 @@
     const bs = function(base){
       if(!ds.length) return;
       const cod = ds.shift(), b = Object.assign({}, base, { cod: cod, divide: false });
-      f.push(Object.assign({ id: sig + '-B' + cod, tipo: 'brainstorm', min: r.brain || 20, txt: 'Brainstorm da discursiva ' + cod + ' de ' + sig }, b));
+      f.push(Object.assign({ id: sig + '-B' + cod, tipo: 'brainstorm', texto: o.discModo === 'redigir', min: r.brain || 20, txt: 'Brainstorm da discursiva ' + cod + ' de ' + sig }, b));
       if(o.discModo === 'redigir') f.push(Object.assign({ id: sig + '-D' + cod, tipo: 'discursiva', min: r.disc, txt: 'Discursiva ' + cod + ' de ' + sig }, b));
     };
     const doMod = []; caps.forEach(function(x){ if(!doMod.some(function(m){ return m.t === x.c.mod; })) doMod.push({ t: x.c.mod }); });
@@ -431,7 +432,7 @@
     const chave = function(t){ return t.cap != null ? 'cap' + t.cap : t.macro; }, info = {};
     fila.forEach(function(t){
       const k = chave(t);
-      if(t.tipo === 'brainstorm' && opt.cheias && !fila.some(function(y){ return y.tipo === 'discursiva' && y.cod === t.cod; })) (brain[k || '_'] = brain[k || '_'] || []).push(t);
+      if(t.tipo === 'brainstorm' && opt.cheias && !t.escrita && !fila.some(function(y){ return y.tipo === 'discursiva' && y.cod === t.cod; })) (brain[k || '_'] = brain[k || '_'] || []).push(t);
       if(!k || t.tipo === 'marco' || t.tipo === 'diag' || t.tipo === 'revbloco' || t.refaz) return;
       if(est[k] == null){ est[k] = 0; ordem.push(k); info[k] = { macro: t.macro, cap: t.cap, titulo: t.cap != null ? t.capTitulo : null, mod: t.mod }; } est[k] += t.min;
     });
@@ -449,7 +450,7 @@
   function discPendentes(fila, revisadas){
     const ja = {}; (revisadas || []).forEach(function(t){ if(t.tipo === 'discursiva') ja[t.cod] = true; });
     fila.forEach(function(t){ if(t.tipo === 'discursiva') ja[t.cod] = true; });
-    return fila.filter(function(t){ return t.tipo === 'brainstorm' && !ja[t.cod]; });
+    return fila.filter(function(t){ return t.tipo === 'brainstorm' && !t.escrita && !ja[t.cod]; });
   }
 
   // Reta final (ciclo 4): revisão dirigida de todos os macrotemas, do mais pesado para o mais leve,
@@ -960,9 +961,16 @@
       d = soma(d, 1);
     }
     function marca(t, k){ const w = quando[t.id] = quando[t.id] || { ini: k, fim: k }; w.fim = k; }
-    // a tarefa que adianta quando a primeira da fila não cabe no tempo: a próxima que se divide. A revisão do fim do bloco
-    // (t.sessoes) fecha a busca: ela ocupa dias inteiros, na vez dela, e nada passa à frente
-    function aFrente(q){ const j = q.findIndex(function(y, i){ return i > 0 && (y.t.sessoes || y.t.divide && y.t.min > 0); }); return j > 0 && !q[j].t.sessoes ? j : -1; }
+    // uma unidade por vez (reunião de 14/12): a seguinte só começa quando a anterior acaba, com o brainstorm e o texto dela.
+    // O que forma um grupo: a unidade, o capítulo, a discursiva de Português ou o tema
+    function grupo(t){ return t.un ? 'u' + t.un : t.cap != null ? 'c' + t.cap : t.tipo === 'redacao' ? 'r' + t.cod : 'm' + (t.mod || '') + '|' + (t.macro || ''); }
+    // a tarefa que adianta quando a primeira da fila não cabe no tempo: a próxima que se divide, do mesmo grupo (na revisão do
+    // ciclo e na geral, de qualquer tema: ali tudo já foi estudado). A revisão do fim do bloco (t.sessoes) fecha a busca: ela
+    // ocupa dias inteiros, na vez dela, e nada passa à frente
+    function aFrente(q){
+      const g = q[0].t.revisao ? null : grupo(q[0].t), j = q.findIndex(function(y, i){ return i > 0 && (y.t.sessoes || g && grupo(y.t) !== g || y.t.divide && y.t.min > 0); });
+      return j > 0 && !q[j].t.sessoes && !(g && grupo(q[j].t) !== g) ? j : -1;
+    }
     function podeUsar(s, cap){
       const q = restam[s] || [];
       if(!sobra(s) || !q.length) return false;
@@ -974,10 +982,11 @@
         const x = q[0];
         if(x.t.min === 0){ marca(x.t, k); ses.itens.push({ t: x.t, min: 0 }); feitas[x.t.id] = true; q.shift(); continue; }
         if(!x.t.divide && x.falta > livre && !forca){
-          // não cabe no que sobrou: espera a próxima sessão (ou, se a semana tem sessão longa, a
-          // sessão longa); enquanto isso, a próxima leitura ou lista da fila adianta e usa o tempo
-          const fresca = livre >= cap;
-          if(!fresca || maxSes(ses.sig) >= x.falta){
+          // não cabe no que sobrou: espera a próxima sessão (ou, se a semana tem sessão longa, a sessão longa); enquanto isso,
+          // outra tarefa da mesma unidade usa o tempo. O texto que não cabe em nenhuma sessão da semana, ou que já foi
+          // começado, se divide
+          const fresca = livre >= cap, corta = x.feito > 0 || maxSes(ses.sig) < x.falta;
+          if(!corta || livre < Math.min(20, cap)){
             const j = livre >= 10 ? aFrente(q) : -1;
             if(j > 0){
               const y = q[j], u2 = Math.min(livre, y.falta);

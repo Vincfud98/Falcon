@@ -36,7 +36,8 @@
     if(t.tipo === 'revbloco') return { k: 'rb:' + t.id, label: 'Revisão do fim do bloco (' + t.dias + (t.dias > 1 ? ' dias' : ' dia') + ')', rb: true };
     if(t.tipo === 'idioma') return { k: 'd:' + t.id, label: 'Discursiva ' + t.cod };
     if(t.tipo === 'diag') return { k: 'g:diag', label: 'Diagnóstico por tema' };
-    if(t.tipo === 'brainstorm' || t.tipo === 'discursiva') return { k: 'b:' + (t.mod || ''), label: 'Discursivas: brainstorm' + (t.tipo === 'discursiva' ? ' e texto' : '') };
+    // as discursivas que não são de uma unidade vêm depois do tema (ou capítulo) delas: uma linha por tema, na vez dele
+    if(t.tipo === 'brainstorm' || t.tipo === 'discursiva'){ const tm = t.capTitulo || (PE.macroDe(t.macro) || {}).t; return { k: 'b:' + (t.mod || '') + '|' + (t.cap != null ? 'c' + t.cap : t.macro || ''), label: 'Discursivas: brainstorm' + (t.texto || t.tipo === 'discursiva' ? ' e texto' : '') + (tm ? ' · ' + tm : '') }; }
     if(t.tipo === 'topico') return { k: 'e:' + t.id, label: (t.parcial ? 'Completar ' : 'Estudar ') + t.titulo + ' pelo material' };
     if(t.refaz) return { k: 'rq:' + t.id, label: 'Todas as questões de prova do bloco (' + t.itens + (t.itens === 1 ? ' item)' : ' itens)'), rb: true };
     if(t.tipo === 'itens') return { k: 'i:' + t.id, label: 'Itens de prova · ' + t.titulo };
@@ -44,6 +45,38 @@
     if(t.tipo === 'lista') return { k: 'l:' + t.id, label: t.txt };
     if(t.tipo === 'redacao') return { k: 'r:' + t.cod, label: 'Discursiva ' + t.cod };
     return { k: 't:' + t.id, label: t.txt || t.id };
+  }
+  // Uma unidade por vez (reunião de 14/12): a barra de uma unidade, e a de um módulo, é a vez dela na fila. O que caiu fora da
+  // vez (um texto escrito semanas depois, a tarefa adiantada, a que voltou de um "não deu") não estica a barra por cima das
+  // outras: fica em o.fora e vira uma marca pequena na mesma linha. A vez de cada uma é a sequência, na ordem da fila, que
+  // soma mais minutos. o.tudo = do primeiro ao último dia, com as marcas
+  function naVez(P, s, objs){
+    if(!P._ordem){
+      const l = {}; P.dias.forEach(function(d){ d.sessoes.forEach(function(se){ se.itens.forEach(function(it){ if(it.min > 0) (l[it.t.sig] = l[it.t.sig] || []).push({ id: it.t.id, data: d.data, min: it.min }); }); }); });
+      // a parte do dia de cada uma (a0 a a1, de 0 a 1): quando uma unidade acaba e a outra começa no mesmo dia, o dia se divide
+      Object.keys(l).forEach(function(g){ const tot = {}, ja = {}; l[g].forEach(function(e){ tot[e.data] = (tot[e.data] || 0) + e.min; }); l[g].forEach(function(e){ const v = ja[e.data] || 0; e.a0 = v / tot[e.data]; e.a1 = (ja[e.data] = v + e.min) / tot[e.data]; }); });
+      Object.defineProperty(P, '_ordem', { value: l, configurable: true });
+    }
+    const dono = {}, seq = []; objs.forEach(function(o, r){ o.fora = []; o.tarefas.forEach(function(t){ dono[t.id] = r; }); });
+    (P._ordem[s] || []).forEach(function(e){
+      const r = dono[e.id], u = seq[seq.length - 1]; if(r == null) return;
+      if(u && u.r === r){ u.fim = e.data; u.a1 = e.a1; u.min += e.min; if(u.ids.indexOf(e.id) < 0) u.ids.push(e.id); } else seq.push({ r: r, ini: e.data, fim: e.data, a0: e.a0, a1: e.a1, min: e.min, ids: [e.id] });
+    });
+    const melhor = objs.map(function(){ return { v: 0, i: -1 }; }); let topo = { v: 0, i: -1 };
+    seq.forEach(function(e, i){
+      let m = { v: 0, i: -1 }; for(let r = 0; r <= e.r; r++) if(melhor[r].v > m.v) m = melhor[r];
+      e.antes = m.i; melhor[e.r] = { v: m.v + e.min, i: i }; if(melhor[e.r].v > topo.v) topo = melhor[e.r];
+    });
+    for(let i = topo.i; i >= 0; i = seq[i].antes) seq[i].vez = true;
+    // a que não aparece na sequência (feita toda fora da vez) tem por barra o trecho maior dela
+    const tem = {}, maior = {}; seq.forEach(function(e){ if(e.vez) tem[e.r] = true; });
+    seq.forEach(function(e){ if(!tem[e.r] && (!maior[e.r] || e.min > maior[e.r].min)) maior[e.r] = e; });
+    seq.forEach(function(e){
+      const o = objs[e.r]; if(tem[e.r] ? !e.vez : maior[e.r] !== e){ o.fora.push(e); return; }
+      o.solta = !tem[e.r];
+      if(!o.v0){ o.v0 = e.ini; o.p0 = e.a0; } o.v1 = e.fim; o.p1 = e.a1;
+    });
+    objs.forEach(function(o){ if(o.v0){ o.ini = o.v0; o.fim = o.v1; } delete o.v0; delete o.v1; });
   }
   function estrutura(P, s, f){
     const mods = [], porM = {};
@@ -57,8 +90,9 @@
       const g0 = grupoDe(t); let g = m.porG[g0.k]; if(!g){ g = m.porG[g0.k] = Object.assign(g0, { tarefas: [] }); m.grupos.push(g); }
       g.tarefas.push(t);
     });
-    const span = function(o){ o.ini = o.tarefas.reduce(function(x, t){ return P.quando[t.id].ini < x ? P.quando[t.id].ini : x; }, '9999'); o.fim = o.tarefas.reduce(function(x, t){ return P.quando[t.id].fim > x ? P.quando[t.id].fim : x; }, '0000'); o.min = o.tarefas.reduce(function(x, t){ return x + t.min; }, 0); };
+    const span = function(o){ o.ini = o.tarefas.reduce(function(x, t){ return P.quando[t.id].ini < x ? P.quando[t.id].ini : x; }, '9999'); o.fim = o.tarefas.reduce(function(x, t){ return P.quando[t.id].fim > x ? P.quando[t.id].fim : x; }, '0000'); o.tudo = { ini: o.ini, fim: o.fim }; o.min = o.tarefas.reduce(function(x, t){ return x + t.min; }, 0); };
     mods.forEach(function(m){ span(m); m.grupos.forEach(span); });
+    naVez(P, s, mods); naVez(P, s, [].concat.apply([], mods.map(function(m){ return m.grupos; })));
     return mods;
   }
   PE.estruturaMateria = estrutura;
@@ -96,7 +130,7 @@
     }
     if(F.tipo === 'mat'){
       let ini = '9999', fim = '0000';
-      P.fases.forEach(function(f){ if(f.tipo !== 'estudo' || linhasFase(f).indexOf(F.v) < 0) return; estrutura(P, F.v, f).forEach(function(m){ if(m.ini < ini) ini = m.ini; if(m.fim > fim) fim = m.fim; }); });
+      P.fases.forEach(function(f){ if(f.tipo !== 'estudo' || linhasFase(f).indexOf(F.v) < 0) return; estrutura(P, F.v, f).forEach(function(m){ if(m.tudo.ini < ini) ini = m.tudo.ini; if(m.tudo.fim > fim) fim = m.tudo.fim; }); });
       return ini <= fim ? { tipo: 'mat', v: F.v, ini: ini, fim: fim, rot: PE.NOME[F.v] } : tudo;
     }
     return tudo;
@@ -139,6 +173,8 @@
     const t0 = M.D(FL.ini).getTime(), t1 = M.D(FL.fim).getTime() + 864e5, span = t1 - t0;
     const x = function(k){ return Math.max(0, Math.min(100, (M.D(k).getTime() - t0) / span * 100)); };
     const w = function(i, f){ return Math.max(0.25 / Z, x(M.iso(M.soma(M.D(f), 1))) - x(i)); };
+    // a barra de uma unidade ou de um módulo, com a parte do dia em que começa e em que acaba
+    const xp = function(k, p){ const a0 = x(k); return a0 + (x(M.iso(M.soma(M.D(k), 1))) - a0) * p; }, poe = function(r){ const e = xp(r.ini, r.p0 || 0); return 'left:' + e + '%;width:' + Math.max(0.25 / Z, xp(r.fim, r.p1 == null ? 1 : r.p1) - e) + '%'; };
     const pct = function(ts){ const tot = ts.reduce(function(q, t){ return q + t.min; }, 0); return ts.reduce(function(r, t){ return r + Math.min(t.min, fe[t.id] || 0); }, 0) / (tot || 1); };
     // as mudanças do plano (R7-13) e as provas do CACD (R7-11: só a próxima e a escolhida como alvo), cada uma na sua linha
     const mudas = (PE.mudancas(a) || []).filter(function(m){ return m.em >= FL.ini && m.em <= FL.fim; }), provas = PE.provasEntre(FL.ini, FL.fim);
@@ -155,15 +191,15 @@
       linhas.forEach(function(s){
         const mods = estrutura(P, s, f); if(!mods.length) return;
         const ts = [].concat.apply([], mods.map(function(m){ return m.tarefas; }));
-        const ini = mods.reduce(function(q, m){ return m.ini < q ? m.ini : q; }, '9999'), fim = mods.reduce(function(q, m){ return m.fim > q ? m.fim : q; }, '0000');
+        const ini = mods.reduce(function(q, m){ return m.tudo.ini < q ? m.tudo.ini : q; }, '9999'), fim = mods.reduce(function(q, m){ return m.tudo.fim > q ? m.tudo.fim : q; }, '0000');
         const chave = 'm:' + fi + ':' + s, aberto = ST.abrir[chave] != null ? ST.abrir[chave] : f === atual && f.mats.indexOf(s) >= 0;
         rows.push({ tipo: 'mat', fi: fi, sig: s, idioma: f.mats.indexOf(s) < 0, man: PE.manutencaoDe(a, s), label: PE.NOME[s] + (f.mats.indexOf(s) < 0 ? ' · todo dia' : ''), ini: ini, fim: fim, pct: pct(ts), chave: chave, aberto: aberto, horas: ts.reduce(function(q, t){ return q + t.min; }, 0), n: mods.length });
         if(!aberto) return;
         mods.forEach(function(m, mi){
           const ch = 'o:' + fi + ':' + s + '|' + m.t, ab = !!ST.abrir[ch];
-          rows.push({ tipo: 'mod', rb: m.t === 'Revisão da matéria', fi: fi, sig: s, label: m.t, ini: m.ini, fim: m.fim, pct: pct(m.tarefas), seta: fi + ':' + s, chave: ch, aberto: ab, horas: m.min, n: m.grupos.length });
+          rows.push({ tipo: 'mod', rb: m.t === 'Revisão da matéria', fi: fi, sig: s, label: m.t, ini: m.ini, fim: m.fim, p0: m.p0, p1: m.p1, fora: m.fora, pct: pct(m.tarefas), seta: fi + ':' + s, chave: ch, aberto: ab, horas: m.min, n: m.grupos.length });
           if(!ab) return;
-          m.grupos.forEach(function(g){ rows.push({ tipo: 'un', fi: fi, sig: s, label: g.label, un: g.un, rb: !!g.rb, ini: g.ini, fim: g.fim, pct: pct(g.tarefas), seta: fi + ':' + s + '|' + mi, horas: g.min, ids: g.tarefas.map(function(t){ return t.id; }).join(',') }); });
+          m.grupos.forEach(function(g){ rows.push({ tipo: 'un', fi: fi, sig: s, label: g.label, un: g.un, rb: !!g.rb, ini: g.ini, fim: g.fim, p0: g.p0, p1: g.p1, fora: g.fora, pct: pct(g.tarefas), seta: fi + ':' + s + '|' + mi, horas: g.min, ids: g.tarefas.map(function(t){ return t.id; }).join(',') }); });
         });
       });
     });
@@ -223,6 +259,7 @@
       Object.keys(o).forEach(function(k){ if(k >= ini && k <= fim) q += '<i class="pe-g-dm ' + o[k] + '" style="left:' + x(k) + '%"' + (o[k] === 'nd' ? ' title="' + esc('Não deu: ' + PE.diaRot(k)) + '"' : '') + '></i>'; });
       return q;
     };
+    let temFora = false; const porId = {}; rows.forEach(function(r){ if((r.fora || []).length && !porId[r.sig]){ const l = porId[r.sig] = {}; (PE.P.filas[r.sig] || []).concat((PE.P.revSeq || {})[r.sig] || []).forEach(function(t){ l[t.id] = t; }); } });
     rows.forEach(function(r, i){
       const cor = r.sig ? PE.COR[r.sig] : 'var(--accent)';
       if(r.tipo === 'temp'){
@@ -262,14 +299,15 @@
         : r.tipo === 'un' ? (r.un ? '<img class="pe-g-cv" src="' + PE.capaUnidade(r.sig, r.un) + '" alt="" loading="lazy">' : r.rb ? '<span class="pe-g-cv rb">' + PE.ICO_TIPO.revbloco + '</span>' : '<span class="pe-g-cv vazio"></span>') + '<span class="t">' + esc(r.label) + '</span><span class="pe-mini" style="margin-left:auto">' + hm(r.horas) + '</span>' : '<span class="t">' + esc(r.label) + '</span>';
       const lAcao = r.tipo === 'mat' || r.tipo === 'mod' ? abre : ' data-acao="gBarra" data-v="' + i + '"';
       h += '<div class="pe-g-lin ' + r.tipo + (r.rev ? ' rev' : '') + (r.rb ? ' rb' : '') + (r.idioma ? ' idi' : '') + '"><div class="l"' + lAcao + ' title="' + esc(r.label) + '">' + lab + '</div><div class="pe-g-tl">' +
-        '<div class="pe-g-bar" data-i="' + i + '"' + (r.seta ? ' data-seta="' + esc(r.seta) + '"' : '') + ' data-acao="gBarra" data-v="' + i + '" style="--c:' + cor + ';left:' + x(r.ini) + '%;width:' + w(r.ini, r.fim) + '%" title="' + esc(r.label + ': ' + PE.dataCurta(r.ini) + ' a ' + PE.dataCurta(r.fim) + ' · clique para abrir') + '">' +
-        (r.pct ? '<i style="width:' + Math.round(r.pct * 100) + '%"></i>' : '') + '</div>' + (r.tipo === 'mat' ? marcas(r.sig, r.ini, r.fim) : '') + '</div></div>';
+        '<div class="pe-g-bar" data-i="' + i + '"' + (r.seta ? ' data-seta="' + esc(r.seta) + '"' : '') + ' data-acao="gBarra" data-v="' + i + '" style="--c:' + cor + ';' + poe(r) + '" title="' + esc(r.label + ': ' + PE.dataCurta(r.ini) + ' a ' + PE.dataCurta(r.fim) + ' · clique para abrir') + '">' +
+        (r.pct ? '<i style="width:' + Math.round(r.pct * 100) + '%"></i>' : '') + '</div>' + (r.fora || []).map(function(e){ temFora = true;
+          return '<i class="pe-g-fora' + (e.ini > PE.HOJE ? ' vem' : '') + '" data-acao="gBarra" data-v="' + i + '" style="--c:' + cor + ';left:' + x(e.ini) + '%;width:' + w(e.ini, e.fim) + '%" title="' + esc(r.label + ', fora da vez: ' + PE.dataCurta(e.ini) + (e.fim > e.ini ? ' a ' + PE.dataCurta(e.fim) : '') + ' · ' + e.ids.map(function(id){ return nomeTarefa(porId[r.sig][id]); }).join(', ')) + '"></i>'; }).join('') + (r.tipo === 'mat' ? marcas(r.sig, r.ini, r.fim) : '') + '</div></div>';
     });
     h += verticais;
     if(PE.HOJE >= a.inicio && PE.HOJE <= P.fim && PE.HOJE >= FL.ini && PE.HOJE <= FL.fim) h += '<div class="pe-g-hoje' + (x(PE.HOJE) > 90 ? ' esq' : '') + '" style="' + naLinha(PE.HOJE) + '"></div>';
     h += '<svg class="pe-g-setas" id="gSetas"></svg></div></div></div>';
     h += '<div class="pe-g-leg"><span><i style="background:var(--accent)"></i>feito</span><span><i style="background:var(--accent-lo)"></i>a fazer</span><span><i style="border-style:dashed;background:repeating-linear-gradient(135deg,var(--accent-lo) 0 4px,transparent 4px 8px)"></i>revisão (do bloco e ' + (a.modo === 'sequencia' ? 'da matéria' : 'do ciclo') + ')</span>' +
-      '<span><i class="pe-g-lg-dm"></i>dia feito</span><span><i class="pe-g-lg-dm nd"></i>dia em que não deu</span>' + (provas.length ? '<span><i class="pe-g-lg-pv"></i>prova do CACD</span>' : '') + (temReta ? '<span><i class="pe-g-lg-reta"></i>reta final (se você quiser)</span>' : '') + (mudas.length ? '<span><i class="pe-g-lg-md"></i>mudança no plano</span>' : '') +
+      '<span><i class="pe-g-lg-dm"></i>dia feito</span><span><i class="pe-g-lg-dm nd"></i>dia em que não deu</span>' + (temFora ? '<span title="Uma tarefa da unidade feita antes ou depois da vez dela: o texto de uma discursiva, algo que você adiantou ou que voltou para a fila"><i class="pe-g-lg-fora"></i>tarefa fora da vez</span>' : '') + (provas.length ? '<span><i class="pe-g-lg-pv"></i>prova do CACD</span>' : '') + (temReta ? '<span><i class="pe-g-lg-reta"></i>reta final (se você quiser)</span>' : '') + (mudas.length ? '<span><i class="pe-g-lg-md"></i>mudança no plano</span>' : '') +
       '<span><svg width="26" height="10" style="vertical-align:middle;margin-right:.4rem"><path d="M1,5 H22" stroke="currentColor" stroke-width="1" fill="none"/><path d="M20,2 L24,5 L20,8" fill="currentColor"/></svg>ordem dentro da matéria</span><span>flashcards e a revisão da semana correm todos os dias e não aparecem aqui</span></div></div>';
     el.innerHTML = h;
     arrumaRotulos();

@@ -411,7 +411,11 @@
   // voltam toda semana numa revisão curta. a.porVez = quantas por vez (vazio = a sugestão, pelas horas da semana);
   // a.filaSeq = a ordem da fila (vazio = a do Ciclo Ubique).
   PE.porVezSug = function(a){ const h = PE.horasSemana(a); return h < 20 ? 2 : h < 30 ? 3 : 4; };
-  PE.porVez = function(a){ return [2, 3, 4].indexOf(+a.porVez) >= 0 ? +a.porVez : PE.porVezSug(a); };
+  // a sugestão que vale no plano é a das horas do formulário: arrumar os blocos da semana não muda quantas matérias andam por vez
+  PE.porVez = function(a){
+    const b = PE.blocosDe(a);
+    return [2, 3, 4].indexOf(+a.porVez) >= 0 ? +a.porVez : PE.porVezSug(b && b.grade0 ? Object.assign({}, a, { blocos: null, grade: b.grade0 }) : a);
+  };
   // o jeito de estudar em palavras
   PE.MODO_ROT = { ciclos: 'Em ciclos', sequencia: 'Em sequência', integrado: 'Integrado' };
   PE.modoEst = function(a){ return PE.MODO_ROT[a.modo] ? a.modo : 'ciclos'; };
@@ -969,7 +973,7 @@
   };
   // o passado inteiro numa conta só: quanto de cada tarefa foi feito, em que dias e em que fase do plano
   function somaPassado(a){
-    const est = { dias: [], fases: [], quando: {}, feitas: {}, parcialFr: {}, sessoesFeitas: {}, vezes: {}, uns: {}, caps: {}, desde: a.inicio, filas: null, falcon: null, fechados: 0 };
+    const est = { dias: [], fases: [], quando: {}, feitas: {}, parcialFr: {}, sessoesFeitas: {}, vezes: {}, uns: {}, caps: {}, soBrain: {}, desde: a.inicio, filas: null, falcon: null, fechados: 0 };
     PE.fechados(a).forEach(function(k){
       const r = a.reg[k], d = PE.diaFechado(k, r, a), f = r.foto.f, rf = f && f[1] === 'retafinal';
       const u = est.fases.filter(function(x){ return rf ? x.tipo === 'retafinal' && x.nome === f[0] : x.tipo !== 'retafinal'; }).slice(-1)[0];
@@ -986,6 +990,7 @@
         // nova na unidade, as partes mudam de número, e o que a pessoa já fez continua valendo
         if(t.un && (t.tipo === 'leitura' || t.tipo === 'aula')){ const ch = t.sig + '|' + (t.prevista && t.pv ? 'p' + t.pv : t.un), x = est.uns[ch] = est.uns[ch] || {}; x[id] = t; }
         if(t.cap != null) est.caps[t.sig] = true;
+        if(t.tipo === 'brainstorm' && est.feitas[id]) est.soBrain[t.sig + t.cod] = !t.texto;
       }); });
     });
     est.aberto = est.desde;
@@ -998,7 +1003,7 @@
     const fg = JSON.stringify([a.pausas, a.datas]);
     if(!guardado || guardado.reg !== a.reg || guardado.ini !== a.inicio || guardado.hoje !== PE.HOJE || guardado.fg !== fg) guardado = { reg: a.reg, ini: a.inicio, hoje: PE.HOJE, fg: fg, est: somaPassado(a) };
     const e = guardado.est;
-    return Object.assign({}, e, { dias: e.dias.slice(), fases: e.fases.map(function(f){ return Object.assign({}, f); }), quando: Object.assign({}, e.quando), feitas: Object.assign({}, e.feitas), parcialFr: Object.assign({}, e.parcialFr), sessoesFeitas: Object.assign({}, e.sessoesFeitas) });
+    return Object.assign({}, e, { dias: e.dias.slice(), fases: e.fases.map(function(f){ return Object.assign({}, f); }), quando: Object.assign({}, e.quando), feitas: Object.assign({}, e.feitas), parcialFr: Object.assign({}, e.parcialFr), sessoesFeitas: Object.assign({}, e.sessoesFeitas), soBrain: Object.assign({}, e.soBrain) });
   };
   // as marcas dos dias que ainda não fecharam (hoje), com as tarefas inteiras
   PE.marcasAbertas = function(a){
@@ -1048,6 +1053,21 @@
     PE.MATS.forEach(function(sg){ if(a.falcon[sg] ? est.caps[sg] : Object.keys(est.uns).some(function(c){ return c.split('|')[0] === sg; })) outro[sg] = !a.falcon[sg]; });
     if(Object.keys(outro).length){ const b = Object.assign({}, a, { falcon: Object.assign({}, a.falcon, outro) }), fo = filas(b), v = {}; Object.keys(outro).forEach(function(s){ v[s] = fo[s]; }); PE.limpaCache(); traduzFeito(est, v, fl); }
   }
+  // O texto inteiro de uma discursiva segue a escolha que valia no dia do brainstorm dela: quem passa a querer o texto no
+  // meio do caminho não reabre as unidades que já terminou (o texto delas fica para a revisão, com os outros). E o texto que
+  // a pessoa já escreveu não volta
+  function segueBrainstorm(est, fl, marcas){
+    const so = est.soBrain, escrita = {}, junta = function(t){ if(t.tipo === 'brainstorm' && so[t.sig + t.cod] === undefined) so[t.sig + t.cod] = !t.texto; };
+    if(est.filas) Object.keys(est.filas).forEach(function(s){ est.filas[s].forEach(function(t){ if(est.feitas[t.id]) junta(t); }); });
+    Object.keys(marcas).forEach(function(k){ Object.keys(marcas[k]).forEach(function(c){ const m = marcas[k][c]; if(m.e !== 'n' && m.e !== 'p') m.it.forEach(function(i){ junta(i.t); }); }); });
+    Object.keys(est.feitas).forEach(function(id){ const p = id.match(/^([A-Z]+)(?: [^-]+)?-D(\[.*\])$/); if(p) escrita[p[1] + p[2]] = true; });   // só o escrito no estudo: o da revisão faz parte dela, e a semana da revisão não muda no meio
+    Object.keys(fl).forEach(function(s){
+      fl[s] = fl[s].filter(function(t){
+        if(t.tipo === 'brainstorm' && escrita[t.sig + t.cod]) t.escrita = true;
+        return t.tipo !== 'discursiva' || !so[t.sig + t.cod] || est.feitas[t.id] || est.parcialFr[t.id];
+      });
+    });
+  }
   const copia = function(x){ return x === undefined ? undefined : JSON.parse(JSON.stringify(x)); };
   // quem trocou de material no meio (passou a ter a Falcon numa matéria, ou deixou de ter): o capítulo estudado vale
   // pelas unidades dele, e as unidades estudadas valem pelo capítulo
@@ -1076,6 +1096,7 @@
   function montarTrecho(a, fator, est, corte){
     const abre = est.desde, fl = filas(a), cfg = cfgBase(a), opt0 = { bloqueios: Object.assign({}, a.naoDeu), extras: a.extras, emParte: a.emParte || {}, adiantadas: a.adiantadas || {}, fator: fator, corte: corte, marcas: est.aberto ? PE.marcasAbertas(a) : {} };
     if(est.filas) traduzFeito(est, est.filas, fl); else if(est.fechados) traduzPassado(a, est, fl);
+    segueBrainstorm(est, fl, opt0.marcas);
     if(est.filas && !corte) est.atravessa = Object.assign({}, est.parcialFr);
     est.filas = fl;
     const entrou = { feitas: est.feitas, parcialFr: est.parcialFr, sessoesFeitas: est.sessoesFeitas };
@@ -1084,9 +1105,10 @@
     if(janela) cfg.pausas = (cfg.pausas || []).concat([{ de: janela.de, ate: janela.ate, motivo: 'Reta final', retaFinal: true }]);
     const comProva = function(ev){ return Object.assign({}, ev || {}, provaEv); };
     opt0.eventos = comProva();
-    // os textos inteiros das discursivas que no estudo ficaram só no brainstorm: na revisão do ciclo
-    // ou, sem revisão de ciclo (ciclo 3, integrado), na reta final. O corte de plano curto tira os textos.
-    const cheias = (a.discModo || 'brainstorm') === 'brainstorm' && (a._cortes || []).indexOf('brainstorm') < 0, revisadas = {};
+    // os textos inteiros das discursivas que no estudo ficaram só no brainstorm (todas ou, para quem passou a querer o texto
+    // no meio do caminho, as de antes): na revisão do ciclo ou, sem revisão de ciclo (ciclo 3, integrado), na reta final.
+    // O corte de plano curto tira os textos.
+    const cheias = (a._cortes || []).indexOf('brainstorm') < 0, revisadas = {};
     const plano = { dias: est.dias, fases: est.fases, quando: est.quando, filas: fl, semanas: [], cfg: cfg, estudo: {}, cicloNat: {} };
     const acabou = function(){ return corte && est.desde > corte; };
     const estado = function(){ return { feitas: est.feitas, parcialFr: est.parcialFr, sessoesFeitas: est.sessoesFeitas }; };
@@ -1397,7 +1419,8 @@
     const roda = function(cortes, ritmo){ a._cortes = cortes.slice(); a.ritmo = Object.assign({}, ritmo); PE.limpaCache(); return montar(a, fator); };
     const acelera = function(r0, P0){
       const k = PE.difDias(iniC, P0.fim) / dAlvo;
-      return { par: Math.max(rp.par, Math.round(r0.par * k * (k > 1 ? 1.02 : 1))), item: Math.max(30, Math.min(rp.item, Math.round(r0.item / k))), disc: r0.disc };
+      // passou do prazo: o ritmo sobe pelo menos 1 (por 1 ou 2 dias, o arredondamento dava o mesmo ritmo, e vinha um corte à toa)
+      return { par: k > 1 ? Math.max(rp.par, r0.par + 1, Math.round(r0.par * k * 1.02)) : Math.max(rp.par, Math.round(r0.par * k)), item: Math.max(30, Math.min(rp.item, Math.round(r0.item / k))), disc: r0.disc };
     };
     // ajusta o ritmo até o fim cair na última semana antes do prazo (no máximo n voltas); devolve o melhor
     const ajusta = function(cortes, P0, n){
@@ -1677,7 +1700,7 @@
     const faixa = function(tot){ const i0 = Math.min(tot, Math.floor(it.de / (t.min || 1) * tot + 1e-6) + 1), i1 = it.ate >= t.min ? tot : Math.max(i0, Math.min(tot, Math.floor(it.ate / (t.min || 1) * tot + 1e-6))); return i0 === 1 && i1 >= tot ? (tot === 1 ? 'o único item' : 'todos os ' + tot + ' itens') : i0 === i1 ? 'item ' + i0 + ' de ' + tot : 'itens ' + i0 + ' a ' + i1 + ' de ' + tot; };
     if(t.tipo === 'leitura'){ titulo = 'Ler ' + t.sig + ' ' + t.un + ' · ' + t.titulo; det = M.trechoLeitura(it, r, PE.rotLeitura(t)) + jeitoComo(t) + (PE.ehPrevista(t) ? ' (' + PE.avisoPrevista(t) + ')' : ''); }
     else if(t.tipo === 'questoes'){ titulo = 'Questões de ' + t.sig + ' ' + t.un + ' · ' + t.titulo; det = faixa(t.itens) + (PE.ehPrevista(t) ? ' (' + PE.avisoPrevista(t) + ')' : '') + (t.soProvas ? ' de provas anteriores (os inéditos entram na próxima temporada)' : '') + '; ler o comentário de cada erro'; }
-    else if(t.tipo === 'brainstorm'){ titulo = 'Brainstorm da discursiva ' + t.cod + ' de ' + (t.sig === 'RED' ? 'Português' : t.sig); det = 'em ' + hm(t.min) + ': ler o comando e listar argumentos, exemplos e a ordem do texto, sem escrever; ' + ((a.discModo || 'brainstorm') === 'redigir' && (a._cortes || []).indexOf('brainstorm') < 0 ? 'o texto vem logo depois' : (a._cortes || []).indexOf('brainstorm') >= 0 ? 'depois, compare com o padrão de resposta da prova' : 'o texto inteiro fica para a revisão'); }
+    else if(t.tipo === 'brainstorm'){ titulo = 'Brainstorm da discursiva ' + t.cod + ' de ' + (t.sig === 'RED' ? 'Português' : t.sig); det = 'em ' + hm(t.min) + ': ler o comando e listar argumentos, exemplos e a ordem do texto, sem escrever; ' + (t.texto ? 'o texto vem logo depois' : (a._cortes || []).indexOf('brainstorm') >= 0 ? 'depois, compare com o padrão de resposta da prova' : 'o texto inteiro fica para a revisão'); }
     else if(t.tipo === 'discursiva'){ titulo = 'Discursiva ' + t.cod + ' de ' + t.sig + (t.revisao ? ' · texto inteiro' : ''); det = 'sem consulta, em ' + hm(t.min) + ', o tempo da prova; depois ' + PE.textoCorrecao(a) + (t.revisao ? ', e com o seu brainstorm' : ''); }
     else if(t.tipo === 'diag'){ titulo = 'Diagnóstico · ' + t.titulo; det = faixa(t.itens) + ' de provas passadas, sem estudar antes' + (a.banco ? ', no Banco de questões (filtro do edital ' + t.cod + ')' : ', pelos cadernos de prova') + ((a.feitos || {})[t.cod] ? '; os ' + a.feitos[t.cod] + ' que você já fez na Falcon contam' : '') + '. Errar faz parte: mostra onde pôr mais tempo'; }
     else if(t.tipo === 'topico' && t.cap != null){
