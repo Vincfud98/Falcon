@@ -293,7 +293,7 @@
       P.fases.map(function(f){ return '<li><span class="sg">' + PE.dataCurta(f.ini) + '</span><span class="pe-grow">' + esc(f.nome) + (f.tipo === 'estudo' ? ' · ' + f.mats.join(', ') : '') + '</span><span class="m">' + PE.semanas(PE.difDias(f.ini, f.fim) / 7) + '</span></li>'; }).join('') + '</ul>';
     const at = PE.faseDe(P, PE.HOJE), sem = P.semanas.find(function(s){ return at && s.ciclo === at.ciclo; }) || P.semanas[0];
     h += (sem ? '<div class="pe-rot" style="margin-top:1.2rem">Peso das matérias na semana do ciclo atual</div><ul class="pe-lista" style="margin-top:0">' +
-      sem.mats.map(function(m){ return '<li><span class="sg" style="color:' + PE.COR[m.sig] + '">' + m.sig + '</span><span class="pe-grow">' + dec(m.peso) + (m.por.length ? ' <span class="pe-mini">· ' + esc(m.por.join('; ')) + '</span>' : '') + '</span></li>'; }).join('') + '</ul>' : '') + '</div>';
+      sem.mats.map(function(m){ return '<li><span class="sg" style="--c:' + PE.COR[m.sig] + '">' + m.sig + '</span><span class="pe-grow">' + dec(m.peso) + (m.por.length ? ' <span class="pe-mini">· ' + esc(m.por.join('; ')) + '</span>' : '') + '</span></li>'; }).join('') + '</ul>' : '') + '</div>';
     // v7: o tipo de plano (a conta técnica), as temporadas que existem (as terminadas e a atual, sem prévia) e as mudanças
     const temps = PE.temporadas(a, P).filter(function(t){ return t.tipo !== 'previa'; });
     h += '<div class="sl-sec-h sl-sec"><h2>O tipo de plano e as temporadas</h2><p class="sl-nota">a conta do prazo fica com a equipe</p></div><div class="sl-cartao">' + planoHtml(a, false) +
@@ -348,7 +348,7 @@
     const mats = PE.MATS.filter(function(s){ return !est || est[s] > 0 || m[s]; }), lig = mats.filter(function(s){ return m[s]; });
     return '<div class="sl-sec-h sl-sec"><h2>Modo manutenção</h2><p class="sl-nota">por matéria; o plano se refaz na hora</p></div><div class="sl-cartao pe-man">' +
       '<p class="pe-man-txt">Para a matéria que ' + esc(primeiro(a.nome)) + ' já domina: ela fica só com <b>questões</b> (itens de prova e das unidades), <b>revisão</b> e <b>discursivas</b>. Saem a leitura, as aulas e o estudo pelo material, e o plano se refaz sem essas tarefas. O aluno vê o selo "manutenção" na matéria, com o porquê.</p>' +
-      '<div class="pe-man-lista">' + mats.map(function(s){ return '<label class="toggle"><input type="checkbox" data-muda="manutencao" data-v="' + s + '"' + (m[s] ? ' checked' : '') + (S.indo ? ' disabled' : '') + '><span class="toggle-track"><span class="toggle-thumb"></span></span><span><b class="pe-man-sig" style="color:' + (PE.COR[s] || 'inherit') + '">' + s + '</b> ' + esc(PE.NOME[s].split(' · ')[0]) + '</span></label>'; }).join('') + '</div>' +
+      '<div class="pe-man-lista">' + mats.map(function(s){ return '<label class="toggle"><input type="checkbox" data-muda="manutencao" data-v="' + s + '"' + (m[s] ? ' checked' : '') + (S.indo ? ' disabled' : '') + '><span class="toggle-track"><span class="toggle-thumb"></span></span><span><b class="pe-man-sig" style="--c:' + (PE.COR[s] || 'var(--text)') + '">' + s + '</b> ' + esc(PE.NOME[s].split(' · ')[0]) + '</span></label>'; }).join('') + '</div>' +
       (ST.manNota ? '<p class="pe-efeito">' + ST.manNota + '</p>' : lig.length ? '<p class="pe-efeito">Em manutenção: <b>' + lig.map(function(s){ return esc(PE.NOME[s].split(' · ')[0]); }).join(', ') + '</b>.</p>' : '') + '</div>';
   }
   PE.ACOES.manutencao = function(b){
