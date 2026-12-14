@@ -559,7 +559,7 @@
     Object.keys(a.abertos || {}).forEach(function(k){ const v = a.abertos[k]; if(v && String(v).trim()) cita(PASSO[k] || k, v); });
     const fiz = [], h = PE.horasSemana(a), dias = a.grade.filter(function(g){ return PE.gradeMin(g) > 0; }).length;
     const nivel = PE.NIVEIS[a.nivel] || '';
-    fiz.push(['A sua semana', 'Você tem ' + hm(h * 60) + ' de estudo por semana, em ' + dias + ' dias. O plano usa exatamente essas horas, nos horários que você pintou: não há tarefa fora da sua grade.']);
+    fiz.push(['A sua semana', 'Você tem ' + hm(h * 60) + ' de estudo por semana, em ' + dias + ' dias. O plano usa exatamente essas horas, nos horários da sua semana: não há tarefa fora deles.']);
     if(a.trabalho === 'integral') fiz.push(['O seu trabalho', 'Você trabalha em tempo integral. Os dias úteis têm sessões curtas e o fim de semana concentra as tarefas longas, como as discursivas inteiras.']);
     else if(a.trabalho === 'meio') fiz.push(['O seu trabalho', 'Você trabalha meio período. O plano usa o período livre para as tarefas mais pesadas e deixa as leituras leves para as pontas.']);
     else if(a.trabalho === 'nao') fiz.push(['O seu tempo', 'Você não trabalha agora. O plano aproveita as horas, mas guarda pausas e um dia sem estudo novo: render bem por anos vale mais que render muito por semanas.']);
@@ -667,9 +667,9 @@
     if(w){
       const ordem = PE.ordemSemana(a), d = ordem.find(function(k){ return (w.sem[k] || []).length >= 3; });
       if(d != null){
-        const ini = inicios({ dow: d, sessoes: w.sem[d] }, a);
-        exemplo = '<h3 class="p4-h3">Um dia do seu plano: ' + PE.SEMANA[d] + ', ' + esc(w.nome) + '</h3><ol class="p4-dia">' + w.sem[d].map(function(s, i){
-          const nome = s.sig === 'REV' ? 'Revisão da semana' : s.sig === 'FC' ? 'Flashcards' : PE.NOME[s.sig] || s.sig;
+        const dd = { dow: d, sessoes: w.sem[d] }, ini = inicios(dd, a);
+        exemplo = '<h3 class="p4-h3">Um dia do seu plano: ' + PE.SEMANA[d] + ', ' + esc(w.nome) + '</h3><ol class="p4-dia">' + noRelogio(dd, a).map(function(i){
+          const s = w.sem[d][i], nome = s.sig === 'REV' ? 'Revisão da semana' : s.sig === 'FC' ? 'Flashcards' : PE.NOME[s.sig] || s.sig;
           return '<li style="--c:' + (PE.COR[s.sig] || '#888') + '"><span class="p4-hora">' + ini[i] + '</span><b>' + esc(nome) + '</b><em>' + hm(s.min) + '</em></li>';
         }).join('') + '</ol>';
       }
@@ -680,18 +680,10 @@
       '<ol class="p4-lista">' + E.regras.map(function(r){ return '<li>' + esc(r) + '</li>'; }).join('') + '</ol>' +
       (a.periodo ? '<div class="p4-caixa">' + esc(E.periodo[a.periodo]) + '</div>' + mao({ manha: 'a manhã é sua', tarde: 'o começo da tarde é seu', noite: 'a noite é sua', varia: 'a ordem vale todo dia' }[a.periodo] || '', 'dir') : ''), '<span class="p4-rot">O seu dia · continuação</span>', exemplo ? [exemplo] : []);
   }
-  // o horário de início de cada sessão, pela grade pintada (mesma conta da semana)
-  function inicios(d, a){
-    const dow = d.dow != null ? d.dow : M.D(d.data).getDay(), gr = (a.grade || [])[dow] || '', idx = [];
-    for(let k = 0; k < gr.length; k++) if(gr[k] === 'e') idx.push(k);
-    let cur = 0;
-    return d.sessoes.map(function(s){
-      if(!idx.length) return '';
-      const i = idx[Math.min(idx.length - 1, Math.floor(cur / 30))], m = 360 + i * 30 + (cur % 30);
-      cur += s.min;
-      return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
-    });
-  }
+  // o horário de início de cada sessão (a mesma conta da semana e da Rotina)
+  const inicios = function(d, a){ return PE.horarios(a, d).map(function(x){ return x ? PE.BLOCOS.rel(x.ini) : ''; }); };
+  // os índices das sessões na ordem do relógio (quem escolheu o período em que rende mais tem a matéria densa nele)
+  const noRelogio = function(d, a){ const h = PE.horarios(a, d); return d.sessoes.map(function(_, i){ return i; }).sort(function(x, y){ return (h[x] ? h[x].ini : 9999) - (h[y] ? h[y].ini : 9999) || x - y; }); };
 
   // ── cada ciclo: objetivo, datas, matérias com horas por semana e a grade ──
   function paginaCiclo(a, P, w){
@@ -1011,7 +1003,8 @@
     const blocos = dias.map(function(d){
       if(!d.sessoes.length) return { ses: [], html: function(){ return '<div class="p4-dia-r livre"><div class="p4-dia-cab"><b>' + esc(PE.dataLonga(d.data)) + '</b><span>' + esc(d.folga ? d.folga.nome : 'livre') + '</span></div></div>'; } };
       const ini = inicios(d, a), tot = d.sessoes.reduce(function(t, s){ return t + s.min; }, 0), ts = PE.tarefasDoDia(P, d.data);
-      const ses = ts.map(function(x, i){
+      const ses = noRelogio(d, a).filter(function(i){ return ts[i]; }).map(function(i){
+        const x = ts[i];
         const linhas = x.grupos.map(function(g){
           if(g.tipo === 'unidade'){
             const nota = g.prevista ? 'prevista' : !g.publicada ? 'ainda não publicada' : '';

@@ -23,7 +23,7 @@
   function gente(){
     return (S.lista || []).map(function(p){
       const a = Object.assign({ provas: [], cursos: [], livros: [], tecnicas: {}, falcon: {}, aquisicao: [] }, p.r, { nome: p.nome, foto: p.foto, horas: +(p.resumo || {}).horas || 0, fim: (p.resumo || {}).fim || null, manutencao: p.manutencao || {} });
-      a.pedido = { status: p.situacao === 'rascunho' ? 'reaberto' : p.situacao, em: p.enviado_em, ate: p.liberar_em, reabertoEm: p.reaberto_em, liberadoEm: p.liberado_em, por: p.liberado_em ? p.liberado_por || AUTO : null };
+      a.pedido = { status: p.situacao === 'rascunho' ? 'reaberto' : p.situacao, em: p.enviado_em, ate: p.liberar_em, reabertoEm: p.reaberto_em, liberadoEm: p.liberado_em, por: p.liberado_em ? p.liberado_por || AUTO : null }; a.mudou = p.mudou || null;
       a.sub = sub(a, a.horas);
       return { k: p.id, a: a };
     });
@@ -86,7 +86,12 @@
     // o que os alunos registraram
     const regs = S.registros || [];
     h += '<div class="sl-cartao"><div class="sl-cartao-h"><div class="perf-chart-title">O que os alunos registraram</div><span class="sl-nota">"Registrar o dia", na Rotina</span></div>' +
-      (regs.length ? '<ul class="sl-fila">' + regs.map(function(r){ return '<li><div class="sl-fila-txt"><strong>' + esc(primeiro(r.nome)) + ' · ' + PE.dataCurta(r.dia) + '</strong><span style="white-space:normal;font-family:var(--serif);font-style:italic;font-size:.86rem;color:var(--text-dim)">' + esc(r.obs) + '</span></div><button class="btn-ghost pe-sm" data-acao="abrePedido" data-v="' + r.plano + '">Ver</button></li>'; }).join('') + '</ul>' : '<p class="sl-vazio">Nada registrado ainda.</p>') + '</div></div>';
+      (regs.length ? '<ul class="sl-fila">' + regs.map(function(r){ return '<li><div class="sl-fila-txt"><strong>' + esc(primeiro(r.nome)) + ' · ' + PE.dataCurta(r.dia) + '</strong><span style="white-space:normal;font-family:var(--serif);font-style:italic;font-size:.86rem;color:var(--text-dim)">' + esc(r.obs) + '</span></div><button class="btn-ghost pe-sm" data-acao="abrePedido" data-v="' + r.plano + '">Ver</button></li>'; }).join('') + '</ul>' : '<p class="sl-vazio">Nada registrado ainda.</p>') + '</div>';
+    // quem mudou a semana em blocos nos últimos 14 dias (SQL 240)
+    const mud = L.filter(function(x){ return x.a.mudou; }).sort(function(x, y){ return x.a.mudou.em < y.a.mudou.em ? 1 : -1; }).slice(0, 8);
+    if(mud.length) h += '<div class="sl-cartao"><div class="sl-cartao-h"><div class="perf-chart-title">Mudaram a semana</div><span class="sl-nota">nos últimos 14 dias; a mudança já vale</span></div><ul class="sl-fila">' +
+      mud.map(function(x){ return '<li><div class="sl-fila-txt"><strong>' + esc(primeiro(x.a.nome)) + ' · ' + PE.dataCurta(x.a.mudou.em) + '</strong><span style="white-space:normal">' + esc(x.a.mudou.txt) + '</span></div><button class="btn-ghost pe-sm" data-acao="abrePedido" data-v="' + x.k + '">Ver</button></li>'; }).join('') + '</ul></div>';
+    h += '</div>';
     h += '<p class="sl-nota" style="margin-top:2rem">O pedido que passa de 7 dias úteis se libera sozinho, de madrugada (feriados nacionais não contam), e o aluno recebe o aviso no sino e por e-mail. Todo aluno com plano tem o botão "Agendar acompanhamento com Andrea Marinho".</p>';
     return h;
   }
@@ -96,7 +101,7 @@
     return '<div class="sl-sec-h"><h2>Pedidos de plano</h2><p class="sl-nota">clique para ver tudo o que o aluno preencheu</p></div>' + (L.length ? '<div class="pe-tabwrap"><table class="pe-tab"><thead><tr><th>Aluno</th><th>Pedido em</th><th>Prazo</th><th>Situação</th><th>Plano</th><th>Fim do plano</th><th></th></tr></thead><tbody>' +
       L.map(function(x){
         const a = x.a, p = a.pedido, z = prazo(p), st = SIT[p.status] || SIT.revisao;
-        return '<tr class="clic" data-acao="abrePedido" data-v="' + x.k + '"><td>' + esc(a.nome) + '<div class="pe-mini">' + esc(a.sub) + '</div></td><td>' + (p.em ? PE.dataCurta(p.em) : '—') + '</td>' +
+        return '<tr class="clic" data-acao="abrePedido" data-v="' + x.k + '"><td>' + esc(a.nome) + '<div class="pe-mini">' + esc(a.sub) + (a.mudou ? ' · mudou a semana em ' + PE.dataCurta(a.mudou.em) : '') + '</div></td><td>' + (p.em ? PE.dataCurta(p.em) : '—') + '</td>' +
           '<td>' + (p.status === 'revisao' ? '<span class="pe-prazo">' + (z.falta > 0 ? uteis(z.falta) + ' (até ' + PE.dataCurta(p.ate) + ')' : 'vence hoje') + '</span>' : '<span class="pe-mini">—</span>') + '</td>' +
           '<td><span class="pe-tag ' + st[1] + '">' + (p.status === 'liberado' && p.por === AUTO ? 'liberado sozinho' : st[0]) + '</span></td><td>' + esc(PE.FORM_PRAZO_TXT(a).replace('Com prazo definido: ', 'Prazo: ')) + (a.materias ? '<div class="pe-mini">só ' + esc(a.materias.join(', ')) + '</div>' : '') + '</td><td>' + (a.fim ? PE.mesAno(a.fim) : '—') + '</td><td><a class="pe-link" role="button" tabindex="0" data-acao="abrePedido" data-v="' + x.k + '">abrir</a></td></tr>';
       }).join('') + '</tbody></table></div>' : '<div class="sl-cartao"><p class="sl-vazio">Nenhum pedido ainda. Quando um aluno pedir o plano, ele aparece aqui, com tudo o que preencheu.</p></div>');
@@ -294,6 +299,8 @@
     const at = PE.faseDe(P, PE.HOJE), sem = P.semanas.find(function(s){ return at && s.ciclo === at.ciclo; }) || P.semanas[0];
     h += (sem ? '<div class="pe-rot" style="margin-top:1.2rem">Peso das matérias na semana do ciclo atual</div><ul class="pe-lista" style="margin-top:0">' +
       sem.mats.map(function(m){ return '<li><span class="sg" style="--c:' + PE.COR[m.sig] + '">' + m.sig + '</span><span class="pe-grow">' + dec(m.peso) + (m.por.length ? ' <span class="pe-mini">· ' + esc(m.por.join('; ')) + '</span>' : '') + '</span></li>'; }).join('') + '</ul>' : '') + '</div>';
+    // a semana em blocos (plano/blocos.js): a mesma do aluno. O que a diretora muda aqui fica gravado e ele recebe o aviso com a nota
+    if(PE.temHoras(a)) h += '<div class="sl-sec-h sl-sec"><h2>A semana de ' + esc(primeiro(a.nome)) + '</h2><p class="sl-nota">' + hm(PE.horasSemana(a) * 60) + ' de estudo; cada mudança mostra as consequências antes de salvar</p></div><div class="sl-cartao pe-sala-sem">' + PE.BLOCOS.html() + '</div>';
     // v7: o tipo de plano (a conta técnica), as temporadas que existem (as terminadas e a atual, sem prévia) e as mudanças
     const temps = PE.temporadas(a, P).filter(function(t){ return t.tipo !== 'previa'; });
     h += '<div class="sl-sec-h sl-sec"><h2>O tipo de plano e as temporadas</h2><p class="sl-nota">a conta do prazo fica com a equipe</p></div><div class="sl-cartao">' + planoHtml(a, false) +
@@ -338,6 +345,7 @@
       return abre(id, true).then(function(){ return false; });
     });
   }
+  PE.gravaSala = grava; PE.salaGravando = function(){ return S.indo; };      // a semana em blocos (blocos.js)
   const pesosDe = function(a){ const o = {}; Object.keys(a.ajusteDir || {}).forEach(function(s){ if(a.ajusteDir[s]) o[s] = a.ajusteDir[s]; }); return o; };
   const manDe = function(a){ const o = {}; Object.keys(a.manutencao || {}).forEach(function(s){ if(a.manutencao[s]) o[s] = true; }); return o; };
 
@@ -446,9 +454,15 @@
     if(sig && /manuten/.test(t)){ const liga = !/tire/.test(t), x = {}; x[sig] = liga; return { s: { manutencao: x }, nota: nome + (liga ? ' em modo manutenção: só questões, revisão e discursivas.' : ' voltou ao estudo completo.') }; }
     const mais = !/menos/.test(t), q = {}; q[sig] = mais ? 'um_pouco_mais' : 'um_pouco_menos';
     const x = acerta(a, { quanto: q });
-    return x ? { s: x, nota: nome + (mais ? ' ganhou tempo na semana.' : ' perdeu um pouco de tempo na semana.') } : { ja: semFolga(mais, nome) };
+    return x ? { s: x, nota: nome + (mais ? ' ganhou tempo na semana.' : ' perdeu um pouco de tempo na semana.') } : { ja: semFolga(mais, nome, sig, a) };
   }
-  const semFolga = function(mais, nome){ return 'A semana não muda: com as horas de hoje, ' + (mais ? 'não cabe mais um bloco de ' : 'não dá para tirar um bloco de ') + esc(nome) + '. Nada foi gravado.'; };
+  // a semana que alguém arrumou em blocos fica como está: o peso só decide a semana que o plano monta
+  const naMao = function(a, sig){ const s = PE.P.semanas.find(function(x){ return PE.BLOCOS.mexida(a, x) && x.sem.some(function(d){ return d.some(function(q){ return q.sig === sig; }); }); }), u = s && PE.BLOCOS.ultima(a); return s ? { nome: s.nome, por: !u ? '' : (u.quem === 'diretora' ? ' pela equipe' : ' por ' + primeiro(a.nome)) + ', em ' + PE.dataCurta(u.em).slice(0, 5) } : null; };
+  const semFolga = function(mais, nome, sig, a){
+    const m = naMao(a, sig);
+    if(m) return 'A semana de "' + esc(m.nome) + '" foi arrumada bloco a bloco' + esc(m.por) + ', e este ajuste não mexe nela. Para dar ' + (mais ? 'mais' : 'menos') + ' tempo a ' + esc(nome) + ', puxe a borda do bloco em "A semana de ' + esc(primeiro(a.nome)) + '". Nada foi gravado.';
+    return 'A semana não muda: com as horas de hoje, ' + (mais ? 'não cabe mais um bloco de ' : 'não dá para tirar um bloco de ') + esc(nome) + '. Nada foi gravado.';
+  };
   // A semana é feita de blocos de cerca de 1 hora, e o desenho dela tem limites (dias iguais, idiomas, sessão da discursiva):
   // um ajuste no peso pode não mudar nada. A conta das horas com um ajuste fica guardada enquanto o plano é o mesmo
   function horasCom(a, s){
@@ -584,7 +598,8 @@
     P.fases.forEach(function(f){ L.push('- ' + f.nome + ': de ' + PE.dataCurta(f.ini) + ' a ' + PE.dataCurta(f.fim) + (f.tipo === 'estudo' ? ' (' + f.mats.map(mat).join(', ') + ')' : '')); });
     P.semanas.forEach(function(s){
       const x = {}; s.sem.forEach(function(d){ d.forEach(function(q){ x[q.sig] = (x[q.sig] || 0) + q.min; }); });
-      L.push('Semana de "' + s.nome + '":'); s.mats.forEach(function(q){ L.push('- ' + mat(q.sig) + ' [' + q.sig + ']: ' + (x[q.sig] ? hm(x[q.sig]) + ' por semana' : 'sem sessão fixa') + ', peso ' + dec(q.peso) + ((q.por || []).length ? ' (' + q.por.join('; ') + ')' : '')); });
+      const mao = PE.BLOCOS.mexida(a, s) ? naMao(a, (s.mats[0] || {}).sig) : null;
+      L.push('Semana de "' + s.nome + '"' + (mao ? ' (arrumada bloco a bloco' + mao.por + ': o ajuste de tempo não muda esta semana; para mudar, a diretora puxa os blocos na própria Sala)' : '') + ':'); s.mats.forEach(function(q){ L.push('- ' + mat(q.sig) + ' [' + q.sig + ']: ' + (x[q.sig] ? hm(x[q.sig]) + ' por semana' : 'sem sessão fixa') + ', peso ' + dec(q.peso) + ((q.por || []).length ? ' (' + q.por.join('; ') + ')' : '')); });
       const fixo = Object.keys(x).filter(function(q){ return !s.mats.some(function(z){ return z.sig === q; }); }); if(fixo.length) L.push('- lugar fixo: ' + fixo.map(function(q){ return (PE.NOME[q] || q) + ' ' + hm(x[q]); }).join(', '));
     });
     L.push('Último dia de leitura, aula ou estudo de cada matéria: ' + todasMats(a).filter(function(s){ return m.f[s]; }).map(function(s){ return mat(s) + ' ' + PE.dataCurta(m.f[s]) ; }).join('; ') + '.');
@@ -614,7 +629,7 @@
       // o ajuste de cada sugestão, uma por vez, para a tela não parar
       for(const x of sug || []) if(x.s && x.s.quanto && aqui()) await S.local(function(){
         const y = aqui() ? acerta(a, x.s) : x.s; if(y){ x.s = y; return; }
-        const q = Object.keys(x.s.quanto)[0]; x.preso = x.s.quanto[q] === 'sem_ajuste' ? 'O plano já está assim.' : semFolga(/mais/.test(x.s.quanto[q]), mat(q)).replace(' Nada foi gravado.', '');
+        const q = Object.keys(x.s.quanto)[0]; x.preso = x.s.quanto[q] === 'sem_ajuste' ? 'O plano já está assim.' : semFolga(/mais/.test(x.s.quanto[q]), mat(q), q, a).replace(' Nada foi gravado.', '');
       });
       S.pensa[k] = false;
       if(r.error){ chat.splice(chat.indexOf(minha), 1); if(!S.rasc[k]) S.rasc[k] = txt; chat.push({ ia: 1, t: esc(r.mensagem) }); }

@@ -136,6 +136,7 @@
       const p = abre(id).plano;
       ['pesos', 'manutencao'].forEach(function(c){ if(m[c]) p.ajustes[c] = clona(m[c]); });
       if(m.respostas) Object.assign(p.respostas, clona(m.respostas));
+      if('blocos' in m){ if(m.blocos) p.respostas.blocos = clona(m.blocos); else delete p.respostas.blocos; p.respostas.grade = clona(m.grade); p.mudancas = p.mudancas.filter(function(x){ return !(x.em === PE.HOJE && x.tipo === 'semana'); }).concat(m.mudanca_semana ? [clona(m.mudanca_semana)] : []); }
       if(m.mudanca) p.mudancas = p.mudancas.filter(function(x){ return !(x.em === m.mudanca.em && x.tipo === m.mudanca.tipo); }).concat([clona(m.mudanca)]);
       if(m.resumo) p.resumo = clona(m.resumo);
       nota(p, m.nota); p.versao++; return clona(p);

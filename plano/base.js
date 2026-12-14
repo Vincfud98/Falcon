@@ -153,7 +153,16 @@
   PE.SLOTS = 36;
   PE.hora = function(i){ const m = 360 + i * 30; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
   PE.gradeMin = function(gr, t){ return gr.split('').filter(function(c){ return t ? c === t : c === 'e'; }).length * 30; };
-  PE.horasSemana = function(a){ return a.grade.reduce(function(t, gr){ return t + PE.gradeMin(gr); }, 0) / 60; };
+  // ── a semana que a pessoa (ou a diretora) arrumou em blocos (14/12/2026; a tela é plano/blocos.js) ──
+  // a.blocos = { semanas: { chave: [{ desde, blocos }] }, dias: { 'aaaa-mm-dd': [blocos] }, horas: [7] | null, base, grade0, log }.
+  // "semanas" vale dali em diante, "dias" é a exceção de um dia, "horas" são os minutos de estudo de cada dia da semana, que os
+  // outros ciclos também usam. base = a semana pintada e o que mais manda no desenho dela quando os blocos foram mexidos: se a
+  // pessoa pinta a semana de novo no formulário, o plano monta tudo outra vez
+  PE.baseBlocos = function(a){ return a.grade.map(function(g){ return g.replace(/[^e]/g, '.'); }).join('|') + '#' + [0, 1, 2, 3, 4, 5, 6].map(function(d){ return (a.porDia || [])[d] || 0; }).join('') + '#' + (a.flash === 'nao' ? 'sem' : a.flashQuando || 'auto'); };
+  PE.blocosDe = function(a){ const b = a.blocos; return b && b.base === PE.baseBlocos(a) ? b : null; };
+  // os minutos de estudo de cada dia da semana (0 = domingo)
+  PE.horasDia = function(a){ const b = PE.blocosDe(a); return b && b.horas ? b.horas.slice() : a.grade.map(function(gr){ return PE.gradeMin(gr); }); };
+  PE.horasSemana = function(a){ return PE.horasDia(a).reduce(function(t, m){ return t + m; }, 0) / 60; };
   PE.gradeIni = function(gr){ const i = gr.search(/e/); return i < 0 ? null : PE.hora(i); };
 
   // ── a pessoa: uma só, a que está na conta. As respostas vêm de aluno.planos (casca.js monta e grava) ──
@@ -678,7 +687,7 @@
         if(q === 'duas' || q === 'auto') fixos.push({ sig: 'FC', min: 15, pos: 'cauda', parte: 2, minDia: q === 'auto' ? 360 : 0 });
       }
     } else fixos.push({ sig: 'EVO', min: 30, pos: 'cab' });
-    return { horas: a.grade.map(function(gr){ return PE.gradeMin(gr); }), revSemana: PE.revSemana(a),
+    return { horas: PE.horasDia(a), blocosPresos: PE.blocosDe(a), revSemana: PE.revSemana(a),
       feriados: a.feriadosModo ? a.feriadosModo !== 'sim' : a.feriados, feriadosEstuda: a.feriadosModo === 'alguns' ? (a.feriadosEstuda || []) : [],
       datas: a.datas, pausas: a.pausas, fixos: fixos, fcFolga: PE.flashTempo(a).pilha,
       idiomasRodizio: PE.idiomasDoPlano(a, ['ING'].concat(PE.idiomas2(a))), minIdioma: nv.indexOf('basico') >= 0 || nv.indexOf('nenhum') >= 0 ? 40 : nv[0] === 'avancado' && nv[1] === 'avancado' ? 20 : 30,
@@ -769,6 +778,56 @@
     return plano;
   }
 
+  // ── as horas de cada sessão (a Rotina, a semana do Meu plano, o PDF e a agenda leem daqui) ──
+  // v4 (C3): a ordem do dia segue o período em que a pessoa rende mais. Nos dias com horários em mais de um período, a
+  // sessão mais densa (a matéria de conteúdo mais longa do dia) vai para o começo do período escolhido; o resto mantém a
+  // ordem do plano (o "sanduíche" do Marcílio: idioma, matérias, idioma).
+  PE.ordemDoDia = function(a, d, idx){
+    const todas = d.sessoes.map(function(_, i){ return i; });
+    const LIM = { manha: [0, 720], tarde: [720, 1080], noite: [1080, 1440] }[a.periodo];
+    if(!LIM || !idx.length) return todas;
+    const mins = idx.map(function(k){ return 360 + k * 30; });
+    const noPer = mins.filter(function(m){ return m >= LIM[0] && m < LIM[1]; }).length;
+    if(!noPer || noPer === mins.length) return todas;
+    const antes = mins.filter(function(m){ return m < LIM[0]; }).length * 30;
+    const densas = todas.filter(function(i){ const s = d.sessoes[i]; return !s.fixo && !s.idioma && !s.extra && !s.evento && !s.naoDeu; });
+    if(!densas.length) return todas;
+    const maior = densas.slice().sort(function(x, y){ return d.sessoes[y].min - d.sessoes[x].min; })[0];
+    const resto = todas.filter(function(i){ return i !== maior; }), out = [];
+    let t = 0;
+    while(resto.length && t < antes && t + d.sessoes[resto[0]].min <= antes + 15){ t += d.sessoes[resto[0]].min; out.push(resto.shift()); }
+    return out.concat([maior], resto);
+  };
+  // os pedaços de cada sessão no relógio, por índice: [[ini, fim], ...] em minutos do dia; null = sem hora (a mais, adiantado).
+  // Se a pessoa arrumou a semana em blocos, a sessão já traz as horas dela (s.hs). Senão, as sessões se deitam nas horas
+  // pintadas da grade, e a que atravessa um intervalo (o almoço) tem dois pedaços. d = { dow ou data, sessoes }
+  PE.horasDe = function(a, d){
+    const out = d.sessoes.map(function(){ return null; }); let ult = 0;
+    if(d.sessoes.some(function(s){ return s.hs; })){
+      d.sessoes.forEach(function(s, i){ if(s.hs && s.hs.length){ out[i] = s.hs; ult = Math.max(ult, s.hs[s.hs.length - 1][1]); } });
+      // feita num horário que saiu do dia depois: vai para o fim
+      d.sessoes.forEach(function(s, i){ if(!out[i] && !s.extra && s.min > 0 && ult < 1440){ out[i] = [[ult, Math.min(1440, ult + s.min)]]; ult = out[i][0][1]; } });
+      return out;
+    }
+    const gr = a.grade[d.dow != null ? d.dow : M.D(d.data).getDay()], idx = [];
+    for(let k = 0; k < gr.length; k++) if(gr[k] === 'e') idx.push(k);
+    if(!idx.length) return out;
+    let cur = 0;
+    PE.ordemDoDia(a, d, idx).forEach(function(i){
+      const s = d.sessoes[i], l = []; let resta = s.extra ? 0 : s.min;
+      while(resta > 0){
+        const c = Math.floor(cur / 30), dentro = c < idx.length, t = dentro ? 360 + idx[c] * 30 + cur % 30 : ult, u = Math.min(resta, dentro ? 30 - cur % 30 : 1440 - ult), p = l[l.length - 1];
+        if(u <= 0) break;
+        if(p && p[1] === t) p[1] = t + u; else l.push([t, t + u]);
+        cur += u; resta -= u; ult = t + u;
+      }
+      if(l.length) out[i] = l;
+    });
+    return out;
+  };
+  // só o começo e o fim: { ini, fim } por índice da sessão
+  PE.horarios = function(a, d){ return PE.horasDe(a, d).map(function(l){ return l ? { ini: l[0][0], fim: l[l.length - 1][1] } : null; }); };
+
   // ── etapa 3: os dias que já passaram ──
   // a.reg = { 'aaaa-mm-dd': { marcas, foto, obs, registrado, fechado } } (aluno.plano_dias). Quando um dia acaba, a foto
   // guarda o que estava planejado, e as marcas, o que aconteceu. Esse dia não se recalcula mais: do passado, o plano só
@@ -796,10 +855,12 @@
     if(fase) f.f = [fase.nome, fase.tipo, fase.ciclo || null, fase.mats || [], fase.idiomas || null, fase.min || null];
     if(d.folga) f.g = d.folga;
     if(d.evento) f.e = d.evento;
-    d.sessoes.forEach(function(s){
+    const hs = a && a.grade ? PE.horasDe(a, d) : [];   // as horas que valiam: a semana pode mudar depois, e o dia que passou não
+    d.sessoes.forEach(function(s, n){
       if(s.extra) return;                        // o que foi a mais e o adiantado ficam na própria marca
       const o = { ch: s.ch, sig: s.sig, min: s.min }, its = s.plano || s.itens;
       ['fixo', 'idioma', 'revisao', 'curso', 'blocos', 'de', 'revisaoLivre', 'sobra', 'folga', 'parte', 'soRevisao', 'evento'].forEach(function(k){ if(s[k]) o[k] = s[k]; });
+      if(hs[n]) o.hs = hs[n];
       if(s.espera) o.espera = { cod: s.espera.cod };
       if(its.length) o.it = its.map(PE.compacta);
       f.s.push(o);
@@ -937,6 +998,8 @@
   PE.diasDur = function(d){ return d && +d.n > 0 ? Math.max(7, Math.round(d.u === 'semanas' ? +d.n * 7 : +d.n * 30.44)) : null; };
   // os tipos de tarefa que esticam ou encolhem com a duração do ciclo (a aula, a discursiva e a revisão do bloco têm tempo próprio)
   const ELASTICA = { leitura: 1, topico: 1, questoes: 1, itens: 1, lista: 1, diag: 1 };
+  // de que semana se trata: a fase, as matérias que a definem e os idiomas. A semana que a pessoa arrumou fica guardada com esta chave
+  const chaveSem = function(fase, mats, ids){ return fase + ':' + mats.join(',') + '|' + (ids || []).join(','); };
   function montarTrecho(a, fator, est, corte){
     const abre = est.desde, fl = filas(a), cfg = cfgBase(a), opt0 = { bloqueios: Object.assign({}, a.naoDeu), extras: a.extras, emParte: a.emParte || {}, adiantadas: a.adiantadas || {}, fator: fator, corte: corte, marcas: est.aberto ? PE.marcasAbertas(a) : {} };
     if(est.filas) traduzFeito(est, est.filas, fl); else if(est.fechados) traduzPassado(a, est, fl);
@@ -983,7 +1046,7 @@
     const simulados = function(ini, cada, n){ const ev = {}; let d = M.D(ini); while(d.getDay() !== diaLongo) d = M.soma(d, 1); for(let i = 0; i < n; i++){ ev[M.iso(M.soma(d, cada * i))] = { sig: 'SIM', txt: 'Simulado' }; } return ev; };
     if(a.modo === 'integrado'){
       const mats = ['HB', 'HM', 'PI', 'GEO', 'ECO', 'DIR', 'DIP', 'LP', 'LPL', 'RED'].filter(tem);
-      const ps = pesos(a, mats), sem = M.semanaModelo(Object.assign({}, cfg, { sessaoInteira: inteira(fl, mats), materias: ps }));
+      const ps = pesos(a, mats), sem = M.semanaModelo(Object.assign({}, cfg, { semanaChave: chaveSem('int', PE.matsDoPlano(a), cfg.idiomasRodizio), sessaoInteira: inteira(fl, mats), materias: ps }));
       ajustaRevBloco(fl, mats, sem);
       const ini = est.desde, p = M.projetar(cfg, fl, sem, ini, Object.assign({}, opt0, estado(), { mats: mats, eventos: comProva(simulados(M.iso(M.soma(M.D(a.inicio), 21)), 28, 60)) }));
       plano.semanas.push({ nome: 'Estudo integrado', mats: ps, sem: sem });
@@ -1012,13 +1075,15 @@
         let fecha = mats.filter(function(s){ return ultimo[s] === ci; });
         if(!fecha.length) fecha = mats;
         const ids = meus ? c.mats.filter(function(s){ return PE.IDIOMAS.indexOf(s) >= 0; }) : cfg.idiomasRodizio;
-        const cfgC = Object.assign({}, cfg, { idiomasRodizio: ids }), ps = pesos(a, mats), comRev = ci < cics.length - 1 && (meus || c.n < 3);
+        const cfgC = Object.assign({}, cfg, { idiomasRodizio: ids, semanaChave: chaveSem('c' + c.n, c.mats, ids) }), ps = pesos(a, mats), comRev = ci < cics.length - 1 && (meus || c.n < 3);
         const base = {}; mats.forEach(function(s){ base[s] = fl[s]; });
         // cada tema estudado revisa na proporção do tamanho e da cobrança
         const rev = function(){ const o = { rv: {}, fr: Object.assign({}, fl), mr: [] }; mats.forEach(function(s){ const rv = M.filaRevisao(s, (fl._ja[s] || []).concat(fl[s]), fl._an[s] ? fl._an[s].pesos : [], 0.12, { cheias: cheias, disc: a.ritmo.disc }); o.rv[s] = rv; if(rv.length){ o.fr[s] = rv; o.mr.push(s); } }); return o; };
         const projRev = function(o, ini, e){
-          const semR = M.semanaModelo(Object.assign({}, cfgC, { sessaoInteira: inteira(o.fr, o.mr), materias: o.mr.map(function(s){ return { sig: s, peso: Math.max(0.3, o.fr[s].reduce(function(x, t){ return x + t.min; }, 0) / 600) }; }) }));
-          return M.projetar(cfgC, o.fr, semR, ini, Object.assign({}, opt0, { mats: o.mr, feitas: e.feitas, parcialFr: e.parcialFr, sessoesFeitas: e.sessoesFeitas }));
+          const psR = o.mr.map(function(s){ return { sig: s, peso: Math.max(0.3, o.fr[s].reduce(function(x, t){ return x + t.min; }, 0) / 600), por: [] }; });
+          const semR = M.semanaModelo(Object.assign({}, cfgC, { semanaChave: cfgC.semanaChave + '|rev', sessaoInteira: inteira(o.fr, o.mr), materias: psR }));
+          const p = M.projetar(cfgC, o.fr, semR, ini, Object.assign({}, opt0, { mats: o.mr, feitas: e.feitas, parcialFr: e.parcialFr, sessoesFeitas: e.sessoesFeitas }));
+          p.semana = { nome: 'Revisão · ' + c.nome, ciclo: c.n, mats: psR, sem: semR, idiomas: ids, revisao: true }; return p;
         };
         const minRev = function(o){ return o.mr.reduce(function(x, s){ return x + o.fr[s].reduce(function(y, t){ return y + t.min; }, 0); }, 0); };
         // as tarefas elásticas do ciclo multiplicadas por k
@@ -1026,10 +1091,10 @@
         if(fechado){
           if(compasso[c.n]){ plano.compasso[c.n] = compasso[c.n]; estica(compasso[c.n]); }
           const sem = M.semanaModelo(Object.assign({}, cfgC, { sessaoInteira: inteira(fl, mats), materias: ps })); ajustaRevBloco(fl, mats, sem);
-          plano.semanas.push({ nome: c.nome, ciclo: c.n, mats: ps, sem: sem, idiomas: ids });
+          const sc = { nome: c.nome, ciclo: c.n, mats: ps, sem: sem, idiomas: ids }; plano.semanas.push(sc);
           if(comRev){
             const o = rev(); Object.assign(revisadas, o.rv);
-            if(ci === onde && soRevisao){ const ini = est.desde, pr = projRev(o, ini, est); fase({ nome: 'Revisão · ' + c.nome, tipo: 'revisao', ciclo: c.n, ini: ini, fim: pr.fim, mats: o.mr, min: minRev(o) }, pr); if(pr.dias.length) junta(pr); }
+            if(ci === onde && soRevisao){ const ini = est.desde, pr = projRev(o, ini, est); sc.rev = pr.semana; fase({ nome: 'Revisão · ' + c.nome, tipo: 'revisao', ciclo: c.n, ini: ini, fim: pr.fim, mats: o.mr, min: minRev(o) }, pr); if(pr.dias.length) junta(pr); }
           }
           const fs = est.fases.filter(function(f){ return f.ciclo === c.n && (f.nome === c.nome || f.nome === 'Revisão · ' + c.nome); });
           if(fs.length) plano.cicloNat[c.n] = PE.difDias(fs[0].ini, fs[fs.length - 1].fim) + 1;
@@ -1072,7 +1137,7 @@
           if(!melhor || melhor.k !== k){ k = melhor ? melhor.k : lo; x = corre(k); }
           plano.compasso[c.n] = k;
         }
-        plano.semanas.push({ nome: c.nome, ciclo: c.n, mats: ps, sem: x.sem, idiomas: ids });
+        plano.semanas.push(Object.assign({ nome: c.nome, ciclo: c.n, mats: ps, sem: x.sem, idiomas: ids }, x.pr ? { rev: x.pr.semana } : {}));   // rev = a semana da revisão do ciclo
         fase(Object.assign({ nome: c.nome, tipo: 'estudo', ciclo: c.n, ini: x.ini, fim: x.p.fim, mats: mats, idiomas: ids }, quer ? { escolhida: true } : {}), x.p);
         junta(x.p);
         if(x.pr){
@@ -1089,7 +1154,7 @@
     c4.mats.forEach(function(s){ const an = fl._an[s]; if(!an) return; const q = M.filaRetaFinal(s, an.pesos, Math.round(plano.estudo[s] * 0.06 + (s === 'LP' ? plano.estudo.LPL * 0.06 : 0)), { discs: cheias ? M.discPendentes((fl._ja[s] || []).concat(fl[s]), revisadas[s]) : [], disc: a.ritmo.disc }); if(q.length){ ff[s] = q; mf.push(s); } });
     if(noFinal) c4.mats.concat('LPL', 'RED').forEach(function(s){ const l = pende(s); if(!l.length) return; ff[s] = l.concat(mf.indexOf(s) >= 0 ? ff[s] : []); if(mf.indexOf(s) < 0) mf.push(s); });
     const psF = mf.map(function(s){ return { sig: s, peso: Math.max(0.3, ff[s].reduce(function(x, t){ return x + t.min; }, 0) / 900) }; });
-    const semF = M.semanaModelo(Object.assign({}, cfg, { sessaoInteira: inteira(ff, mf), materias: psF }));
+    const semF = M.semanaModelo(Object.assign({}, cfg, { semanaChave: chaveSem('final', [], cfg.idiomasRodizio), sessaoInteira: inteira(ff, mf), materias: psF }));
     const iniF = est.desde, pf = M.projetar(cfg, ff, semF, iniF, Object.assign({}, opt0, estado(), { mats: mf, eventos: comProva(simulados(noFinal ? ult.ini : iniF, 7, 30)) }));
     const nF = a.modo === 'integrado' ? 2 : PE.ciclosDe(a).length + 1, nomeF = 'Revisão geral';   // v5: a reta final agora depende do edital (PE.retaFinal); o fim da temporada é a revisão geral
     plano.semanas.push({ nome: nomeF + ' · tudo e simulados', ciclo: nF, mats: psF, sem: semF });
@@ -1102,7 +1167,7 @@
       const cfgR = Object.assign({}, cfg, { pausas: (cfg.pausas || []).filter(function(x){ return !x.retaFinal; }) }), fR = {}, mR = [];
       c4.mats.forEach(function(s){ const an = fl._an[s]; if(!an) return; const q = M.filaRetaFinal(s, an.pesos, Math.round((plano.estudo[s] || 0) * 0.08), { discs: M.discPendentes((fl._ja[s] || []).concat(fl[s]), []).slice(0, 6), disc: a.ritmo.disc });
         if(q.length){ fR[s] = q.map(function(t){ return Object.assign({}, t, { id: 'RF-' + t.id, retaFinal: true }); }); mR.push(s); } });
-      const semRF = M.semanaModelo(Object.assign({}, cfgR, { sessaoInteira: inteira(fR, mR), materias: mR.map(function(s){ return { sig: s, peso: Math.max(0.3, fR[s].reduce(function(x, t){ return x + t.min; }, 0) / 900) }; }) }));
+      const semRF = M.semanaModelo(Object.assign({}, cfgR, { semanaChave: chaveSem('rf', [], cfg.idiomasRodizio), sessaoInteira: inteira(fR, mR), materias: mR.map(function(s){ return { sig: s, peso: Math.max(0.3, fR[s].reduce(function(x, t){ return x + t.min; }, 0) / 900) }; }) }));
       const pR = M.projetar(cfgR, fR, semRF, janela.de, Object.assign({}, opt0, entrou, { mats: mR, ate: janela.ate, eventos: comProva(simulados(janela.de, 7, 20)) }));
       const porData = {}; pR.dias.forEach(function(d){ d.retaFinal = true; porData[d.data] = d; });
       plano.dias = plano.dias.map(function(d){ return porData[d.data] || d; });
@@ -1258,10 +1323,11 @@
   // As respostas que mandam no desenho do plano. Quando uma delas muda com o plano em andamento, os dias que já
   // passaram ficam como estão (a._epocas) e o plano novo vale de hoje em diante.
   const RESPOSTAS = ['planoModo', 'duracao', 'cicloDur', 'modo', 'grade', 'porDia', 'semanaIni', 'ciclosModo', 'ciclosMeus', 'materias', 'falcon', 'banco', 'cursos', 'livros', 'material',
-    'niveis', 'idiomaProva', 'discModo', 'questoesPrep', 'qAntes', 'flash', 'cartoes', 'segCarta', 'flashQuando', 'formacao', 'graduacao', 'provas', 'ponto', 'estudado', 'voltaModo', 'feitos', 'diagRes', 'diagTema', 'diagAplicado', 'ajusteDir', 'manutencao', 'moverExtra', 'teste'];
+    'niveis', 'idiomaProva', 'discModo', 'questoesPrep', 'qAntes', 'flash', 'cartoes', 'segCarta', 'flashQuando', 'formacao', 'graduacao', 'provas', 'ponto', 'estudado', 'voltaModo', 'feitos', 'diagRes', 'diagTema', 'diagAplicado', 'ajusteDir', 'manutencao', 'moverExtra', 'teste', 'blocos'];
   PE.fotoRespostas = function(a){
     const f = {}; RESPOSTAS.forEach(function(k){ if(a[k] !== undefined && a[k] !== null) f[k] = copia(a[k]); });
     if(f.cursos) f.cursos.forEach(function(c){ delete c.capa; });
+    if(f.blocos){ if(PE.blocosDe(a)){ delete f.blocos.log; delete f.blocos.grade0; } else delete f.blocos; }
     f._proprio = PE.ritmoProprio(a); return f;
   };
   const ontem = function(){ return M.iso(M.soma(M.D(PE.HOJE), -1)); };

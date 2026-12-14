@@ -11,42 +11,6 @@
   // o plano pedido (ou liberado) aparece no dia a dia; o rascunho fica só na página dele
   PE.noDiaADia = function(){ const a = PE.A && PE.A(); return !!(a && PE.P && PE.valendo(a) && PE.temHoras(a)); };
 
-  // ── as horas de cada sessão ──
-  // v4 (C3): a ordem do dia segue o período em que a pessoa rende mais. Nos dias com horários em mais de um período, a
-  // sessão mais densa (a matéria de conteúdo mais longa do dia) vai para o começo do período escolhido; o resto mantém a
-  // ordem do plano (o "sanduíche" do Marcílio: idioma, matérias, idioma).
-  PE.ordemDoDia = function(a, d, idx){
-    const todas = d.sessoes.map(function(_, i){ return i; });
-    const LIM = { manha: [0, 720], tarde: [720, 1080], noite: [1080, 1440] }[a.periodo];
-    if(!LIM || !idx.length) return todas;
-    const mins = idx.map(function(k){ return 360 + k * 30; });
-    const noPer = mins.filter(function(m){ return m >= LIM[0] && m < LIM[1]; }).length;
-    if(!noPer || noPer === mins.length) return todas;
-    const antes = mins.filter(function(m){ return m < LIM[0]; }).length * 30;
-    const densas = todas.filter(function(i){ const s = d.sessoes[i]; return !s.fixo && !s.idioma && !s.extra && !s.evento && !s.naoDeu; });
-    if(!densas.length) return todas;
-    const maior = densas.slice().sort(function(x, y){ return d.sessoes[y].min - d.sessoes[x].min; })[0];
-    const resto = todas.filter(function(i){ return i !== maior; }), out = [];
-    let t = 0;
-    while(resto.length && t < antes && t + d.sessoes[resto[0]].min <= antes + 15){ t += d.sessoes[resto[0]].min; out.push(resto.shift()); }
-    return out.concat([maior], resto);
-  };
-  // as sessões nas horas pintadas da grade: { ini, fim } (minutos do dia) por índice da sessão
-  PE.horarios = function(a, d){
-    const gr = a.grade[M.D(d.data).getDay()], idx = [], out = [];
-    for(let k = 0; k < gr.length; k++) if(gr[k] === 'e') idx.push(k);
-    let cur = 0;
-    PE.ordemDoDia(a, d, idx).forEach(function(i){
-      const s = d.sessoes[i];
-      if(s.extra || !idx.length || s.min <= 0){ out[i] = null; return; }
-      const k = idx[Math.min(idx.length - 1, Math.floor(cur / 30))], ini = 360 + k * 30 + cur % 30;
-      // a sessão pode atravessar um buraco da grade (almoço): o fim é o fim do último meio-hora usado
-      const kf = idx[Math.min(idx.length - 1, Math.floor((cur + s.min - 1) / 30))], fim = 360 + kf * 30 + ((cur + s.min - 1) % 30) + 1;
-      cur += s.min;
-      out[i] = { ini: ini, fim: fim };
-    });
-    return out;
-  };
   // o título e o resumo de uma sessão numa linha (o bloco do calendário e a agenda .ics)
   const resumoSessao = function(s, d, gs){
     const g0 = gs[0]; if(!g0) return { titulo: PE.NOME[s.sig] || s.sig, so: PE.NOME[s.sig] || s.sig, det: s.revisaoLivre ? 'revisão livre' : '' };
@@ -101,7 +65,7 @@
   // Fica no Início, antes do "Continue de onde parou" (anotação da reunião).
   function calendarioHtml(a, P){
     const vis = ST.calIni || 'dia', k = ST.calDiaIni || PE.HOJE, dt = M.D(k);
-    const h = '<div class="ini-sec-h"><span>Seu dia</span><i></i><span class="ini-hint">' + (vis === 'dia' ? 'nas horas que você pintou' : 'o mês do plano') + '</span></div>' +
+    const h = '<div class="ini-sec-h"><span>Seu dia</span><i></i><span class="ini-hint">' + (vis === 'dia' ? 'nas horas da sua semana' : 'o mês do plano') + '</span></div>' +
       '<div class="pe-cal"><div class="pe-cal-h"><button class="rt-nav-btn" data-acao="calPasso" data-v="-1" type="button" aria-label="' + (vis === 'dia' ? 'dia anterior' : 'mês anterior') + '">&#8249;</button>' +
       '<b>' + (vis === 'dia' ? (k === PE.HOJE ? 'Hoje, ' : '') + PE.dataLonga(k) : PE.MESES[dt.getMonth()] + ' de ' + dt.getFullYear()) + '</b>' +
       '<button class="rt-nav-btn" data-acao="calPasso" data-v="1" type="button" aria-label="' + (vis === 'dia' ? 'dia seguinte' : 'mês seguinte') + '">&#8250;</button>' +
@@ -119,8 +83,17 @@
     });
     return out;
   }
+  // as meias horas do dia: as da grade pintada ou, quando as sessões já trazem a hora (blocos que a pessoa mexeu, dia que
+  // passou), as que elas ocupam, com o trabalho da grade em volta
+  function celulas(a, d, k){
+    const g = a.grade[M.D(k).getDay()];
+    if(!d || !d.sessoes.some(function(s){ return s.hs; })) return g;
+    const o = g.replace(/e/g, '.').split('');
+    PE.horasDe(a, d).forEach(function(l){ (l || []).forEach(function(h){ for(let i = Math.floor((h[0] - 360) / 30); i * 30 + 360 < h[1]; i++) if(i >= 0 && i < o.length) o[i] = 'e'; }); });
+    return o.join('');
+  }
   function calDia(a, d, k){
-    const gr = a.grade[M.D(k).getDay()], usados = [];
+    const gr = celulas(a, d, k), usados = [];
     for(let i = 0; i < gr.length; i++) if(gr[i] === 'e' || gr[i] === 'w') usados.push(i);
     const pv0 = PE.provaDoDia(k), prova = pv0 ? '<div class="pe-cal-prova"><span class="pe-tag">prova</span><b>' + esc(pv0.txt) + '</b></div>' : '';
     if(!usados.length || !d || (!d.sessoes.length && !d.folga)) return prova + '<p class="pe-mini pe-cal-vazio">' + (d && d.folga ? esc(d.folga.nome) : k < a.inicio ? 'Antes do começo do seu plano.' : k > PE.P.fim ? 'Depois do fim do seu plano.' : 'Dia livre na sua grade.') + '</p>';
@@ -257,6 +230,9 @@
     }
     return h + '</div>';
   }
+  // o dia ou a semana (14/12/2026: a semana em blocos, plano/blocos.js, é a mesma do Meu plano)
+  const rotinaVis = function(){ const b = function(v, t){ const on = (ST.rotVis || 'dia') === v; return '<button type="button" class="seg-btn' + (on ? ' is-active' : '') + '" data-acao="rotVis" data-v="' + v + '" aria-pressed="' + on + '">' + t + '</button>'; }; return '<div class="seg pe-rot-vis">' + b('dia', 'O dia') + b('semana', 'A semana') + '</div>'; };
+  PE.ACOES.rotVis = function(b){ ST.rotVis = b.dataset.v; const y = window.scrollY; PE.casas(); window.scrollTo(0, y); };
   function historicoHtml(a){
     const ks = Object.keys(a.reg || {}).filter(function(k){ const r = a.reg[k]; return k >= a.inicio && k <= PE.HOJE && (r.registrado || r.obs); }).sort().reverse().slice(0, 8);
     if(!ks.length) return '';
@@ -287,9 +263,9 @@
   };
   const ROT = '#/performance?aba=rotina', naRotina = function(){ return !!document.getElementById('rtPlanoDia'); };
   const rolaAte = function(id){ const el = document.getElementById(id); if(el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
-  PE.verDia = function(k){ ST.diaVer = k; PE.casas(); };
+  PE.verDia = function(k){ ST.diaVer = k; ST.rotVis = 'dia'; PE.casas(); };
   PE.ACOES.verDia = function(b){
-    ST.diaVer = b.dataset.v; PE.fecharDrawer(); PE.ACOES.fecharModal();
+    ST.diaVer = b.dataset.v; ST.rotVis = 'dia'; PE.fecharDrawer(); PE.ACOES.fecharModal();
     if(naRotina()){ PE.casas(); rolaAte('rtPlanoDia'); } else { PE.rolarRotina = 'rtPlanoDia'; location.hash = ROT; }
   };
   PE.ACOES.irRotina = function(){ ST.diaVer = null; if(naRotina()){ PE.casas(); rolaAte('rtCalCard'); } else { PE.rolarRotina = 'rtCalCard'; location.hash = ROT; } };
@@ -327,7 +303,7 @@
     const nu = $('iniPlanoNums'); if(nu){ nu.innerHTML = sim ? numerosHtml(a, P) : ''; nu.hidden = !sim; }
     const rt = $('rtPlanoDia');
     if(rt){
-      const k = PE.diaVer(); rt.innerHTML = sim ? diariaHtml(a, PE.diaDe(k), k) + historicoHtml(a) : ''; rt.hidden = !sim;
+      const k = PE.diaVer(); rt.innerHTML = sim ? rotinaVis() + (ST.rotVis === 'semana' ? '<div class="ini-card pe-diaria"><div class="ini-card-h">A sua semana<span class="ini-hint">a mesma do Meu plano, do PDF e da agenda</span></div>' + PE.BLOCOS.html() + '</div>' : diariaHtml(a, PE.diaDe(k), k)) + historicoHtml(a) : ''; rt.hidden = !sim;
       document.dispatchEvent(new CustomEvent('ubq:plano'));      // o calendário da Rotina se repinta (RotinaTab)
     }
   };

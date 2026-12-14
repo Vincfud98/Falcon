@@ -51,19 +51,21 @@
   // a semana em horas (colunas = dias, a partir do dia em que a semana da pessoa começa; os blocos seguem a grade pintada)
   // nomes curtos para caber na coluna do dia (o nome inteiro fica no "title")
   const CURTO = { HB: 'Hist. do Brasil', HM: 'Hist. Mundial', PI: 'Pol. Internacional', DIR: 'Direito Interno', DIP: 'DIP', LP: 'Port. gramática', LPL: 'Port. leitura', RED: 'Port. redação' };
-  PE.semanaHtml = function(sem, a, H, grade){
-    H = H || 22; grade = grade || a.grade;
+  PE.semanaHtml = function(sem, a, H){
+    H = H || 22;
+    // cada pedaço de sessão nas horas em que ele cai (a mesma conta da Rotina e da agenda)
+    const ordem = PE.ordemSemana(a), bl = [0, 1, 2, 3, 4, 5, 6].map(function(d){ return PE.BLOCOS.deSem([0, 1, 2, 3, 4, 5, 6].map(function(x){ return x === d ? sem[d] : null; }), a); });
     let i0 = PE.SLOTS, i1 = 0;
-    grade.forEach(function(gr){ const f = gr.search(/[er]/); if(f < 0) return; i0 = Math.min(i0, f); i1 = Math.max(i1, Math.max(gr.lastIndexOf('e'), gr.lastIndexOf('r')) + 1); });
+    a.grade.forEach(function(gr){ const f = gr.indexOf('e'); if(f < 0) return; i0 = Math.min(i0, f); i1 = Math.max(i1, gr.lastIndexOf('e') + 1); });
+    bl.forEach(function(l){ l.forEach(function(b){ i0 = Math.min(i0, Math.floor((b.ini - 360) / 30)); i1 = Math.max(i1, Math.ceil((b.ini + b.dur - 360) / 30)); }); });
     if(i1 <= i0) return '<p class="pe-mini">Pinte a sua grade no formulário.</p>';
     i0 -= i0 % 2; i1 += i1 % 2;
-    const ordem = PE.ordemSemana(a);   // a semana começa no dia que a pessoa escolheu (C3)
-    let h = '<div class="pe-semana"><div class="hd"></div>' + ordem.map(function(d){ const t = PE.gradeMin(grade[d]); return '<div class="hd">' + PE.DIAS[d] + '<b>' + (t ? hm(t) : 'livre') + '</b></div>'; }).join('');
+    let h = '<div class="pe-semana"><div class="hd"></div>' + ordem.map(function(d){ const t = bl[d].reduce(function(x, b){ return x + b.dur; }, 0); return '<div class="hd">' + PE.DIAS[d] + '<b>' + (t ? hm(t) : 'livre') + '</b></div>'; }).join('');
     h += '<div>';
     for(let i = i0; i < i1; i++) h += '<div class="hr" style="height:' + H + 'px;box-sizing:border-box;' + (i % 2 ? 'border-top-color:transparent' : '') + '">' + (i % 2 ? '' : PE.hora(i)) + '</div>';
     h += '</div>';
     ordem.forEach(function(d){
-      const gr = grade[d], idx = []; for(let k = 0; k < gr.length; k++) if(gr[k] === 'e' || gr[k] === 'r') idx.push(k);
+      const gr = a.grade[d];
       h += '<div class="col">';
       for(let i = i0; i < i1; i++) h += '<div class="lin' + (i % 2 ? '' : ' h') + '" style="height:' + H + 'px;box-sizing:border-box"></div>';
       // trabalho e compromisso: faixas cinza, só dentro da janela mostrada
@@ -72,16 +74,12 @@
         let j = i; while(j < i1 && gr[j] === 'w') j++;
         h += '<div class="pe-blk w" style="top:' + ((i - i0) * H + 1) + 'px;height:' + ((j - i) * H - 2) + 'px"><b>Trabalho</b></div>';
       }
-      let cur = 0;
-      (sem[d] || []).forEach(function(s){
-        if(!idx.length) return;
-        const k = idx[Math.min(idx.length - 1, Math.floor(cur / 30))] + (cur % 30) / 30;
+      bl[d].forEach(function(b){
         // a altura é a do tempo de verdade: uma sessão de 15 min ocupa meia linha e não cobre a seguinte
-        const top = (k - i0) * H, alt = Math.max(6, s.min / 30 * H - 2), curto = alt < 18;
-        const nome = s.sig === 'REV' ? 'Revisão da semana' : s.sig === 'FC' ? 'Flashcards' : CURTO[s.sig] || PE.NOME[s.sig] || s.sig;
-        h += '<div class="pe-blk' + (s.sig === 'REV' ? ' rev' : '') + (curto ? ' curto' : '') + '" style="--c:' + (PE.COR[s.sig] || '#888') + ';top:' + (top + 1) + 'px;height:' + alt + 'px" title="' + esc((PE.NOME[s.sig] || nome) + ' · ' + hm(s.min)) + '">' +
-          '<b>' + esc(nome) + '</b>' + (alt > 30 ? '<span>' + hm(s.min) + '</span>' : '') + '</div>';
-        cur += s.min;
+        const top = ((b.ini - 360) / 30 - i0) * H, alt = Math.max(6, b.dur / 30 * H - 2), curto = alt < 18;
+        const nome = b.sig === 'REV' ? 'Revisão da semana' : b.sig === 'FC' ? 'Flashcards' : CURTO[b.sig] || PE.NOME[b.sig] || b.sig;
+        h += '<div class="pe-blk' + (b.sig === 'REV' ? ' rev' : '') + (curto ? ' curto' : '') + '" style="--c:' + (PE.COR[b.sig] || '#888') + ';top:' + (top + 1) + 'px;height:' + alt + 'px" title="' + esc((PE.NOME[b.sig] || nome) + ' · ' + PE.BLOCOS.rel(b.ini) + ' a ' + PE.BLOCOS.rel(b.ini + b.dur) + ' (' + hm(b.dur) + ')') + '">' +
+          '<b>' + esc(nome) + '</b>' + (alt > 30 ? '<span>' + hm(b.dur) + '</span>' : '') + '</div>';
       });
       h += '</div>';
     });
@@ -171,7 +169,7 @@
   };
 
   PE.TELAS.plano = function(el){
-    const a = PE.A(), P = PE.P, f = PE.faseDe(P, PE.HOJE), sem = P.semanas.find(function(s){ return s.ciclo === f.ciclo; }) || P.semanas[0];
+    const a = PE.A(), P = PE.P, f = PE.faseDe(P, PE.HOJE), sem = PE.BLOCOS.semanaDe(P, PE.HOJE);
     const capa = capaHeroi(a, P);
     const hs = PE.horasSemana(a), feito = PE.feitoAte(P, PE.HOJE);
     const ped = a.pedido, liberado = ped.status === 'liberado', rasc = ped.status === 'rascunho';
@@ -210,7 +208,7 @@
     const c1 = P.fases.find(function(x){ return x.tipo === 'estudo'; });
     h += '<div class="pe-kpis">' +
       kpi('Hoje', minHoje ? hm(minHoje) : a.inicio > PE.HOJE ? 'ainda não' : 'folga', a.inicio > PE.HOJE ? 'começa em ' + PE.dataCurta(a.inicio) : hoje && hoje.folga ? hoje.folga.nome + (minHoje ? ': só os flashcards' : '') : (hoje ? hoje.sessoes.filter(function(s){ return !s.fixo; }).map(function(s){ return PE.SIG[s.sig] || s.sig; }).filter(function(x, i, l){ return l.indexOf(x) === i; }).join(', ') : '')) +
-      kpi('Por semana', hm(hs * 60), 'pintado por você na grade') +
+      kpi('Por semana', hm(hs * 60), PE.blocosDe(a) && PE.blocosDe(a).horas ? 'na semana que você arrumou' : 'pintado por você na grade') +
       kpi(a.modo === 'ciclos' ? 'Fim do ' + c1.nome.split(' · ')[0].toLowerCase() : 'Fim da 1ª volta', PE.dataCurta(c1.fim), PE.semanas(PE.difDias(c1.ini, c1.fim) / 7)) +
       kpi('Fim do plano', PE.mesAno(P.fim), P.ritmoMudo ? 'marque o que fizer, e ele se ajusta' : P.adesao < 0.995 ? 'no seu ritmo real (' + Math.round(P.adesao * 100) + '% cumprido): ' + PE.mesAno(PE.P75.fim) : 'com tudo cumprido até aqui') +
       kpi('Já feito', hm(Object.keys(feito).reduce(function(t, s){ return t + feito[s]; }, 0)), 'de ' + Math.round(totMin / 60) + ' h de estudo no plano') + '</div>';
@@ -224,10 +222,10 @@
     h += PE.sec(a.modo === 'ciclos' ? 'Os ciclos' : 'As fases', 'as matérias e as datas de cada um');
     h += ciclosHtml(a, P);
     // a semana
-    h += PE.sec('A sua semana · ' + sem.nome, 'a grade que você pintou, com as matérias do ciclo');
-    if(P.semanas.length > 1) h += '<div class="seg" style="margin-bottom:.9rem;flex-wrap:wrap">' + P.semanas.map(function(s, i){ return '<button class="seg-btn' + (s === semEscolhida(P, sem) ? ' is-active' : '') + '" data-acao="verSemana" data-v="' + i + '">' + esc(s.nome) + '</button>'; }).join('') + '</div>';
-    h += PE.semanaHtml(semEscolhida(P, sem).sem, a);
-    h += '<p class="pe-mini" style="margin-top:.6rem">' + PE.textoSemana(a) + '</p>';
+    h += PE.sec('A sua semana · ' + sem.nome, 'a mesma na Rotina, no PDF e na agenda');
+    if(P.semanas.length > 1) h += '<div class="seg" style="margin-bottom:.9rem;flex-wrap:wrap">' + semanasDe(P, sem).map(function(s, i){ return '<button class="seg-btn' + (s === semEscolhida(P, sem) ? ' is-active' : '') + '" data-acao="verSemana" data-v="' + i + '">' + esc(s.nome) + '</button>'; }).join('') + '</div>';
+    h += semEscolhida(P, sem) === sem ? PE.BLOCOS.html() : PE.semanaHtml(semEscolhida(P, sem).sem, a);
+    h += '<p class="pe-mini" style="margin-top:.6rem">' + PE.textoSemana(a, semEscolhida(P, sem)) + '</p>';
     // galeria
     h += PE.sec('Suas matérias', 'Falcon e cursos de fora');
     h += galeriaHtml(a, P, feito);
@@ -252,8 +250,10 @@
     h += '</div>';
     el.innerHTML = h;
   };
-  // o texto embaixo da semana: flashcards (com a folga), idiomas, revisão, período em que rende mais
-  PE.textoSemana = function(a){
+  // o texto embaixo da semana: flashcards (com a folga), idiomas, revisão, período em que rende mais. A semana que alguém
+  // arrumou em blocos não segue mais essas regras, e o texto diz isso
+  PE.textoSemana = function(a, s){
+    if(s && PE.BLOCOS.mexida(a, s)) return 'Esta semana foi arrumada bloco a bloco: o plano põe as tarefas de cada matéria nos horários dela. ' + (PE.P.semanas.length > 1 ? 'As outras fases continuam com a semana que o plano monta, nas suas horas. ' : '') + 'O cinza é trabalho e compromisso.';
     const rv = PE.revSemana(a), fq = a.flashQuando || 'auto', ft = PE.flashTempo(a);
     const PER = { manha: 'de manhã', tarde: 'à tarde', noite: 'à noite' };
     return (a.flash === 'nao' ? '30 min de folha em branco no começo de cada dia. ' :
@@ -292,8 +292,10 @@
     return '<div class="pe-boas' + (temVid ? '' : ' so-texto') + '">' + vid + '<div class="pe-boas-t"><div class="pe-row"><span class="card-label">Boas-vindas</span><button class="pe-sec-acao pe-link" data-acao="secAbre" data-v="' + k + '" aria-expanded="true">recolher</button></div><h3 class="card-title">' + (temVid ? 'O seu plano, explicado pela Andrea' : 'Como o seu plano foi feito') + '</h3>' + t + '</div></div>';
   }
   function kpi(k, v, s){ return '<div class="pe-kpi"><div class="k">' + esc(k) + '</div><div class="v">' + esc(v) + '</div><div class="s">' + esc(s || '') + '</div></div>'; }
-  function semEscolhida(P, padrao){ return ST.semanaIdx != null && P.semanas[ST.semanaIdx] ? P.semanas[ST.semanaIdx] : padrao; }
-  PE.ACOES.verSemana = function(b){ ST.semanaIdx = +b.dataset.v; PE.render(); };
+  // as semanas para ver: a de cada ciclo; na revisão de um ciclo, a de agora é a dela
+  const semanasDe = function(P, sem){ return P.semanas.map(function(s){ return s.rev === sem ? sem : s; }); };
+  function semEscolhida(P, padrao){ const l = semanasDe(P, padrao); return ST.semanaIdx != null && l[ST.semanaIdx] ? l[ST.semanaIdx] : padrao; }
+  PE.ACOES.verSemana = function(b){ const y = window.scrollY; ST.semanaIdx = +b.dataset.v; PE.render(); window.scrollTo(0, y); };
 
   // os ciclos (retorno 3, ponto 2): os cartões voltam a ser como no Notion, lado a lado e sem recolher;
   // a sanfona fica na temporada (os ciclos todos dentro). A foto da grade sai do cartão: fica numa

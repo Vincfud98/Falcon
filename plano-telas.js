@@ -1,7 +1,7 @@
 /* Falcon · Plano de estudos · a entrada (12/12/2026). Carregado só por quem abre #/plano ou tem um plano pedido (index.html,
    PlanoPorta). Pede ao servidor o catálogo (aluno.plano_catalogo) e o plano da pessoa (aluno.plano_abrir), prepara os
    dados e carrega as telas, nesta ordem: plano/dados, motor, base, casca, marcas, guia, meu-plano, cronograma, formulario,
-   ajustar, rotina. Expõe window.PlanoEstudos: montar(el, onde, ctx) desenha a página; baixar(sb, quem) adianta a rede;
+   ajustar, rotina, blocos. Expõe window.PlanoEstudos: montar(el, onde, ctx) desenha a página; baixar(sb, quem) adianta a rede;
    garante(ctx) deixa o plano pronto para o Início e a Rotina; casas(ctx) enche o que a página aberta tiver dele;
    mais(nomes) baixa o que só entra no clique (o PDF);
    com ctx.exemplo (só a equipe, plano/exemplos.js) o plano é o de uma pessoa inventada, e nada se grava;
@@ -10,7 +10,7 @@
 (function(){
   'use strict';
   const V = (String((document.currentScript || {}).src || '').match(/[?&]v=([\w.-]+)/) || [])[1] || '0';
-  const TELAS = ['motor', 'base', 'casca', 'marcas', 'guia', 'meu-plano', 'cronograma', 'formulario', 'ajustar', 'rotina'];
+  const TELAS = ['motor', 'base', 'casca', 'marcas', 'guia', 'meu-plano', 'cronograma', 'formulario', 'ajustar', 'rotina', 'blocos'];
   const DA_EQUIPE = ['exemplos', 'sala', 'painel'];
   const VALE = 120000;                                     // o que foi pedido ao servidor vale por 2 minutos
   let cat = null, pronto = null, ultima = 0, vez = 0;      // pronto = { quem, dia, assinatura } das telas que estão montadas
@@ -118,12 +118,16 @@
     const b = meu(ev, '[data-acao]');
     if(b){ if(window.PlanoPE.ACOES[b.dataset.acao]) ev.preventDefault(); age(b.dataset.acao, b, ev); }
     else if(ev.target && ev.target.id === 'peModal') window.PlanoPE.ACOES.fecharModal();
+    else ouve('toque', ev);
   });
+  // a semana em blocos (plano/blocos.js): puxar a borda, arrastar, criar
+  const ouve = function(nome, ev){ const PE = window.PlanoPE; return !!(PE && PE.OUVE && PE.OUVE[nome] && PE.OUVE[nome](ev)); };
+  ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'].forEach(function(t){ document.addEventListener(t, function(ev){ ouve(t, ev); }); });
   document.addEventListener('change', function(ev){ const b = meu(ev, '[data-muda]'); if(b) age(b.dataset.muda, b, ev); });
   // os textos longos gravam enquanto a pessoa escreve
   document.addEventListener('input', function(ev){ const b = meu(ev, '[data-escreve]'); if(b) age(b.dataset.escreve, b, ev); });
   document.addEventListener('keydown', function(ev){
-    if(!window.PlanoPE) return;
+    if(!window.PlanoPE || ouve('tecla', ev)) return;
     if(ev.key === 'Escape'){ if(noPlano() || document.querySelector('#peModal.active,.pe-drawer.on')) window.PlanoPE.fechaTudo(); }
     else if((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches && ev.target.matches('[role="button"][data-acao]') && meu(ev, '[data-acao]')){ ev.preventDefault(); ev.target.click(); }
     else if(eq && ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing && ev.target.id === 'chatIn'){ ev.preventDefault(); window.PlanoPE.ACOES.chatEnvia(); }

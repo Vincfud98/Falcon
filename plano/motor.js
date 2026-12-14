@@ -547,7 +547,7 @@
     for(let i = 0; livre > 0; i = (i + 1) % fr.length){ out[fr[i].k]++; livre--; }
     return out;
   }
-  function semanaModelo(cfg){
+  function montaSemana(cfg){
     const fixos = cfg.fixos || [], bm = cfg.blocoMin || 60, s0 = cfg.semIni == null ? 1 : cfg.semIni;
     const cab = [], cauda = [], resto = [], blocos = [];
     semanaModelo.aviso = null;
@@ -726,6 +726,52 @@
     return sem;
   }
 
+  // ── a semana que a pessoa arrumou (14/12/2026) ──
+  // cfg.blocosPresos = { semanas: { chave: [{ desde, blocos }] }, dias: { 'aaaa-mm-dd': [blocos] } }; um bloco = { id, d (0 = domingo),
+  // sig, ini, dur, fixo, idioma, revisao, parte, curso, quem }, com ini e dur em minutos do dia. cfg.semanaChave diz de que semana se
+  // trata (o ciclo 1, a revisão dele...): sem blocos guardados nessa chave, vale a semana montada acima.
+  // Os blocos de um dia, na ordem do relógio, viram as sessões que o motor enche: blocos seguidos da mesma matéria são uma sessão
+  // só. hs = [[ini, fim], ...] são as horas de verdade dela (dois pedaços se há um intervalo no meio)
+  function sessoesDeBlocos(bl, d){
+    const out = [];
+    bl.filter(function(b){ return d == null || b.d === d; }).sort(function(x, y){ return x.ini - y.ini; }).forEach(function(b){
+      const u = out[out.length - 1], fim = b.ini + b.dur;
+      if(u && u.sig === b.sig && !!u.curso === !!b.curso && (u.parte || 0) === (b.parte || 0)){
+        const h = u.hs[u.hs.length - 1];
+        u.min += b.dur; if(u.blocos) u.blocos++;
+        if(h[1] === b.ini) h[1] = fim; else u.hs.push([b.ini, fim]);
+        return;
+      }
+      const s = { sig: b.sig, min: b.dur, hs: [[b.ini, fim]] };
+      ['fixo', 'idioma', 'revisao', 'parte', 'curso'].forEach(function(k){ if(b[k]) s[k] = b[k]; });
+      if(!b.fixo || b.idioma) s.blocos = 1;
+      out.push(s);
+    });
+    return out;
+  }
+  function semanaModelo(cfg){
+    const sem = montaSemana(cfg), bp = cfg.blocosPresos; sem.chave = cfg.semanaChave || null;
+    if(!bp) return sem;
+    const s0 = cfg.semIni == null ? 1 : cfg.semIni, cursos = cfg.cursoIdioma || {}, dela = {};
+    (cfg.materias || []).forEach(function(m){ dela[m.sig] = true; });
+    // a aula da semana do curso de idioma: uma por semana, no bloco em que estava; se o curso entrou depois, no 1º bloco do idioma
+    const arruma = function(dias, semana){
+      const tem = {};
+      dias.forEach(function(l){ l.forEach(function(s){ if(s.curso){ if(cursos[s.sig]) tem[s.sig] = true; else delete s.curso; } if(!s.fixo && !dela[s.sig]) s.solta = true; }); });
+      if(semana) Object.keys(cursos).forEach(function(c){ for(let i = 0; i < 7 && !tem[c]; i++){ const x = dias[(s0 + i) % 7].find(function(s){ return s.sig === c; }); if(x) tem[c] = x.curso = true; } });
+      return dias;
+    };
+    const versoes = ((bp.semanas || {})[sem.chave] || []).map(function(v){ return { desde: v.desde, dias: arruma([0, 1, 2, 3, 4, 5, 6].map(function(d){ return sessoesDeBlocos(v.blocos, d); }), true) }; });
+    const dias = bp.dias || {}, doDia = {};
+    if(versoes.length) versoes[versoes.length - 1].dias.forEach(function(l, d){ sem[d] = l; });
+    if(versoes.length || Object.keys(dias).length) sem.doDia = function(k){
+      if(dias[k]) return doDia[k] || (doDia[k] = arruma([sessoesDeBlocos(dias[k])])[0]);
+      const d = D(k).getDay(), v = versoes.filter(function(x){ return x.desde <= k; }).slice(-1)[0];
+      return v ? v.dias[d] : sem[d];
+    };
+    return sem;
+  }
+
   // ── projetar: encaixar as filas nos dias, a partir de "desde" ──
   // opt.feitas = { idTarefa: true } (já cumpridas); opt.parcial = { idTarefa: minutosFeitos }.
   // opt.mats = matérias principais do ciclo: a projeção termina quando elas acabam, e o tempo de
@@ -741,6 +787,12 @@
     s.mk = m && m.e ? m : null; s.feito = !!(m && m.e === 'f'); s.naoDeu = !!(m && m.e === 'n'); s.emParte = m && m.e === 'p' ? m.min : null; s.auto = !!(m && m.e && m.auto);
     s.passos = (m && m.ps) || [];
     return s;
+  }
+  // as horas de várias sessões numa lista só, sem emendas (o simulado ocupa o dia inteiro)
+  function juntaHs(l){
+    const out = [];
+    [].concat.apply([], l.map(function(s){ return s.hs; })).sort(function(x, y){ return x[0] - y[0]; }).forEach(function(h){ const u = out[out.length - 1]; if(u && u[1] >= h[0]) u[1] = Math.max(u[1], h[1]); else out.push(h.slice()); });
+    return out;
   }
   // as tarefas de uma sessão até os minutos que foram feitos, na ordem
   function cortaItens(its, min){
@@ -797,7 +849,7 @@
       if(corte && d > corte) break;
       if(!limite && vazio()) break;
       if(!limite && guarda % 50 === 0){ const f = principais.reduce(function(t, s){ return t + sobra(s); }, 0); parado = f < falta0 ? 0 : parado + 1; falta0 = f; if(parado >= 16) break; }
-      const k = iso(d), fg = folga(cfg, d), modelo = semana[d.getDay()] || [];
+      const k = iso(d), fg = folga(cfg, d), modelo = (semana.doDia ? semana.doDia(k) : semana[d.getDay()]) || [];
       const dia = { data: k, dow: d.getDay(), folga: fg, sessoes: [] };
       const bloq = (opt.bloqueios || {})[k] || [], ev = (opt.eventos || {})[k];
       const extras = (opt.extras || {})[k] || [], parte = (opt.emParte || {})[k] || {};
@@ -810,11 +862,14 @@
       }
       // v5: o dia da prova (ev.sempre) aparece mesmo num dia sem estudo na grade (a prova do CACD cai no domingo)
       if(!fg && ev && (modelo.length || ev.sempre)){
-        dia.evento = ev; dia.sessoes.push(poeMarca({ sig: ev.sig, min: modelo.reduce(function(a, s){ return a + s.min; }, 0), fixo: true, evento: true, ch: chave(ev.sig), itens: [] }, mk));
+        const se = poeMarca({ sig: ev.sig, min: modelo.reduce(function(a, s){ return a + s.min; }, 0), fixo: true, evento: true, ch: chave(ev.sig), itens: [] }, mk);
+        if(modelo.length && modelo.every(function(s){ return s.hs; })) se.hs = juntaHs(modelo);
+        dia.evento = ev; dia.sessoes.push(se);
       } else if(!fg) modelo.forEach(function(sl){
         const cap = opt.fator ? Math.max(0, Math.round(sl.min * opt.fator / 5) * 5) : sl.min;
         const ses = { sig: sl.sig, min: sl.min, fixo: !!sl.fixo, idioma: !!sl.idioma, revisao: !!sl.revisao, ch: chave(sl.sig), itens: [] };
         if(sl.parte === 2) ses.parte = 2;          // os flashcards do fim do dia
+        if(sl.hs) ses.hs = sl.hs;                  // a pessoa pôs o bloco nesta hora
         const m = mk[ses.ch];
         poeMarca(ses, mk);
         if(m && (m.e === 'n' || ((m.e === 'f' || m.e === 'p') && (m.it || []).length))){
@@ -838,7 +893,8 @@
         let capP = cap;
         if(m && m.e === 'p') capP = Math.min(cap, m.min);
         if(parte[sl.sig] != null){ ses.emParte = parte[sl.sig]; capP = Math.min(cap, parte[sl.sig]); }
-        if(!sl.fixo && principais.indexOf(sl.sig) >= 0 && !sobra(sl.sig)){
+        // (sl.solta: um bloco de uma matéria que não é desta fase, guardado de antes de o plano mudar)
+        if(!sl.fixo && (principais.indexOf(sl.sig) >= 0 || sl.solta) && !sobra(sl.sig)){
           const outra = principais.filter(function(s){ return sobra(s) > 0; }).sort(function(a, b){ return sobra(b) - sobra(a); })[0];
           if(outra){ ses.de = sl.sig; ses.sig = outra; }
         }
@@ -998,6 +1054,6 @@
     minLeitura: minLeitura, minItens: minItens, filaFalcon: filaFalcon, filaIdioma: filaIdioma,
     PROVAS: PROVAS, ULT10: ULT10, ULT5: ULT5, COEF: COEF, lerMacro: lerMacro, densidades: densidades, volumes: volumes, pesosMacro: pesosMacro,
     filaMateria: filaMateria, filaEstrutura: filaEstrutura, filaRevisao: filaRevisao, filaRetaFinal: filaRetaFinal, filaDiag: filaDiag, discPendentes: discPendentes, itensDe: itensDe,
-    semanaModelo: semanaModelo, blocosDia: blocosDia, restoMaior: restoMaior, AULA_MEDIA_MIN: AULA_MEDIA_MIN, escalaIdiomas: escalaIdiomas, maiorJejum: maiorJejum, projetar: projetar, poeMarca: poeMarca, cortaItens: cortaItens, trechoLeitura: trechoLeitura, posicaoLeitura: posicaoLeitura };
+    semanaModelo: semanaModelo, sessoesDeBlocos: sessoesDeBlocos, blocosDia: blocosDia, restoMaior: restoMaior, AULA_MEDIA_MIN: AULA_MEDIA_MIN, escalaIdiomas: escalaIdiomas, maiorJejum: maiorJejum, projetar: projetar, poeMarca: poeMarca, cortaItens: cortaItens, trechoLeitura: trechoLeitura, posicaoLeitura: posicaoLeitura };
   if(typeof module !== 'undefined' && module.exports) module.exports = API; else raiz.PlanoMotor = API;
 })(typeof window !== 'undefined' ? window : this);
