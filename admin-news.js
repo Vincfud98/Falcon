@@ -335,7 +335,7 @@
     h += b.passo ? '<span class="nx-ajuda" role="status">' + esc(b.passo) + '</span>'
       : '<span class="nx-ger-acoes"><button type="button" class="nx-item-acao" data-nx-vb-procurar>' + (lista.length ? 'Procurar mais verbetes' : 'Procurar verbetes nesta notícia') + '</button></span>'
         + (b.erro ? '<span class="nx-ajuda nx-erro">' + esc(b.erro) + '</span>' : '') + (b.info ? '<span class="nx-ajuda">' + esc(b.info) + '</span>' : '');
-    return h + '<span class="nx-ajuda">A IA lê o texto em português, acha até 5 nomes que ainda não são verbete e escreve os rascunhos (cerca de US$ 0,15 cada). Aprovado, o verbete vale para a plataforma inteira: o nome passa a ser marcado na News e nas unidades. Descartado, sai da fila e não volta a ser sugerido.'
+    return h + '<span class="nx-ajuda">A IA lê o texto em português, acha até 5 nomes que ainda não são verbete e escreve os rascunhos, em menos de um minuto cada. Aprovado, o verbete vale para a plataforma inteira: o nome passa a ser marcado na News e nas unidades. Descartado, sai da fila e não volta a ser sugerido.'
       + (pode ? ' "Revisar e aprovar" abre o formulário do verbete já preenchido; salvar aprova.' : ' Quem aprova é quem edita verbetes (o superadmin ou o pedagógico); daqui você pode descartar.') + '</span></div>';
   }
   function pintarVbs(){ var b = document.getElementById('nxVbs'), n = noticiaSel(); if(b && n) b.outerHTML = vbHtml(n); }
@@ -494,7 +494,7 @@
         + '<div class="field"><label>Dia do fato</label><input type="date" data-nx-dia value="' + esc(n.data || '') + '"></div></div>'
         + '<div class="field"><label>Título</label><input type="text" data-nx-txt="titulo" value="' + esc(L.titulo || '') + '"' + so + '></div>'
         + '<div class="field"><label>O que aconteceu</label><textarea data-nx-txt="texto"' + so + '>' + esc(L.texto || '') + '</textarea>'
-        + '<span class="nx-ajuda">Uma linha em branco separa os parágrafos.' + (S.lang === 'pt' ? ' ' + contaHtml(n) : ' O que você corrigir aqui fica: quando o português mudar, a IA mexe só na parte que mudou.') + '</span>'
+        + '<span class="nx-ajuda">Uma linha em branco separa os parágrafos: abra um novo quando o assunto mudar.' + (S.lang === 'pt' ? ' ' + contaHtml(n) : ' O que você corrigir aqui fica: quando o português mudar, a IA mexe só na parte que mudou.') + '</span>'
         + (e.status !== 'publicada' ? '<span class="nx-ger-acoes"><button type="button" class="nx-item-acao" data-nx-reescrever="' + n.id + '">Reescrever com a IA</button></span>' : '') + '</div>'
         + '<div class="field"><label>Já caiu na prova · por que importa (gerado com o banco, editável; fica em português)</label><textarea data-nx-prova>' + esc(n.para_prova || '') + '</textarea>' + ligarHtml(n) + '</div>'
         + '<div class="field"><label>Já caiu na prova · itens reais mostrados (do banco)</label>' + caiuHtml(n) + '</div>'
@@ -688,10 +688,8 @@
   }
 
   // ── Áudio da edição (pacote 7): a função gerar-leitura (modo news) lê cada notícia com a voz da plataforma ──
-  // Só a equipe gera, e o custo aparece antes (ElevenLabs, US$ 0,17 por mil caracteres). O aluno do Falcon Pro só
+  // Só a equipe gera. O valor em dinheiro fica no Comercial › News da Falcon (pedido do dono, 14/12). O aluno do Falcon Pro só
   // toca o que já existe. Sem voz do idioma cadastrada, a leitura em inglês, espanhol e francês sai em português.
-  var USD_MIL = 0.17;
-  function usd(chars){ return 'US$ ' + (chars * USD_MIL / 1000).toFixed(2).replace('.', ','); }
   function milChars(n){ return n.toLocaleString('pt-BR'); }
   async function audioInvoca(nid, gerar){
     var r = await sb().functions.invoke('gerar-leitura', { body: { escopo: 'news', noticia_id: nid, lang: 'pt', gerar: !!gerar } });
@@ -727,7 +725,7 @@
     if(S.audioMsg) h += '<p class="nx-ajuda' + (/^Não|falhou|erro/i.test(S.audioMsg) ? ' nx-erro' : '') + '">' + esc(S.audioMsg) + '</p>';
     h += '<div class="nx-barra" style="border-top:0;margin-top:.2rem;padding-top:0">'
       + (faltam.length ? '<button type="button" class="btn btn-sm" data-nx-audio-gerar' + (S.gerando ? ' disabled' : '') + '>' + (S.gerando ? 'Gerando…' : 'Gerar o áudio que falta em português') + '</button>'
-          + '<span class="nx-ajuda">' + faltam.length + (faltam.length === 1 ? ' notícia' : ' notícias') + ' · ' + milChars(chars) + ' caracteres · cerca de ' + usd(chars) + ' (ElevenLabs, US$ 0,17 por mil caracteres).</span>'
+          + '<span class="nx-ajuda">' + faltam.length + (faltam.length === 1 ? ' notícia' : ' notícias') + ' · ' + milChars(chars) + ' caracteres.</span>'
         : '<span class="nx-ajuda">Todas as notícias têm áudio em português.</span>')
       + '<button type="button" class="btn btn-ghost btn-sm" data-nx-audio-conferir' + (S.gerando ? ' disabled' : '') + '>Conferir de novo</button></div>'
       + '<p class="nx-nota">Inglês, espanhol e francês: ainda não há voz cadastrada nesses idiomas, então quem lê a edição neles ouve o português. Com uma voz do idioma cadastrada nas vozes da plataforma, a leitura passa a sair no idioma.</p>';
@@ -738,13 +736,12 @@
     var faltam = S.noticias.filter(function(n){ return !n.fora && S.audio[n.id] && !S.audio[n.id].pronto; });
     if(!faltam.length) return;
     S.gerando = true;
-    var feitos = 0, gastos = 0;
+    var feitos = 0;
     for(var i = 0; i < faltam.length; i++){
       S.audioMsg = 'Gerando ' + (i + 1) + ' de ' + faltam.length + '…'; pintar();
       try{
         var d = await audioInvoca(faltam[i].id, true);
         S.audio[faltam[i].id] = { pronto: !!d.pronto, chars: Number(d.chars) || 0 };
-        if(d.gerado) gastos += Number(d.chars) || 0;
         feitos++;
       }catch(e){
         S.audioMsg = 'Parei na notícia ' + (S.noticias.indexOf(faltam[i]) + 1) + ': ' + ((e && e.message) || e) + ' As já geradas ficam.';
@@ -752,7 +749,7 @@
       }
     }
     S.gerando = false;
-    S.audioMsg = feitos + (feitos === 1 ? ' áudio gerado' : ' áudios gerados') + ' (' + milChars(gastos) + ' caracteres, cerca de ' + usd(gastos) + '). O botão "Ouvir a edição" já aparece no app.';
+    S.audioMsg = feitos + (feitos === 1 ? ' áudio gerado' : ' áudios gerados') + '. O botão "Ouvir a edição" já aparece no app.';
     toast('Áudio da edição pronto.');
     pintar();
   }
@@ -956,13 +953,12 @@
     if(x[0] === 'traducao') return n + (LINGUA_PASSO[x[1]] ? ' (' + LINGUA_PASSO[x[1]] + ')' : '');
     return n + (x[1] && x[1] !== '0' ? ' (' + (Number(x[1]) + 1) + ')' : '');
   }
-  function usdTxt(v){ return 'US$ ' + Number(v || 0).toFixed(2).replace('.', ','); }
   function dataCurta(iso){ var p = String(iso || '').slice(0, 10).split('-'); return p.length === 3 ? p[2] + '/' + p[1] : ''; }
   function diaSeguinteISO(iso){ var d = new Date(String(iso).slice(0, 10) + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); }
   function gerAtiva(x){ return x.status === 'na_fila' || x.status === 'rodando'; }
   async function carregarGeracoes(){
     try{
-      var r = await cont().from('news_geracoes').select('id,tipo,origem,numero,periodo_ini,periodo_fim,status,passo,atividade,custo_usd,criado_em,terminado_em,erro,edicao_id')
+      var r = await cont().from('news_geracoes').select('id,tipo,origem,numero,periodo_ini,periodo_fim,status,passo,atividade,criado_em,terminado_em,erro,edicao_id')
         .order('criado_em', { ascending: false }).limit(8);
       S.ger = r.error ? null : (r.data || []);   // null = falta o SQL 196
     }catch(_){ S.ger = null; }
@@ -998,7 +994,7 @@
       var st = ST_GER[x.status] || ['', x.status], ativa = gerAtiva(x);
       var mexe = S.super || x.tipo === 'noticia';   // a notícia avulsa a equipe da News também cancela e retoma
       return '<li><b>' + (x.tipo === 'teste' ? 'Teste' : x.tipo === 'noticia' ? 'Notícia avulsa · nº ' + x.numero : 'Edição nº ' + x.numero) + '</b> · ' + dataCurta(x.periodo_ini) + ' a ' + dataCurta(x.periodo_fim) + (x.origem === 'agenda' ? ' · automática' : '')
-        + '<br><span class="nx-st ' + st[0] + '" style="margin-top:0">' + st[1] + '</span> · ' + usdTxt(x.custo_usd)
+        + '<br><span class="nx-st ' + st[0] + '" style="margin-top:0">' + st[1] + '</span>'
         + (ativa ? '<span class="nx-ger-ativ">' + esc(nomePasso(x.passo)) + (x.atividade ? ' · ' + esc(x.atividade) : '') + '</span>' : '')
         + (x.status === 'falhou' && x.erro ? '<span class="nx-ger-ativ erro">' + esc(x.erro) + '</span>' : '')
         + '<span class="nx-ger-acoes"><button type="button" class="nx-item-acao" data-ger-ver="' + esc(x.id) + '">Ver</button>'
@@ -1007,7 +1003,7 @@
         + (mexe && x.status === 'falhou' ? '<button type="button" class="nx-item-acao" data-ger-retomar="' + esc(x.id) + '" title="Continua do ponto em que parou; o que já foi feito não é refeito">' + (S.gerRetomar === x.id ? 'Clique de novo' : 'Retomar') + '</button>' : '')
         + (x.edicao_id && x.numero ? '<button type="button" class="nx-item-acao" data-nx-ed="' + Number(x.numero) + '">Abrir o rascunho</button>' : '') + '</span></li>';
     }).join('') + '</ul>';
-    return h + '<p class="nx-nota">Cerca de US$ 5 a 12 por edição (o gasto real aparece em cada geração) e de 30 a 60 minutos.</p></div>';
+    return h + '<p class="nx-nota">Uma edição leva de 15 a 30 minutos para ficar pronta.</p></div>';
   }
   async function chamarGerador(corpo){
     var r = await sb().functions.invoke('news-gerar', { body: corpo });
@@ -1025,7 +1021,7 @@
       '<p class="nx-modal-txt">A IA monta uma edição inteira do período escolhido, seguindo a receita e as fontes ligadas, e guarda à parte: não vira edição e não aparece para ninguém. Serve para comparar com uma edição pronta (a do mesmo período, se houver, fica de fora do que a IA vê).</p>'
       + '<div class="nx-linha" style="grid-template-columns:1fr 1fr"><div class="field"><label>De</label><input type="date" id="nxGerIni" value="' + esc(ini) + '"></div>'
       + '<div class="field"><label>Até</label><input type="date" id="nxGerFim" value="' + esc(fim) + '"></div></div>'
-      + '<p class="nx-modal-txt">Custo: cerca de US$ 5 a 12, com Opus 5.5 na escolha, na redação e no Treine, e Sonnet 5.5 na busca, na conferência, na tradução e nas fotos. Leva de 30 a 60 minutos; pode fechar o painel.</p>'
+      + '<p class="nx-modal-txt">Leva de 15 a 30 minutos; pode fechar o painel.</p>'
       + '<p class="nx-erro" id="nxGerErro" hidden></p>',
       '<button type="button" class="btn btn-ghost" data-nx-fechar>Voltar</button><button type="button" class="btn" data-ger-teste-ir>Gerar o teste</button>');
   }
@@ -1033,7 +1029,7 @@
     var px = proximaSemana(); if(!px) return;
     modal('Gerar o rascunho da nº ' + px.numero + ' agora', 'Geração automática',
       '<p class="nx-modal-txt">A IA monta o rascunho da semana de ' + esc(periodo(px.ini, px.fim)) + ' agora, em vez de esperar o domingo às 18h. O que sair depois de agora fica para a semana seguinte. O rascunho aparece na fila como "Em revisão" e a equipe recebe o aviso no sino. Nada vai para os alunos antes de agendar ou publicar.</p>'
-      + '<p class="nx-modal-txt">Custo: cerca de US$ 5 a 8. Leva de 30 a 60 minutos.</p><p class="nx-erro" id="nxGerErro" hidden></p>',
+      + '<p class="nx-modal-txt">Leva de 15 a 30 minutos.</p><p class="nx-erro" id="nxGerErro" hidden></p>',
       '<button type="button" class="btn btn-ghost" data-nx-fechar>Voltar</button><button type="button" class="btn" data-ger-agora-ir>Gerar agora</button>');
   }
   async function pedirGeracao(corpo, bt){
@@ -1074,15 +1070,15 @@
     catch(e){ toast('Não retomou: ' + ((e && e.message) || e), 'error'); }
     await carregarGeracoes(); pintarGer();
   }
-  // O resultado de uma geração: as etapas com o gasto, os avisos e a edição montada (para comparar com a nº 1).
+  // O resultado de uma geração: as etapas, os avisos e a edição montada (para comparar com a nº 1).
   async function verGeracao(id){
     var r = await cont().from('news_geracoes').select('*').eq('id', id).maybeSingle();
     var g = r.data;
     if(!g){ toast('Não abriu a geração.', 'error'); return; }
     var res = g.resultado || null, h = '';
-    h += '<p class="nx-res-h">Etapas · ' + usdTxt(g.custo_usd) + ' no total</p><table class="nx-res-tab"><tr><th>Etapa</th><th>Modelo</th><th>Gasto</th><th>O que fez</th></tr>'
-      + (g.etapas || []).map(function(e){ return '<tr><td>' + esc(nomePasso(e.passo)) + '</td><td>' + esc(String(e.modelo || '—').replace('claude-', '')) + '</td><td>' + usdTxt(e.usd) + (e.buscas ? '<br><span class="nx-res-meta">' + e.buscas + ' buscas</span>' : '') + '</td><td>' + esc(e.nota || '') + '</td></tr>'; }).join('')
-      + (gerAtiva(g) ? '<tr><td colspan="4">' + esc(nomePasso(g.passo)) + ' em andamento' + (g.atividade ? ': ' + esc(g.atividade) : '') + '</td></tr>' : '')
+    h += '<p class="nx-res-h">Etapas</p><table class="nx-res-tab"><tr><th>Etapa</th><th>Modelo</th><th>O que fez</th></tr>'
+      + (g.etapas || []).map(function(e){ return '<tr><td>' + esc(nomePasso(e.passo)) + '</td><td>' + esc(String(e.modelo || '—').replace('claude-', '')) + (e.buscas ? '<br><span class="nx-res-meta">' + e.buscas + ' buscas</span>' : '') + '</td><td>' + esc(e.nota || '') + '</td></tr>'; }).join('')
+      + (gerAtiva(g) ? '<tr><td colspan="3">' + esc(nomePasso(g.passo)) + ' em andamento' + (g.atividade ? ': ' + esc(g.atividade) : '') + '</td></tr>' : '')
       + '</table>';
     if(g.erro) h += '<p class="nx-erro">' + esc(g.erro) + '</p>';
     if((g.avisos || []).length) h += '<p class="nx-res-h">Para a revisão</p><ul class="nx-res-av">' + g.avisos.map(function(a){ return '<li>' + esc(a.texto) + '</li>'; }).join('') + '</ul>';
@@ -1391,7 +1387,7 @@
   }
   function contaHtml(n){
     var p = nPal(txt(n, 'pt').texto), par = limpo(txt(n, 'pt').texto).split('\n\n').filter(Boolean).length, man = S.noticias[0] === n;
-    return '<span class="nx-conta' + (p > (man ? 280 : 230) ? ' passou' : '') + '" id="nxConta">' + p + (p === 1 ? ' palavra' : ' palavras') + ' em ' + par + (par === 1 ? ' parágrafo' : ' parágrafos') + '. A medida: ' + (man ? 'manchete, até 280 palavras.' : '130 a 200 palavras.') + '</span>';
+    return '<span class="nx-conta' + (p > (man ? 340 : 260) ? ' passou' : '') + '" id="nxConta">' + p + (p === 1 ? ' palavra' : ' palavras') + ' em ' + par + (par === 1 ? ' parágrafo' : ' parágrafos') + '. Referência: ' + (man ? 'manchete, até umas 280 palavras.' : 'umas 130 a 200 palavras.') + '</span>';
   }
 
   // ── ligar com a prova: a notícia escrita à mão ganha o "Já caiu na prova" (news-gerar v6) ──
@@ -1506,13 +1502,13 @@
     return '<p class="nx-res-h">Pedidos desta edição</p><ul class="nx-ger" style="margin-bottom:.9rem">' + peds.slice(0, 4).map(function(x){
       var st = ST_GER[x.status] || ['', x.status], ativa = gerAtiva(x);
       return '<li><b>' + esc(MODO_PED[x.modo] || 'Pedido') + '</b>' + (x.titulo && x.modo !== 'procurar' ? ' · ' + esc(x.titulo) : '')
-        + '<br><span class="nx-st ' + st[0] + '" style="margin-top:0">' + st[1] + '</span> · ' + usdTxt(x.custo_usd) + ' · ' + esc(diaHora(x.criado_em))
+        + '<br><span class="nx-st ' + st[0] + '" style="margin-top:0">' + st[1] + '</span> · ' + esc(diaHora(x.criado_em))
         + (ativa ? '<span class="nx-ger-ativ">' + esc(nomePasso(x.passo)) + (x.atividade ? ' · ' + esc(x.atividade) : '') + '</span>' : '')
         + (x.status === 'falhou' && x.erro ? '<span class="nx-ger-ativ erro">' + esc(x.erro) + '</span>' : '') + '</li>';
     }).join('') + '</ul>';
   }
   function bxAcoesHtml(ref, ocupado){
-    if(S.bx.confirma === ref && !ocupado) return '<span class="nx-bx-conf" data-bx-acoes><span>A IA confere o fato e escreve a notícia nos quatro idiomas: cerca de US$ 1,50, de 10 a 15 minutos.</span>'
+    if(S.bx.confirma === ref && !ocupado) return '<span class="nx-bx-conf" data-bx-acoes><span>A IA confere o fato e escreve a notícia nos quatro idiomas. Leva de 10 a 15 minutos.</span>'
       + '<button type="button" class="btn btn-sm" data-bx-sim="' + esc(ref) + '">Escrever</button><button type="button" class="nx-item-acao" data-bx-nao>Voltar</button></span>';
     return '<span class="nx-ger-acoes" data-bx-acoes><button type="button" class="nx-item-acao" data-bx-escrever="' + esc(ref) + '"' + (ocupado ? ' disabled title="Espere o pedido em andamento terminar"' : '') + '>Escrever esta notícia</button></span>';
   }
@@ -1536,7 +1532,7 @@
     if(b.erro) return '<p class="nx-erro">' + esc(b.erro) + '</p>';
     if(!b.dados) return '<div class="loading">Carregando</div>';
     b.chave = bxChave();
-    return '<p class="nx-modal-txt">Os fatos da semana que a IA achou e a edição não usou (ver a lista não custa nada). Escolhido um, a IA confere o fato na fonte e escreve a notícia com a receita de agora, nos quatro idiomas, com o Para a prova, o Já caiu, o Treine, os flashcards, os verbetes e a foto. Ela entra no fim da lista, <b>tirada</b>: confira e clique em Incluir. Cerca de US$ 1,50 e de 10 a 15 minutos.</p>'
+    return '<p class="nx-modal-txt">Os fatos da semana que a IA achou e a edição não usou. Escolhido um, a IA confere o fato na fonte e escreve a notícia com a receita de agora, nos quatro idiomas, com o Para a prova, o Já caiu, o Treine, os flashcards, os verbetes e a foto. Ela entra no fim da lista, <b>tirada</b>: confira e clique em Incluir. Leva de 10 a 15 minutos.</p>'
       + '<div data-bx-topo>' + bxTopoHtml() + '</div><div data-bx-lista>' + bxListaHtml() + '</div>';
   }
   function bxPintar(){
@@ -1558,7 +1554,7 @@
   function bxRodape(){
     var bp = document.querySelector('#nxModal [data-bx-procurar]'); if(!bp) return;
     bp.disabled = !S.bx.dados || (S.bx.dados.pedidos || []).some(gerAtiva);
-    bp.textContent = S.bx.confirma === 'procurar' && !bp.disabled ? 'Confirmar: procurar mais fatos (cerca de US$ 2,50)' : 'Procurar mais fatos';
+    bp.textContent = S.bx.confirma === 'procurar' && !bp.disabled ? 'Confirmar: procurar mais fatos (de 3 a 7 minutos)' : 'Procurar mais fatos';
   }
   // pede a confirmação no próprio fato: só os botões dele mudam (a lista não anda)
   function bxConfirmar(chave){
@@ -1595,7 +1591,7 @@
     modal('Reescrever a notícia', 'Edição nº ' + S.ed.numero,
       '<p class="nx-modal-txt"><b>' + esc(tituloPt(n)) + '</b></p>'
       + '<p class="nx-modal-txt">A IA reescreve esta notícia com a receita de agora, a partir do fato e da fonte que ela já conferiu: o texto nos quatro idiomas, o Para a prova, o Já caiu, o Treine e os flashcards dela, e propõe os verbetes. A foto, as fontes, as matérias e o lugar na edição ficam como estão.</p>'
-      + '<p class="nx-modal-txt"><b>O que foi mudado à mão no texto, no Para a prova, no Treine e nos flashcards desta notícia se perde.</b> Cerca de US$ 1 e de 5 a 10 minutos; o andamento aparece no quadro Geração automática.</p>'
+      + '<p class="nx-modal-txt"><b>O que foi mudado à mão no texto, no Para a prova, no Treine e nos flashcards desta notícia se perde.</b> Leva de 5 a 10 minutos; o andamento aparece no quadro Geração automática.</p>'
       + '<p class="nx-erro" id="nxGerErro" hidden></p>',
       '<button type="button" class="btn btn-ghost" data-nx-fechar>Voltar</button><button type="button" class="btn" data-rx-ir="' + n.id + '">Reescrever</button>');
   }

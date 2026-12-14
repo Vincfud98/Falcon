@@ -112,7 +112,6 @@
   function num(v){ return n0(v).toLocaleString('pt-BR'); }
   function dec(v, casas){ return Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: casas == null ? 2 : casas }); }
   function pct(a, b){ return b ? Math.round(n0(a) * 100 / n0(b)) : 0; }
-  function usd(v){ return v == null ? '' : 'US$ ' + Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function tempo(seg){
     seg = Math.round(n0(seg));
     if(seg < 60) return seg + ' s';
@@ -227,7 +226,6 @@
 
   function audienciaHtml(d){
     var l = d.leitores || {}, tot = n0(l.total), meta = n0(d.meta) || 60, pro = n0(d.alunos_pro), abriram = n0(d.pro_abriram), p = pct(abriram, pro);
-    var custo = (d.redacao || {}).custo_usd;
     var metaTile = '<div class="ne-cx"><span class="ne-lab">Alunos Pro que abriram</span><span class="ne-num">' + (pro ? p + '%' : '0') + '</span>'
       + '<span class="ne-dim">' + num(abriram) + ' de ' + num(pro) + ' alunos Pro hoje</span>'
       // sem nenhuma visita contada ainda, o semáforo diria "abaixo da meta" sem ninguém ter tido chance de ser contado
@@ -245,8 +243,6 @@
       + tile('Leituras', num(d.leituras), tot ? dec(n0(d.leituras) / tot, 1) + ' por leitor' : 'cada abertura conta uma')
       + metaTile
       + tile('Tempo médio na edição', tot ? tempo(n0(l.segundos) / tot) : '0 s', 'só o tempo com a página em uso')
-      + tile('Custo por leitor', custo != null && tot ? usd(custo / tot) : (custo != null ? usd(custo) : 'sem custo'),
-             custo != null ? (tot ? usd(custo) + ' da edição ÷ ' + num(tot) : 'custo da edição; ainda sem leitores') : 'a edição não veio da geração automática')
       + '</div>';
   }
 
@@ -402,7 +398,6 @@
     var ed = d.edicao || {}, r = d.redacao || {}, fs = r.fontes || [], tot = 0; fs.forEach(function(x){ tot += n0(x.n); });
     var esta = '<div class="ne-cx"><h4 class="ne-ttl">Esta edição</h4>'
       + '<div class="ne-li"><span>Liberada</span><span>' + (ed.publicada_em ? esc(quando(ed.publicada_em)) : 'ainda não') + '</span></div>'
-      + '<div class="ne-li"><span>Custo da geração</span><span>' + (r.custo_usd != null ? usd(r.custo_usd) : 'sem registro') + '</span></div>'
       + '<div class="ne-li"><span>Tempo de geração</span><span>' + (r.minutos != null ? num(r.minutos) + ' min' : 'sem registro') + '</span></div>'
       + '<div class="ne-li"><span>Notícias</span><span>' + num(ed.noticias) + '</span></div>'
       + '<div class="ne-li"><span>Verbetes novos</span><span>' + (r.verbetes_novos != null ? num(r.verbetes_novos) : 'sem registro') + '</span></div></div>';
@@ -425,9 +420,7 @@
       ['Leituras', function(x){ return num(x.leituras); }],
       ['Tempo médio na edição', function(x){ return n0(x.leitores) ? tempo(n0(x.segundos) / n0(x.leitores)) : ''; }],
       ['Treine: fizeram', function(x){ return num(x.treine_fizeram); }],
-      ['Treine: nota média', function(x){ return x.treine_media == null ? '' : dec(x.treine_media, 1); }],
-      ['Custo da edição', function(x){ return x.custo_usd == null ? '' : usd(x.custo_usd); }],
-      ['Custo por leitor', function(x){ return x.custo_usd == null || !n0(x.leitores) ? '' : usd(x.custo_usd / n0(x.leitores)); }]
+      ['Treine: nota média', function(x){ return x.treine_media == null ? '' : dec(x.treine_media, 1); }]
     ];
     return { eds: eds, L: L };
   }
@@ -446,13 +439,12 @@
     var nd = function(v, casas){ return v == null ? '' : Number(v).toFixed(casas).replace('.', ','); };
     var cel = function(v){ v = String(v == null ? '' : v); return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
     var cab = ['Edição', 'Período (início)', 'Período (fim)', 'Liberada em', 'Leitores únicos', 'Alunos Pro', 'Conta grátis', 'Visitantes', 'Leituras',
-               'Tempo médio na edição (min)', 'Treine: fizeram', 'Treine: nota média', 'Custo da edição (US$)', 'Custo por leitor (US$)'];
+               'Tempo médio na edição (min)', 'Treine: fizeram', 'Treine: nota média'];
     var linhas = eds.map(function(x){
       var lt = n0(x.leitores);
       return [x.numero, x.periodo_ini || '', x.periodo_fim || '', x.publicada_em ? quando(x.publicada_em).replace(', às ', ' ') : '',
               lt, n0(x.pro), n0(x.gratis), n0(x.visitantes), n0(x.leituras),
-              lt ? nd(n0(x.segundos) / lt / 60, 1) : '', n0(x.treine_fizeram), nd(x.treine_media, 2), nd(x.custo_usd, 2),
-              x.custo_usd != null && lt ? nd(x.custo_usd / lt, 4) : ''].map(cel).join(';');
+              lt ? nd(n0(x.segundos) / lt / 60, 1) : '', n0(x.treine_fizeram), nd(x.treine_media, 2)].map(cel).join(';');
     });
     var txt = '﻿' + cab.map(cel).join(';') + '\r\n' + linhas.join('\r\n') + '\r\n';
     var url = URL.createObjectURL(new Blob([txt], { type: 'text/csv;charset=utf-8' }));
