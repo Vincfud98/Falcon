@@ -53,13 +53,17 @@
   function naVez(P, s, objs){
     if(!P._ordem){
       const l = {}; P.dias.forEach(function(d){ d.sessoes.forEach(function(se){ se.itens.forEach(function(it){ if(it.min > 0) (l[it.t.sig] = l[it.t.sig] || []).push({ id: it.t.id, data: d.data, min: it.min }); }); }); });
-      // a parte do dia de cada uma (a0 a a1, de 0 a 1): quando uma unidade acaba e a outra começa no mesmo dia, o dia se divide
-      Object.keys(l).forEach(function(g){ const tot = {}, ja = {}; l[g].forEach(function(e){ tot[e.data] = (tot[e.data] || 0) + e.min; }); l[g].forEach(function(e){ const v = ja[e.data] || 0; e.a0 = v / tot[e.data]; e.a1 = (ja[e.data] = v + e.min) / tot[e.data]; }); });
       Object.defineProperty(P, '_ordem', { value: l, configurable: true });
     }
     const dono = {}, seq = []; objs.forEach(function(o, r){ o.fora = []; o.tarefas.forEach(function(t){ dono[t.id] = r; }); });
-    (P._ordem[s] || []).forEach(function(e){
-      const r = dono[e.id], u = seq[seq.length - 1]; if(r == null) return;
+    // dentro do mesmo dia vale a ordem da fila, e o dia se divide (a0 a a1, de 0 a 1): uma acaba e a outra começa nele
+    const dia = {}; (P._ordem[s] || []).forEach(function(e){ if(dono[e.id] != null) (dia[e.data] = dia[e.data] || []).push(Object.assign({}, e)); });
+    const ordem = [].concat.apply([], Object.keys(dia).sort().map(function(k){
+      const l = dia[k].sort(function(x, y){ return dono[x.id] - dono[y.id]; }), tot = l.reduce(function(t, e){ return t + e.min; }, 0); let v = 0;
+      l.forEach(function(e){ e.a0 = v / tot; e.a1 = (v += e.min) / tot; }); return l;
+    }));
+    ordem.forEach(function(e){
+      const r = dono[e.id], u = seq[seq.length - 1];
       if(u && u.r === r){ u.fim = e.data; u.a1 = e.a1; u.min += e.min; if(u.ids.indexOf(e.id) < 0) u.ids.push(e.id); } else seq.push({ r: r, ini: e.data, fim: e.data, a0: e.a0, a1: e.a1, min: e.min, ids: [e.id] });
     });
     const melhor = objs.map(function(){ return { v: 0, i: -1 }; }); let topo = { v: 0, i: -1 };
