@@ -13,11 +13,12 @@
   const PE = window.PlanoPE, D = window.PlanoDados, M = PE.M, esc = PE.esc, ST = PE.ST, hm = PE.hm, dec = PE.dec;
   const T = window.PlanoPdfTextos, IMG = 'img/plano/';
 
-  const TEMAS = [
-    { id: 'classico', nome: 'Falcon clássico', ideia: 'Papel claro e as fontes da plataforma: o mesmo jeito do Compilar texto.' },
-    { id: 'caderno', nome: 'Caderno', ideia: 'O plano como o caderno que você vai escrever: cada linha em cima da pauta, fotos coladas com fita e bilhetes à mão.' },
-    { id: 'passaporte', nome: 'Passaporte', ideia: 'Um passaporte por temporada: cada ciclo é um visto colado, cada matéria tem a página de identificação e o selo dela, cada livro é um selo, e a diretora confere na página de Observações.' }
-  ];
+  // os três temas ficam em base.js (PE.PDF_TEMAS): o painel da equipe lista os temas sem baixar o PDF
+  const TEMAS = PE.PDF_TEMAS;
+  // 15/12/2026 (pedido do dono): o PDF sai só no tema Passaporte. O Falcon clássico e o Caderno ficam guardados e o admin liga
+  // cada um em Admin › Plano de estudos › PDF (chave pdf_temas do plano_config, lista dos temas a mais; sem a chave, nenhum)
+  const temasLigados = function(){ const x = (PE.ADM || {}).pdfTemas || []; return TEMAS.filter(function(t){ return t.id === 'passaporte' || x.indexOf(t.id) >= 0; }); };
+  const temaAtual = function(){ return temasLigados().some(function(t){ return t.id === ST.pdfTema; }) ? ST.pdfTema : 'passaporte'; };
   // o tema desta montagem: a pauta do Caderno é mais alta (as folhas se dividem em outros pontos) e o visto,
   // os carimbos, os furos e a página de Observações só existem no Passaporte
   let TEMA = 'classico';
@@ -344,7 +345,7 @@
 
   // ── as folhas ──
   function montaFolhas(){
-    TEMA = ST.pdfTema || 'classico'; acertaUtil(); nTransito = 0;
+    TEMA = temaAtual(); acertaUtil(); nTransito = 0;
     const a = PE.A(), P = PE.P; PER = PE.periodos ? PE.periodos(a, P) : {};
     const ped = a.pedido || {}, mats = fichaMats(a, P), hoje = PE.HOJE;
     const fase = PE.faseDe(P, hoje), passes = passaportesDe(a, P), pass = passes[passes.length - 1];
@@ -482,9 +483,9 @@
   let DOC = null, TELA = null, PRONTO = null;
   const caixa = function(){ return PE.$('#peModal .modal-body'); };
   const barra = function(){
-    const tema = ST.pdfTema || 'classico', equipe = !!(D.ctx || {}).sala;
-    return '<p class="pe-lead">Escolha o tema: o conteúdo é o mesmo nos três. ' + (equipe ? 'É a prévia que o aluno vê; só ele baixa o arquivo, que sai com a identificação dele.' : 'O arquivo sai com o seu nome, o seu e-mail, o seu CPF e um código que é só dele: é pelo código que a equipe sabe quem salvou. Na janela de impressão, escolha "Salvar como PDF".') + '</p>' +
-      '<div class="pe-pdf-barra"><div><span class="pe-pdf-rot">Tema do PDF</span><div class="seg" role="tablist">' + TEMAS.map(function(t){ return '<button class="seg-btn' + (t.id === tema ? ' is-active' : '') + '" data-acao="pdfTema" data-v="' + t.id + '" role="tab" aria-selected="' + (t.id === tema) + '">' + esc(t.nome) + '</button>'; }).join('') + '</div></div>' +
+    const tema = temaAtual(), equipe = !!(D.ctx || {}).sala, lig = temasLigados(), varios = lig.length > 1;
+    return '<p class="pe-lead">' + (varios ? 'Escolha o tema: o conteúdo é o mesmo ' + (lig.length === 2 ? 'nos dois' : 'nos três') + '. ' : '') + (equipe ? 'É a prévia que o aluno vê; só ele baixa o arquivo, que sai com a identificação dele.' : 'O arquivo sai com o seu nome, o seu e-mail, o seu CPF e um código que é só dele: é pelo código que a equipe sabe quem salvou. Na janela de impressão, escolha "Salvar como PDF".') + '</p>' +
+      '<div class="pe-pdf-barra">' + (varios ? '<div><span class="pe-pdf-rot">Tema do PDF</span><div class="seg" role="tablist">' + lig.map(function(t){ return '<button class="seg-btn' + (t.id === tema ? ' is-active' : '') + '" data-acao="pdfTema" data-v="' + t.id + '" role="tab" aria-selected="' + (t.id === tema) + '">' + esc(t.nome) + '</button>'; }).join('') + '</div></div>' : '') +
       (equipe ? '' : '<button class="btn-ghost pe-sm" data-acao="pdfImprimir" disabled>' + ico.imprimir + 'Imprimir ou salvar</button>') +
       '<p class="pe-pdf-ideia">' + esc(TEMAS.find(function(t){ return t.id === tema; }).ideia) + '</p></div>';
   };
@@ -527,7 +528,7 @@
   function rola(f){ const c = caixa(); if(f && c && TELA) c.scrollTop += TELA.getBoundingClientRect().top + f.getBoundingClientRect().top - c.getBoundingClientRect().top - 16; }
   // trocar de tema remonta o PDF (a paginação e alguns elementos dependem do tema) e volta para a mesma parte
   PE.ACOES.pdfTema = function(b){
-    if(!PRONTO || b.dataset.v === (ST.pdfTema || 'classico')) return;
+    if(!PRONTO || b.dataset.v === temaAtual() || !temasLigados().some(function(t){ return t.id === b.dataset.v; })) return;
     const c = caixa(), lista = function(){ return Array.prototype.slice.call(DOC.querySelectorAll('.p4-folha')); }, fs = lista(), topo = c.getBoundingClientRect().top - TELA.getBoundingClientRect().top;
     const atual = topo > 0 ? fs.find(function(f){ return f.getBoundingClientRect().bottom > topo + 40; }) : null, sec = atual ? atual.dataset.sec : '', ordem = atual ? fs.filter(function(f){ return f.dataset.sec === sec; }).indexOf(atual) : 0;
     ST.pdfTema = b.dataset.v;

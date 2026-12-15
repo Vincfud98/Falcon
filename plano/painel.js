@@ -203,6 +203,23 @@
   };
   PE.ACOES.admVideoTira = function(){ PE.ADM.videoAndrea = ''; mudou('Vídeo tirado.', 'video_andrea', ''); };
 
+  // 15/12/2026 (pedido do dono): o PDF do plano sai só no tema Passaporte. Os outros dois ficam guardados; ligar aqui faz a barra
+  // "Tema do PDF" voltar para todos os alunos (chave pdf_temas: a lista dos temas a mais)
+  ADM.pdf = function(){
+    const lig = PE.ADM.pdfTemas || [];
+    return '<p class="pe-lead">O PDF do plano sai no tema Passaporte. Os temas Falcon clássico e Caderno estão guardados: ligue um deles para que os alunos possam escolher. Com um tema só, a janela do PDF não mostra a escolha.</p>' +
+      '<div class="ini-card" style="max-width:720px">' + (PE.PDF_TEMAS || []).map(function(t){
+        const fixo = t.id === 'passaporte', on = fixo || lig.indexOf(t.id) >= 0;
+        return '<label style="display:flex;gap:.7rem;align-items:flex-start;margin:.55rem 0"><input type="checkbox" data-muda="admPdfTema" data-v="' + t.id + '"' + (on ? ' checked' : '') + (fixo ? ' disabled' : '') + '><span><b>' + esc(t.nome) + '</b>' + (fixo ? ' <span class="pe-mini">(sempre ligado)</span>' : '') + '<br><span class="pe-mini">' + esc(t.ideia) + '</span></span></label>';
+      }).join('') + '</div>';
+  };
+  PE.ACOES.admPdfTema = function(b){
+    const v = b.dataset.v; if(v === 'passaporte') return;
+    const l = (PE.ADM.pdfTemas || []).filter(function(x){ return x !== v; }); if(b.checked) l.push(v);
+    PE.ADM.pdfTemas = l; const nome = ((PE.PDF_TEMAS || []).find(function(t){ return t.id === v; }) || {}).nome || v;
+    mudou(nome + (b.checked ? ' ligado: os alunos já podem escolher este tema.' : ' desligado: o PDF não oferece mais este tema.'), 'pdf_temas', l);
+  };
+
   // livros: as etiquetas que os alunos criaram, para virar obra com capa, e os mais lidos (da bibliografia)
   ADM.livros = function(){
     const lidos = {}, E = (B.etiquetas || []).slice().sort(function(x, y){ return (!!x.source_id - !!y.source_id) || (x.oculta - y.oculta) || y.usos - x.usos || x.titulo.localeCompare(y.titulo, 'pt'); });

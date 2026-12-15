@@ -314,11 +314,11 @@ window.PlanoPdfTextos = {
     abre: 'Livro bom é livro lido no prazo do bloco. Por isso a regra é a mesma para todas as matérias: comece pelo mais geral e siga para o mais específico. As camadas de detalhe vêm depois, com as revisões e com as próximas temporadas.',
     semFalcon: 'Nas matérias em que você não tem a Falcon, o plano segue o material que você nos informou, na ordem da estrutura curricular da Falcon, capítulo a capítulo. Onde você não tem material, a ficha de cada matéria diz por quais livros começar.',
     esteira: 'Por onde começar, do mais geral ao mais específico. A lista de cada módulo está na Bibliografia.',
-    // pedido 30 (14/12/2026): o aviso de quem tem as matérias na Falcon (não precisa dos livros) e de quem não tem (a Falcon cobre o edital)
+    // pedido 30 (14/12/2026): o aviso de quem tem as matérias na Falcon (já tem material que cobre o edital; texto suavizado em 15/12) e de quem não tem (a Falcon cobre o edital)
     modulos: { titulo: 'Os livros de cada módulo',
-      comF: 'Como você tem as suas matérias na Falcon, não precisa recorrer a estes livros: as unidades da plataforma já cobrem todo o edital, com base nas bibliografias recomendadas para a prova. Se sobrar tempo e você quiser ir além, estes são bons caminhos.',
+      comF: 'Como você tem as suas matérias na Falcon, já tem um material que cobre todo o edital, feito com base nas bibliografias recomendadas para a prova. Estes livros são bons para quem tem mais tempo ou quer ir além.',
       semF: 'Você não tem as matérias na Falcon. Saiba que o material da Falcon, sozinho, cobre todo o edital. Se não puder ou não quiser tê-lo, vai precisar dos livros básicos mais recomendados para a prova: em cada módulo, um livro da coluna "Para começar" basta.',
-      misto: 'Em {com}, que você tem na Falcon, não precisa recorrer a estes livros: as unidades da plataforma já cobrem todo o edital, com base nas bibliografias recomendadas, e os livros ficam para quando sobrar tempo e você quiser ir além. Em {sem}, saiba que o material da Falcon, sozinho, cobre todo o edital; se não puder ou não quiser tê-lo, vai precisar dos livros básicos mais recomendados para a prova: em cada módulo, um livro da coluna "Para começar" basta.' },
+      misto: 'Em {com}, que você tem na Falcon, você já tem um material que cobre todo o edital, feito com base nas bibliografias recomendadas, e estes livros são bons para quem tem mais tempo ou quer ir além. Em {sem}, saiba que o material da Falcon, sozinho, cobre todo o edital; se não puder ou não quiser tê-lo, vai precisar dos livros básicos mais recomendados para a prova: em cada módulo, um livro da coluna "Para começar" basta.' },
     gratis: [
       ['Manuais do Candidato da FUNAG', 'Gratuitos no site da FUNAG, escritos para o CACD.'],
       ['Guias de Estudo', 'Trazem as melhores respostas das discursivas de cada ano: o melhor modelo do que a banca espera.'],

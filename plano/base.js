@@ -86,7 +86,8 @@
     tags: Object.assign({}, window.PlanoDados.EXTRAS),   // 'extra' = a pessoa pode tirar ou mudar de lugar
     cursos: window.PlanoDados.CURSOS_MERCADO.map(function(c){ return Object.assign({}, c); }),
     livrosEtiqueta: [],
-    videoAndrea: (window.PlanoDados.catalogo.config || {}).video_andrea || ''
+    videoAndrea: (window.PlanoDados.catalogo.config || {}).video_andrea || '',
+    pdfTemas: [].concat((window.PlanoDados.catalogo.config || {}).pdf_temas || [])   // temas do PDF a mais, além do Passaporte (15/12)
   };
   PE.ADM.previstas = PE.ADM.previstas.concat(PE.ADM.hmEmenta.map(function(p){ return Object.assign({}, p); }));
   PE.chaveUn = function(sig, n){ return sig + ':' + n; };
@@ -314,11 +315,17 @@
     if(o.capa) return '<img class="pe-capa" src="' + esc(o.capa) + '" alt="Capa de ' + esc(o.t) + '" loading="lazy" decoding="async" style="' + m + '">';
     return '<span class="pe-capa pe-capa-tipo" style="' + m + '" role="img" aria-label="' + esc(o.t) + '"><b>' + esc(o.t) + '</b><i>' + esc((o.a || '').split(',')[0]) + '</i></span>';
   };
-  // o aviso no alto dos livros de cada matéria (pedido 30, 14/12/2026), no Meu plano; o PDF usa os mesmos (pdf-textos, biblio.modulos)
+  // o aviso no alto dos livros de cada matéria (pedido 30, 14/12/2026; texto suavizado a pedido do dono em 15/12: nada de "não precisa"), no Meu plano; o PDF usa os mesmos (pdf-textos, biblio.modulos)
   PE.LIVROS_AVISO = {
-    com: 'Como você tem esta matéria na Falcon, não precisa recorrer a estes livros: as unidades da plataforma já cobrem todo o edital, com base nas bibliografias recomendadas para a prova. Se sobrar tempo e você quiser ir além, estes são bons caminhos.',
+    com: 'Como você tem esta matéria na Falcon, já tem um material que cobre todo o edital, feito com base nas bibliografias recomendadas para a prova. Estes livros são bons para quem tem mais tempo ou quer ir além.',
     sem: 'Você não tem esta matéria na Falcon. Saiba que o material da Falcon, sozinho, cobre todo o edital. Se não puder ou não quiser tê-lo, vai precisar dos livros básicos mais recomendados para a prova: em cada módulo, um livro "para começar" basta.'
   };
+  // os temas do PDF do plano (pdf.js); de fábrica só o Passaporte sai, os outros o admin liga (PE.ADM.pdfTemas, 15/12/2026)
+  PE.PDF_TEMAS = [
+    { id: 'classico', nome: 'Falcon clássico', ideia: 'Papel claro e as fontes da plataforma: o mesmo jeito do Compilar texto.' },
+    { id: 'caderno', nome: 'Caderno', ideia: 'O plano como o caderno que você vai escrever: cada linha em cima da pauta, fotos coladas com fita e bilhetes à mão.' },
+    { id: 'passaporte', nome: 'Passaporte', ideia: 'Um passaporte por temporada: cada ciclo é um visto colado, cada matéria tem a página de identificação e o selo dela, cada livro é um selo, e a diretora confere na página de Observações.' }
+  ];
   PE.livroDe = function(id){ return (window.PlanoDados.BIBLIO.obras || []).find(function(o){ return o.id === +id; }); };
   // ── os livros de cada módulo (etapa 7): primeiro os de começar, depois os de aprofundar ──
   PE.autores = function(o){ const l = String(o.a || '').split(', ').filter(Boolean); return l.length > 2 ? l[0] + ' e outros' : l.join(' e '); };
