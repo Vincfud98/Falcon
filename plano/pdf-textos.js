@@ -316,9 +316,9 @@ window.PlanoPdfTextos = {
     esteira: 'Por onde começar, do mais geral ao mais específico. A lista de cada módulo está na Bibliografia.',
     // pedido 30 (14/12/2026): o aviso de quem tem as matérias na Falcon (já tem material que cobre o edital; texto suavizado em 15/12) e de quem não tem (a Falcon cobre o edital)
     modulos: { titulo: 'Os livros de cada módulo',
-      comF: 'Como você tem as suas matérias na Falcon, já tem um material que cobre todo o edital, feito com base nas bibliografias recomendadas para a prova. Estes livros são bons para quem tem mais tempo ou quer ir além.',
+      comF: 'Como você tem as suas matérias na Falcon, já tem um material que cobre todo o edital, feito com base nas especificidades da prova. Estes livros são recomendados para quem tem mais tempo e/ou quer ir além.',
       semF: 'Você não tem as matérias na Falcon. Saiba que o material da Falcon, sozinho, cobre todo o edital. Se não puder ou não quiser tê-lo, vai precisar dos livros básicos mais recomendados para a prova: em cada módulo, um livro da coluna "Para começar" basta.',
-      misto: 'Em {com}, que você tem na Falcon, você já tem um material que cobre todo o edital, feito com base nas bibliografias recomendadas, e estes livros são bons para quem tem mais tempo ou quer ir além. Em {sem}, saiba que o material da Falcon, sozinho, cobre todo o edital; se não puder ou não quiser tê-lo, vai precisar dos livros básicos mais recomendados para a prova: em cada módulo, um livro da coluna "Para começar" basta.' },
+      misto: 'Em {com}, que você tem na Falcon, você já tem um material que cobre todo o edital, feito com base nas especificidades da prova, e estes livros são recomendados para quem tem mais tempo e/ou quer ir além. Em {sem}, saiba que o material da Falcon, sozinho, cobre todo o edital; se não puder ou não quiser tê-lo, vai precisar dos livros básicos mais recomendados para a prova: em cada módulo, um livro da coluna "Para começar" basta.' },
     gratis: [
       ['Manuais do Candidato da FUNAG', 'Gratuitos no site da FUNAG, escritos para o CACD.'],
       ['Guias de Estudo', 'Trazem as melhores respostas das discursivas de cada ano: o melhor modelo do que a banca espera.'],

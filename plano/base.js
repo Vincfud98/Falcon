@@ -317,7 +317,7 @@
   };
   // o aviso no alto dos livros de cada matéria (pedido 30, 14/12/2026; texto suavizado a pedido do dono em 15/12: nada de "não precisa"), no Meu plano; o PDF usa os mesmos (pdf-textos, biblio.modulos)
   PE.LIVROS_AVISO = {
-    com: 'Como você tem esta matéria na Falcon, já tem um material que cobre todo o edital, feito com base nas bibliografias recomendadas para a prova. Estes livros são bons para quem tem mais tempo ou quer ir além.',
+    com: 'Como você tem esta matéria na Falcon, já tem um material que cobre todo o edital, feito com base nas especificidades da prova. Estes livros são recomendados para quem tem mais tempo e/ou quer ir além.',
     sem: 'Você não tem esta matéria na Falcon. Saiba que o material da Falcon, sozinho, cobre todo o edital. Se não puder ou não quiser tê-lo, vai precisar dos livros básicos mais recomendados para a prova: em cada módulo, um livro "para começar" basta.'
   };
   // os temas do PDF do plano (pdf.js); de fábrica só o Passaporte sai, os outros o admin liga (PE.ADM.pdfTemas, 15/12/2026)
