@@ -845,7 +845,7 @@
   PE.eventosProva = function(){
     const pv = PE.editalAtual(), ev = {};
     if(!pv) return ev;
-    ev[pv.fase1] = { sig: 'CACD', txt: 'CACD ' + pv.ano + ' · 1ª fase (TPS)', prova: true, sempre: true, ano: pv.ano, fase: 1 };
+    ev[pv.fase1] = { sig: 'CACD', txt: 'CACD ' + pv.ano + ' · 1ª fase', prova: true, sempre: true, ano: pv.ano, fase: 1 };
     const f2 = [pv.fase2[0], M.iso(M.soma(M.D(pv.fase2[0]), 1)), M.iso(M.soma(M.D(pv.fase2[1]), -1)), pv.fase2[1]];
     f2.forEach(function(k){ ev[k] = { sig: 'CACD', txt: 'CACD ' + pv.ano + ' · 2ª fase (provas escritas)', prova: true, sempre: true, ano: pv.ano, fase: 2 }; });
     return ev;
@@ -2083,8 +2083,9 @@
   // 12-13 e 19-20/10/2024; 2025 edital nº 1 de 14/05, TPS 20/07, escritas 23-24 e 30-31/08/2025; 2026 edital
   // nº 1 de 28/01/2026 (DOU 29/01), TPS 29/03/2026, escritas 25-26/04 e 02-03/05/2026 (edital consolidado da
   // Cebraspe, Anexo I: https://cdn.cebraspe.org.br/concursos/IRBR_26_DIPLOMACIA/arquivos/7FA89C5320E2811FDD1A8276DD6526120704864996EA8C6DED7A6DDB5D0987D7.pdf).
-  // 2027 em diante: ESTIMADAS pelo calendário de 2026 (o mesmo dia da semana, na mesma semana do ano). Não
-  // existe "mês do CACD": de 2022 a 2026 a TPS caiu em abril, agosto, setembro, julho e março. A tela diz "data estimada".
+  // 2027 em diante: ESTIMADAS pela regra da diretora pedagógica (15/12/2026): 1ª fase na primeira semana de agosto (o
+  // primeiro domingo), com o edital e a 2ª fase nas distâncias de 2025. Em março só no ano de eleição para presidente
+  // (2030, 2034...), na mesma semana de 2026. Eleição municipal não conta: em 2024 a prova foi em setembro. A tela diz "data estimada".
   const OFICIAIS = [
     { ano: 2024, edital: '2024-07-12', fase1: '2024-09-15', fase2: ['2024-10-12', '2024-10-20'], oficial: true },
     { ano: 2025, edital: '2025-05-14', fase1: '2025-07-20', fase2: ['2025-08-23', '2025-08-31'], oficial: true },
@@ -2096,7 +2097,15 @@
     return M.iso(M.soma(alvo, dif));
   };
   PE.CACD = OFICIAIS.slice();
+  const primeiroDomingo = function(ano, mes){ const d = new Date(ano, mes, 1, 12); return M.soma(d, (7 - d.getDay()) % 7); };
+  PE.anoEleitoral = function(ano){ return ano % 4 === 2; };
+  PE.REGRA_ESTIMADA = 'primeira semana de agosto; em ano de eleição para presidente, fim de março';
   for(let y = 2027; y <= 2045; y++){
+    if(!PE.anoEleitoral(y)){
+      const r = OFICIAIS[1], d1 = primeiroDomingo(y, 7), longe = function(k){ return M.iso(M.soma(d1, Math.round((M.D(k) - M.D(r.fase1)) / 864e5))); };
+      PE.CACD.push({ ano: y, edital: longe(r.edital), fase1: M.iso(d1), fase2: [longe(r.fase2[0]), longe(r.fase2[1])], oficial: false });
+      continue;
+    }
     const b = OFICIAIS[2];
     PE.CACD.push({ ano: y, edital: mesmaSemana(b.edital, y), fase1: mesmaSemana(b.fase1, y), fase2: [mesmaSemana(b.fase2[0], y), mesmaSemana(b.fase2[1], y)], oficial: false });
   }

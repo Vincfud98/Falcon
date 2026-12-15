@@ -1109,7 +1109,7 @@
   PE.dicaDoDia = function(k){ const d = M.D(k), j = Math.round((d - new Date(d.getFullYear(), 0, 1, 12)) / 864e5); return PE.DICAS_RETA[j % PE.DICAS_RETA.length]; };
   PE.provaDoDia = function(k){
     const pv = PE.editalAtual ? PE.editalAtual() : null; if(!pv) return null;
-    if(k === pv.fase1) return { pv: pv, txt: 'CACD ' + pv.ano + ' · 1ª fase (TPS)' };
+    if(k === pv.fase1) return { pv: pv, txt: 'CACD ' + pv.ano + ' · 1ª fase' };
     if(pv.fase2.indexOf(k) >= 0 || (k > pv.fase2[0] && k < pv.fase2[1] && (M.D(k).getDay() === 0 || M.D(k).getDay() === 6))) return { pv: pv, txt: 'CACD ' + pv.ano + ' · 2ª fase (provas escritas)' };
     return null;
   };

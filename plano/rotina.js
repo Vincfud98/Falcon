@@ -161,7 +161,7 @@
     }
     return h + '</div><p class="pe-mini" style="margin:.6rem 0 0">A semana começa ' + (s0 === 0 ? 'no domingo' : s0 === 6 ? 'no sábado' : 'na ' + PE.DIAS[s0].toLowerCase()) + ', como você escolheu. Clique num dia para ver as horas.</p>';
   }
-  const provaCurta = function(pv){ return pv.txt.replace(' (provas escritas)', '').replace(' (TPS)', ''); };
+  const provaCurta = function(pv){ return pv.txt.replace(' (provas escritas)', ''); };
   PE.ACOES.calVis = function(b){ ST.calIni = b.dataset.v; casaCal(); };
   PE.ACOES.calHoje = function(){ ST.calDiaIni = null; casaCal(); };
   PE.ACOES.calVerDia = function(b){ ST.calDiaIni = b.dataset.v; ST.calIni = 'dia'; casaCal(); };

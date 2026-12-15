@@ -265,7 +265,7 @@
         '<span class="pe-op' + (outra ? ' on' : '') + ' pe-op-campo">Outra: <input class="pe-in pe-num" type="number" min="0.5" step="0.5" value="' + (outra ? d.anos : '') + '" data-muda="prazoOutra" aria-label="Outra duração, em anos"> anos</span>' +
         '<span class="pe-op' + (d.ateProva ? ' on' : '') + ' pe-op-campo">Até a prova de <select class="pe-in pe-prazo-sel" data-muda="prazoProva" aria-label="Até a prova de qual ano"><option value="">escolha</option>' +
         provas.map(function(pv){ return '<option value="' + pv.ano + '"' + (+d.ateProva === pv.ano ? ' selected' : '') + '>' + pv.ano + ' · 1ª fase em ' + PE.dataCurta(pv.fase1) + (pv.oficial ? '' : ' (estimada)') + '</option>'; }).join('') + '</select></span></div>' +
-        '<span class="field-help">O prazo conta a partir de ' + (de === PE.HOJE ? 'hoje' : PE.dataCurta(de)) + '. A data de uma prova é estimada pelo calendário de 2026 até o edital sair.</span></div>';
+        '<span class="field-help">O prazo conta a partir de ' + (de === PE.HOJE ? 'hoje' : PE.dataCurta(de)) + '. Até o edital sair, a data da prova é estimada (' + PE.REGRA_ESTIMADA + ').</span></div>';
     }
     corpo += promessaHtml(a);
     h += bloco('Como você quer o plano?', 'Os dois jeitos passam pelo edital inteiro das matérias que você escolher. O que muda é quem marca o passo: a data ou o seu ritmo.', corpo);
@@ -555,7 +555,7 @@
 
   // ── 2. história e notas (os 5 jeitos da página Provas) ──
   ETAPA.historia = function(a){
-    let h = cab('Sua história no CACD', 'Hoje o concurso tem duas fases: a objetiva (TPS) e a discursiva.');
+    let h = cab('Sua história no CACD', 'Hoje o concurso tem duas fases: a objetiva (antigo TPS) e a discursiva.');
     h += pontoHtml(a);
     h += bloco('Até onde você já chegou na prova', '', '<div class="pe-ops">' + Object.keys(PE.NIVEIS).map(function(k){ return op('nivel', k, a.nivel === k, PE.NIVEIS[k]); }).join('') + '</div>');
     h += bloco('Desde quando você estuda para o CACD', 'Opcional. É a sua linha do tempo em "Você entre os aprovados", no Meu plano e no PDF.', '<div class="pe-ga-id" style="margin-top:0">' + PE.GUIA.desdeHtml(a) + '</div>');

@@ -292,7 +292,7 @@
       if(r.tipo === 'prova'){
         h += '<div class="pe-g-lin prova"><div class="l"><span class="t">' + (provas.length > 1 ? 'Provas do CACD' : 'Próximo CACD') + '</span></div><div class="pe-g-tl">' + provas.map(function(pv){
           return (podeReta(pv) ? '<span class="pe-g-rt reta" style="left:' + x(retaIni(pv)) + '%" data-x="' + x(retaIni(pv)) + '" title="Reta final do CACD ' + pv.ano + ': os 3 meses antes da 1ª fase">' + (rf.ativa ? 'reta final · você escolheu' : 'reta final · se você quiser') + '</span>' : '') +
-            '<span class="pe-g-rt prova" style="left:' + x(pv.fase1) + '%" data-x="' + x(pv.fase1) + '" title="' + esc('CACD ' + pv.ano + ' · 1ª fase em ' + PE.dataCurta(pv.fase1) + '; 2ª fase de ' + PE.dataCurta(pv.fase2[0]) + ' a ' + PE.dataCurta(pv.fase2[1]) + (pv.oficial ? '' : ' · data estimada pelo calendário de 2026')) + '"><b>CACD ' + pv.ano + ' · 1ª fase</b><small>' + PE.dataCurta(pv.fase1) + (pv.oficial ? '' : ' · data estimada') + '</small></span>';
+            '<span class="pe-g-rt prova" style="left:' + x(pv.fase1) + '%" data-x="' + x(pv.fase1) + '" title="' + esc('CACD ' + pv.ano + ' · 1ª fase em ' + PE.dataCurta(pv.fase1) + '; 2ª fase de ' + PE.dataCurta(pv.fase2[0]) + ' a ' + PE.dataCurta(pv.fase2[1]) + (pv.oficial ? '' : ' · data estimada')) + '"><b>CACD ' + pv.ano + ' · 1ª fase</b><small>' + PE.dataCurta(pv.fase1) + (pv.oficial ? '' : ' · data estimada') + '</small></span>';
         }).join('') + '</div></div>';
         return;
       }

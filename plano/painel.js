@@ -515,8 +515,8 @@
     h += '<div class="ini-card" style="max-width:760px"><div class="ini-card-h">O edital</div>' +
       '<label class="toggle" style="margin:.3rem 0 1rem"><input type="checkbox" data-muda="admEdSaiu"' + (ed.saiu ? ' checked' : '') + '><span class="toggle-track"><span class="toggle-thumb"></span></span><span>O edital do CACD ' + ed.ano + ' saiu</span></label>' +
       '<div class="pe-duas"><div class="pe-campo"><label for="ed-ano">Ano do concurso</label><input class="pe-in" type="number" min="2027" max="2045" id="ed-ano" value="' + ed.ano + '" data-muda="admEdAno"></div>' +
-      data('publicado', 'Publicação do edital') + data('fase1', '1ª fase (TPS)') + data('f2a', '2ª fase: começa') + data('f2b', '2ª fase: termina') + '</div>' +
-      '<p class="pe-mini" style="margin:.8rem 0 0">' + (est.oficial ? 'As datas de ' + ed.ano + ' são as oficiais.' : 'As datas que já vêm preenchidas são ESTIMADAS pelo calendário de 2026 (a mesma semana do ano). Com a chave ligada, troque cada uma pela do edital.') + '</p>' +
+      data('publicado', 'Publicação do edital') + data('fase1', '1ª fase') + data('f2a', '2ª fase: começa') + data('f2b', '2ª fase: termina') + '</div>' +
+      '<p class="pe-mini" style="margin:.8rem 0 0">' + (est.oficial ? 'As datas de ' + ed.ano + ' são as oficiais.' : 'As datas que já vêm preenchidas são ESTIMADAS (' + PE.REGRA_ESTIMADA + '). Com a chave ligada, troque cada uma pela do edital.') + '</p>' +
       (mud ? '<div class="pe-acts"><button class="btn-primary" data-acao="admEdPublica">Publicar para os alunos</button><button class="btn-ghost" data-acao="admEdLarga">Descartar a mudança</button><span class="pe-mini">Por enquanto, só você vê esta mudança.</span></div>' : '') + '</div>';
     // o que a pessoa vê
     h += efeito('no Início, no Cronograma e no calendário', function(){
