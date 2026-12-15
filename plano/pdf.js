@@ -151,7 +151,7 @@
   function anotacao(txt, cls){
     return '<span class="p6-anot' + (cls ? ' ' + cls : '') + '" aria-hidden="true"><span class="p6-anot-cab">Anotação oficial</span><span class="p6-anot-txt">' + esc(frase(txt)) + '</span></span>';
   }
-  //  · selos (v7, retorno 7): cada matéria tem o seu, gravado a traço, numa tinta só e num formato próprio (img/plano/selo-*.webp). O papel, o picote, a moldura, a gravura e a sigla já vêm na imagem; aqui só se escreve, na
+  //  · selos (v7, retorno 7): cada matéria tem o seu, gravado a traço, numa tinta só e num formato próprio (img/plano/selo-*: .jpg a arte, -r.png o recorte do picote, -s.png a sombra). O papel, o picote, a moldura, a gravura e a sigla já vêm na imagem; aqui só se escreve, na
   //    etiqueta em branco, quantos capítulos a matéria tem. Os do ciclo (C1 a C4) são da mesma família, com o logo da Ubique.
   //    w, h: o tamanho da arte; cor: a tinta; cx: [x, y, largura, altura] da etiqueta na arte; l: a largura no papel, em px
   const SELOS = {
@@ -170,7 +170,7 @@
   function seloArte(id, o){
     const S = SELOS[id]; if(!S) return '';
     o = o || {};
-    const l = o.l || S.l, k = l / S.w, pc = function(v, t){ return (v / t * 100).toFixed(2) + '%'; }, c = S.cx, ob = o.obl;
+    const arq = IMG + 'selo-' + id.toLowerCase(), l = o.l || S.l, k = l / S.w, pc = function(v, t){ return (v / t * 100).toFixed(2) + '%'; }, c = S.cx, ob = o.obl;
     let txt = '';
     if(c && o.txt){
       // a letra cabe na etiqueta: mede pela largura (cerca de 0,42 em por letra na Cormorant) e pela altura
@@ -178,7 +178,8 @@
       txt = '<span class="p7-selo-t" style="left:' + pc(c[0], S.w) + ';top:' + pc(c[1], S.h) + ';width:' + pc(c[2], S.w) + ';height:' + pc(c[3], S.h) + ';color:' + S.cor + ';font-size:' + f1.toFixed(2) + 'px"><b>' + esc(t) + '</b>' + (o.sub ? '<i style="font-size:' + f2.toFixed(2) + 'px">' + esc(o.sub) + '</i>' : '') + '</span>';
     }
     return '<span class="p7-selo s-' + id.toLowerCase() + (o.cls ? ' ' + o.cls : '') + '" style="width:' + l + 'px;height:' + (S.h * k).toFixed(1) + 'px' + (o.rot ? ';transform:rotate(' + o.rot + 'deg)' : '') + '">' +
-      '<img class="p7-selo-arte" src="' + IMG + 'selo-' + id.toLowerCase() + '.webp" alt="' + esc(o.alt || '') + '" width="' + S.w + '" height="' + S.h + '">' + txt +
+      // a arte vai em JPEG, com o recorte e a sombra à parte: assim o PDF guarda cada selo comprimido e uma vez só
+      '<img class="p7-selo-sombra" src="' + arq + '-s.png" alt=""><img class="p7-selo-arte" style="-webkit-mask-image:url(' + arq + '-r.png);mask-image:url(' + arq + '-r.png)" src="' + arq + '.jpg" alt="' + esc(o.alt || '') + '" width="' + S.w + '" height="' + S.h + '">' + txt +
       (ob && OBLS[ob[0]] ? '<img class="p7-obl" src="' + IMG + 'obl-' + ob[0] + '.webp" alt="" style="left:' + ob[1] + '%;top:' + ob[2] + '%;width:' + ob[3] + '%;transform:rotate(' + (ob[4] || 0) + 'deg)">' : '') + '</span>';
   }
   PE.PDF7 = { SELOS: SELOS, seloArte: seloArte, nCaps: nCaps };
@@ -547,7 +548,7 @@
       if(!ident || !ident.ok || !ident.code){ L.fechar(w); PE.toast('Não consegui registrar o seu arquivo agora. Confira a internet e clique em Imprimir ou salvar de novo.'); return; }
       const lic = L.montar(ident), nome = 'Plano de estudos · ' + r.nome + ' · ' + tema;
       const html = cabecaDoc(nome, lic.metaTags) + '<script>' + AJUSTE + '<\/script></head><body class="p4-papel"><!-- ' + esc(lic.forense) + ' -->' +
-        '<button type="button" class="p4-imprime" onclick="window.print()">Imprimir ou salvar em PDF</button>' + r.html.split(LIC).join('<div class="p4-lic">' + esc(lic.linha) + '</div>').split(COD_VAZIO).join(codMaq(ident.code)) + '</body></html>';
+        '<div class="p4-imprime"><button type="button" onclick="window.print()">Imprimir ou salvar em PDF</button><p>A janela de impressão abre sozinha. Se ela ficar em "Carregando visualização", espere alguns segundos: são ' + (r.html.match(/class="p4-folha[ "]/g) || []).length + ' folhas.</p></div>' + r.html.split(LIC).join('<div class="p4-lic">' + esc(lic.linha) + '</div>').split(COD_VAZIO).join(codMaq(ident.code)) + '</body></html>';
       if(!L.imprimir(w, html, 20000)) PE.toast('A janela do plano foi fechada antes de ficar pronta. Clique em Imprimir ou salvar de novo.');
     }).catch(function(e){ console.error('[plano] pdf', e); L.fechar(w); PE.toast('Não consegui montar o arquivo agora. Tente de novo.'); });
   };
