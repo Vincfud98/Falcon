@@ -128,7 +128,7 @@ window.PlanoPdfTextos = {
       'O seu plano segue o Ciclo Ubique, a recomendação do diplomata Marcílio Falcão para quem está começando e para quem tem poucas horas por dia: em vez de estudar todas as matérias ao mesmo tempo, você estuda poucas por vez, a fundo.',
       'Com dez matérias na mesma semana, cada uma anda quase nada e a sensação é de não sair do lugar. Com três ou quatro, você termina blocos inteiros, vê o progresso e consegue revisar o que estudou antes de seguir.',
       'A ordem também tem razão de ser. O primeiro ciclo começa pelas duas Histórias e pela Gramática, que pedem muita leitura e dão base para o resto. O segundo traz o mundo de hoje: Geografia, Política Internacional, Direito Interno e as leituras brasileiras. O terceiro fecha com Economia, Direito Internacional e a redação em Português, com menos matérias, para sobrar tempo de revisão.',
-      'Português, Inglês e o seu segundo idioma ficam em todos os ciclos, até o fim. Idioma não se estuda em bloco: se aprende um pouco todo dia.'
+      'Português, Inglês e o seu terceiro idioma ficam em todos os ciclos, até o fim. Idioma não se estuda em bloco: se aprende um pouco todo dia.'
     ],
     meus: [
       'Você montou os seus próprios ciclos no formulário, e o plano respeitou a sua escolha: as matérias e a ordem são as suas.',
@@ -143,7 +143,7 @@ window.PlanoPdfTextos = {
       'O seu plano anda em sequência: {n} matérias por vez, em fila. Quando uma termina, ela é revisada e a próxima da fila entra no lugar, sem esperar as outras.',
       'É o mesmo princípio dos ciclos, o de estudar poucas matérias por vez, a fundo, com um passo mais contínuo: cada matéria leva o tempo de que precisa, e o fim de cada uma abre espaço para a seguinte.',
       'A ordem da fila é a que está no seu formulário; a sugerida começa pelas duas Histórias, que pedem muita leitura e dão base para o resto. Se quiser mudar a ordem ou quantas andam juntas, use o botão "Ajustar o plano", em Meu plano.',
-      'Português, Inglês e o seu segundo idioma andam em paralelo, ao lado da fila. Idioma não se estuda em bloco: se aprende um pouco todo dia.'
+      'Português, Inglês e o seu terceiro idioma andam em paralelo, ao lado da fila. Idioma não se estuda em bloco: se aprende um pouco todo dia.'
     ],
     revisaoSeq: 'Cada matéria termina com a revisão dela: reconstruir de memória, refazer os itens errados e fechar o que ficou pendente. Depois disso ela não some: as que já terminaram voltam toda semana, numa revisão curta, em rodízio. No fim vem a revisão geral, com a revisão dirigida de todas as matérias e um simulado por semana; as duas últimas da fila vão direto para ela.',
     revisao: 'Entre um ciclo e outro há uma revisão do ciclo: alguns dias só para revisar o que foi estudado, fechar pendências e fazer questões. Não é hora de leituras novas. No fim vem a revisão geral, com a revisão dirigida de todas as matérias e um simulado por semana.',
@@ -314,8 +314,11 @@ window.PlanoPdfTextos = {
     abre: 'Livro bom é livro lido no prazo do bloco. Por isso a regra é a mesma para todas as matérias: comece pelo mais geral e siga para o mais específico. As camadas de detalhe vêm depois, com as revisões e com as próximas temporadas.',
     semFalcon: 'Nas matérias em que você não tem a Falcon, o plano segue o material que você nos informou, na ordem da estrutura curricular da Falcon, capítulo a capítulo. Onde você não tem material, a ficha de cada matéria diz por quais livros começar.',
     esteira: 'Por onde começar, do mais geral ao mais específico. A lista de cada módulo está na Bibliografia.',
-    modulos: { titulo: 'Os livros de cada módulo', comF: 'As unidades da Falcon vêm primeiro, e o plano não pede nenhum destes livros. Eles são para quando você quiser ir além num módulo ou tirar uma dúvida.',
-      semF: 'Em cada módulo, um livro da coluna "Para começar" basta. Os outros são para quando você quiser ir além.', misto: 'Nas matérias com a Falcon, as unidades vêm primeiro e os livros são para ir além. Nas outras, um livro da coluna "Para começar" basta.' },
+    // pedido 30 (14/12/2026): o aviso de quem tem as matérias na Falcon (não precisa dos livros) e de quem não tem (a Falcon cobre o edital)
+    modulos: { titulo: 'Os livros de cada módulo',
+      comF: 'Como você tem as suas matérias na Falcon, não precisa recorrer a estes livros: as unidades da plataforma já cobrem todo o edital, com base nas bibliografias recomendadas para a prova. Se sobrar tempo e você quiser ir além, estes são bons caminhos.',
+      semF: 'Você não tem as matérias na Falcon. Saiba que o material da Falcon, sozinho, cobre todo o edital. Se não puder ou não quiser tê-lo, vai precisar dos livros básicos mais recomendados para a prova: em cada módulo, um livro da coluna "Para começar" basta.',
+      misto: 'Em {com}, que você tem na Falcon, não precisa recorrer a estes livros: as unidades da plataforma já cobrem todo o edital, com base nas bibliografias recomendadas, e os livros ficam para quando sobrar tempo e você quiser ir além. Em {sem}, saiba que o material da Falcon, sozinho, cobre todo o edital; se não puder ou não quiser tê-lo, vai precisar dos livros básicos mais recomendados para a prova: em cada módulo, um livro da coluna "Para começar" basta.' },
     gratis: [
       ['Manuais do Candidato da FUNAG', 'Gratuitos no site da FUNAG, escritos para o CACD.'],
       ['Guias de Estudo', 'Trazem as melhores respostas das discursivas de cada ano: o melhor modelo do que a banca espera.'],

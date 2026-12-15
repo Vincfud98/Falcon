@@ -403,7 +403,8 @@
     const k = 'fl:' + sg, tudo = !!ST.abrir[k], perto = G.filter(function(g){ return g.id === null || g.id === agora; }), ver = tudo || !perto.length ? G : perto;
     const tem = function(o){ return (a.livros || []).some(function(l){ return +l.id === o.id; }); };
     const linha = function(x, rot){ return '<li>' + PE.capaLivro(x.o, 34) + '<div class="pe-grow"><b>' + esc(x.o.t) + '</b><div class="pe-mini">' + esc([PE.autores(x.o), x.o.y, x.nota].filter(Boolean).join(' · ')) + '</div></div>' + (tem(x.o) ? '<span class="pe-tag at">você tem</span>' : '') + '<span class="pe-tag' + (rot ? ' ok' : '') + '">' + (rot ? 'para começar' : 'para aprofundar') + '</span></li>'; };
-    return '<span class="pe-rot">Livros</span><p class="pe-mini" style="margin:.2rem 0 0">' + (a.falcon[sg] ? 'O plano não pede nenhum deles: as unidades vêm primeiro. São para ir além ou tirar uma dúvida.' : 'Um livro para começar basta. Os outros ficam para quando quiser ir além.') + '</p>' +
+    // pedido 30 (14/12/2026): quem tem a matéria na Falcon não precisa dos livros; quem não tem fica sabendo que a Falcon cobre o edital
+    return '<span class="pe-rot">Livros</span><p class="pe-mini" style="margin:.2rem 0 0">' + esc(PE.LIVROS_AVISO[a.falcon[sg] ? 'com' : 'sem']) + '</p>' +
       ver.map(function(g){ return '<div class="pe-fl"><h4>' + esc(g.nome) + (g.id !== null && g.id === agora ? ' <span class="pe-mini">o módulo de agora</span>' : '') + '</h4><ul class="pe-livros">' + g.base.map(function(x){ return linha(x, 1); }).join('') + g.mais.map(function(x){ return linha(x, 0); }).join('') + '</ul></div>'; }).join('') +
       (perto.length && perto.length < G.length ? '<p style="margin:.7rem 0 1rem"><a class="pe-link" role="button" tabindex="0" data-acao="livrosTudo" data-v="' + k + '">' + (tudo ? 'mostrar só o módulo de agora' : 'mostrar os livros de todos os módulos') + '</a></p>' : '');
   }

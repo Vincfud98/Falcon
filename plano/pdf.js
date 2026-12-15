@@ -578,7 +578,7 @@
       fiz.push(['As suas provas', 'Você fez o CACD ' + (a.provas || []).map(function(p){ return p.ano; }).join(' e ') + '. As notas por matéria da última prova entraram no tempo de cada matéria' + (baixas.length ? ': ' + baixas.map(nomeMat).join(', ') + ' ganharam mais horas, porque ficaram abaixo de 50%.' : '.') + (a.nivel !== 'nunca' && PE.temDiag(a) && !PE.jaVisto(a) ? ' E cada ciclo começa por um diagnóstico de questões de prova, sem estudar antes, para pôr o tempo onde ele rende mais.' : '')]);
     }
     if(a.periodo) fiz.push(['O seu melhor horário', T.especificidade.periodo[a.periodo]]);
-    const id2 = a.idiomaProva === 'nsei' ? 'o segundo idioma' : PE.NOME[a.idiomaProva];
+    const id2 = a.idiomaProva === 'nsei' ? 'o terceiro idioma' : PE.NOME[a.idiomaProva];
     // v6 (R5-9): só algumas matérias no plano
     const doPlano = function(s){ return !PE.noPlano0 || PE.noPlano0(a, s); };
     if(a.materias && a.materias.length) fiz.push(['As matérias do plano', 'Você escolheu estudar só ' + a.materias.map(nomeMat).join(' e ').replace(/ e (?=.* e )/g, ', ') + '. Os ciclos, as fichas, o cronograma e a rotina são só delas, e todas as suas horas também. Para somar outra matéria, basta marcá-la no formulário.']);
@@ -1128,7 +1128,7 @@
     esc0.caderno = true; if(a.flash && a.flash !== 'nao') esc0.flash = true;
     const lista = TT.lista.filter(function(t){ return esc0[t.id]; });
     const card = function(t){ return '<div class="p4-tec"><div class="p4-tec-cab"><b>' + esc(t.nome) + '</b><span>' + esc(t.grupo) + (t.fora && !/fora do m[ée]todo/i.test(t.grupo || '') ? ' · fora do método' : '') + '</span></div><p>' + esc(t.oque) + '</p><p><i>Quando:</i> ' + esc(t.quando) + '</p>' +
-      '<div class="p4-duas p4-tec-pc"><ul>' + (t.vant || []).map(function(v){ return '<li>' + esc(v) + '</li>'; }).join('') + '</ul><ul class="contra">' + (t.desv || []).map(function(v){ return '<li>' + esc(v) + '</li>'; }).join('') + '</ul></div><p class="p4-fonte">' + esc(t.fonte) + '</p></div>'; };
+      '<div class="p4-duas p4-tec-pc"><ul>' + (t.vant || []).map(function(v){ return '<li>' + esc(v) + '</li>'; }).join('') + '</ul><ul class="contra">' + (t.desv || []).map(function(v){ return '<li>' + esc(v) + '</li>'; }).join('') + '</ul></div>' + (t.fonte ? '<p class="p4-fonte">' + esc(t.fonte) + '</p>' : '') + '</div>'; };
     const folha = function(ch, i){ return (i === 0 ? titulo('As suas ferramentas', 'As técnicas do seu plano', 'O caderno é a base de todos; os flashcards entram para quem os usa; as outras são as que você escolheu no formulário. ' + esc(TT.regras)) : '<span class="p4-rot">Técnicas · continuação</span>') + ch.map(card).join(''); };
     const por = function(n){ return reparte(lista, n).map(folha); }, cabe = function(fs){ return mede(fs).every(function(h){ return h <= UTIL; }); };
     const tres = por(3); if(cabe(tres)) return tres;
@@ -1152,7 +1152,9 @@
   const cabObras = [{ t: 'Módulo' }, { t: 'Para começar' }, { t: 'Para aprofundar' }];
   function livrosModulos(a, mats){
     const B = T.biblio.modulos, com = mats.filter(function(s){ return PE.livrosDe(s).length; }); if(!com.length) return [];
-    const f = com.filter(function(s){ return temFalcon(a, s); }).length, abre = f === com.length ? B.comF : f ? B.misto : B.semF;
+    const cf = com.filter(function(s){ return temFalcon(a, s); }), sf = com.filter(function(s){ return !temFalcon(a, s); });
+    const lista = function(l){ return l.map(nomeMat).join(', ').replace(/, ([^,]*)$/, ' e $1'); };
+    const abre = !sf.length ? B.comF : !cf.length ? B.semF : B.misto.replace('{com}', lista(cf)).replace('{sem}', lista(sf));
     const obra = function(x){ return '<li><b>' + esc(x.o.t) + '</b> ' + esc([PE.autores(x.o), x.nota].filter(Boolean).join(' · ')) + '</li>'; };
     const cel = function(l){ return l.length ? '<ul class="p7-obras">' + l.map(obra).join('') + '</ul>' : '<span class="p4-dim">os da matéria inteira</span>'; };
     const out = [];

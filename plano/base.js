@@ -66,6 +66,8 @@
   // completos: temas que as unidades da Falcon já cobrem por inteiro (o resto é estimado e completado pelo material).
   // previstas: unidades que ainda não saíram; quando a de verdade é publicada, ela toma o lugar. As da ementa de História
   // Mundial entram cada uma na sua era (PE.hmPrevistas), no tamanho de hmTamanho ('tamanho' = a mediana das publicadas).
+  // o acréscimo de fábrica dos textos mais densos (pedido 30; ver PE.densa)
+  PE.DENSAS0 = { ECO: 0.25, DIR: 0.25, DIP: 0.25 };
   const EQ = window.PlanoDados.EQUACAO, RP = window.PlanoDados.RITMO_PLANO;
   PE.ADM = {
     revProntas: [30, 90],   // "Em sequência": a revisão semanal das matérias que já terminaram, em minutos (mínimo e máximo; no meio, 4% da semana)
@@ -75,6 +77,7 @@
     blocoMin: RP.bloco_min || 60,
     idiomaBlocos: RP.idioma_blocos || { basico: 4, intermediario: 3, avancado: 2, fluente: 1 },
     tetoIdiomas: RP.teto_idiomas || 0.4,
+    densas: RP.densas || Object.assign({}, PE.DENSAS0),
     hmTamanho: EQ.hm_tamanho || 'tamanho',
     t2Limites: RP.t2_limites || { calma: 60, questoes: 80 },
     edital: window.PlanoDados.catalogo.config && window.PlanoDados.catalogo.config.edital_aberto || { saiu: false, ano: 2027, publicado: null, fase1: null, fase2: null },
@@ -282,7 +285,7 @@
   PE.HOJE_PINCEL = { h: 'HB', m: 'HM', p: 'PI', g: 'GEO', c: 'ECO', d: 'DIR', i: 'DIP', l: 'LP', n: 'ING', f: 'IDI2', r: 'REV' };
   // o segundo idioma pode ser "Ainda não sei" (nsei): aí o nome e a cor vêm dos idiomas que o plano roda (PE.idiomas2)
   PE.corHoje = function(ch, a){ const s = PE.HOJE_PINCEL[ch]; return s === 'IDI2' ? PE.COR[a ? PE.idiomas2(a)[0] : 'FRA'] : PE.COR[s]; };
-  PE.nomeHoje = function(ch, a){ const s = PE.HOJE_PINCEL[ch]; return s === 'IDI2' ? (a ? PE.idiomas2(a).map(function(x){ return PE.NOME[x]; }).join(' ou ') : 'Segundo idioma') : s === 'REV' ? 'Revisão' : PE.NOME[s].split(' · ')[0]; };
+  PE.nomeHoje = function(ch, a){ const s = PE.HOJE_PINCEL[ch]; return s === 'IDI2' ? (a ? PE.idiomas2(a).map(function(x){ return PE.NOME[x]; }).join(' ou ') : 'Terceiro idioma') : s === 'REV' ? 'Revisão' : PE.NOME[s].split(' · ')[0]; };
 
   // técnicas: quem está começando recebe as do método para iniciante, pelas horas da semana
   // (regra da maquete: "comece pelo simples", Volume III, seção 2.2; a diretora pode trocar)
@@ -310,6 +313,11 @@
     const h = Math.round(w * 1.5), m = 'width:' + w + 'px;height:' + h + 'px';
     if(o.capa) return '<img class="pe-capa" src="' + esc(o.capa) + '" alt="Capa de ' + esc(o.t) + '" loading="lazy" decoding="async" style="' + m + '">';
     return '<span class="pe-capa pe-capa-tipo" style="' + m + '" role="img" aria-label="' + esc(o.t) + '"><b>' + esc(o.t) + '</b><i>' + esc((o.a || '').split(',')[0]) + '</i></span>';
+  };
+  // o aviso no alto dos livros de cada matéria (pedido 30, 14/12/2026), no Meu plano; o PDF usa os mesmos (pdf-textos, biblio.modulos)
+  PE.LIVROS_AVISO = {
+    com: 'Como você tem esta matéria na Falcon, não precisa recorrer a estes livros: as unidades da plataforma já cobrem todo o edital, com base nas bibliografias recomendadas para a prova. Se sobrar tempo e você quiser ir além, estes são bons caminhos.',
+    sem: 'Você não tem esta matéria na Falcon. Saiba que o material da Falcon, sozinho, cobre todo o edital. Se não puder ou não quiser tê-lo, vai precisar dos livros básicos mais recomendados para a prova: em cada módulo, um livro "para começar" basta.'
   };
   PE.livroDe = function(id){ return (window.PlanoDados.BIBLIO.obras || []).find(function(o){ return o.id === +id; }); };
   // ── os livros de cada módulo (etapa 7): primeiro os de começar, depois os de aprofundar ──
@@ -455,6 +463,10 @@
   // Quem já deu a volta inteira (a.ponto = 'volta') faz o diagnóstico de tudo e, em a.voltaModo, escolhe: reler só o que não
   // ficou (o padrão) ou estudar tudo de novo ('tudo'). O teste conta com as respostas do Banco de questões: sem ele, 'tudo'.
   PE.PONTO = { comeco: 'Estou começando agora', meio: 'Já venho estudando, mas ainda não fechei o edital', volta: 'Já estudei o edital inteiro pelo menos uma vez' };
+  // pedido 30 (14/12/2026): quem já vem estudando para a prova (marcou "meio" ou "volta" no passo 3; sem essa resposta, quem
+  // já estudou e fez a prova, como em PE.perfil). Só essa pessoa vê o passo "Como você estuda hoje" do formulário: quem está
+  // começando não tem uma semana de estudo para mostrar e fica só com "Sua semana"
+  PE.jaEstuda = function(a){ return !!a && (a.ponto ? a.ponto !== 'comeco' : a.nivel === 'primeira' || a.nivel === 'segunda'); };
   const FILHOS = {}, filhos = function(c){ if(!FILHOS._ok){ Object.keys(window.PlanoDados.EDITAL_SUB || {}).forEach(function(x){ const p = x.split('.').slice(0, -1).join('.'); (FILHOS[p] = FILHOS[p] || []).push(x); }); FILHOS._ok = true; } return FILHOS[c] || []; };
   PE.subtopicos = filhos;
   const media = function(l){ return l.length ? l.reduce(function(x, y){ return x + y; }, 0) / l.length : 0; };
@@ -608,8 +620,9 @@
     // v6 (R5-9): só as matérias do plano
     ['HB', 'HM', 'PI', 'GEO', 'ECO', 'DIR', 'DIP', 'LP', 'LPL'].filter(function(s){ return PE.noPlano0(a, s); }).forEach(function(s){
       const x = an[s] = PE.analise(s, a), sg = PE.SIG[s] || s;
+      // o ritmo de leitura da matéria: o da pessoa, com o acréscimo dos textos mais densos (PE.ritmoMat)
       const o = { macros: x.macros, pesos: x.pesos, vol: x.vol, unidades: x.unidades, modulos: PE.MODULOS[sg], falcon: !!a.falcon[sg], banco: a.banco,
-        material: PE.materialDe(a, s), qAntes: a.qAntes, discs: s === 'LP' || s === 'LPL' ? [] : (DISC[s] || []), discModo: modo, ult10: c10, ult5: c5, r: r, totalPar: x.totalPar };
+        material: PE.materialDe(a, s), qAntes: a.qAntes, discs: s === 'LP' || s === 'LPL' ? [] : (DISC[s] || []), discModo: modo, ult10: c10, ult5: c5, r: PE.ritmoMat(a, s), totalPar: x.totalPar };
       // v6 (D5): sem a Falcon na matéria, a fila vai pela estrutura curricular da Falcon, capítulo a capítulo
       const est = (window.PlanoDados.ESTRUTURA || {})[sg];
       if(!a.falcon[sg] && est && est.length) f[s] = M.filaEstrutura(s, Object.assign({}, o, { caps: PE.capsDe(sg) }));
@@ -776,6 +789,15 @@
 
   // peso de cada MATÉRIA dentro do ciclo (a semana): os critérios do método, cada um com o motivo
   const FAMILIAR = { eco: ['ECO'], dir: ['DIR', 'DIP'], his: ['HB', 'HM'], ri: ['PI'], letras: ['LP', 'LPL', 'RED'] };
+  // ── textos mais densos (pedido 30, 14/12/2026) ──
+  // Economia e Direito (Direito Interno e Direito Internacional Público) têm textos mais complexos e densos que os de História e
+  // Política Internacional, e o teste de ritmo é num texto de Política Internacional. O tempo de estudo do texto dessas
+  // matérias (ler e tomar notas: unidade da Falcon, capítulo pelo material, bloco pelo edital) ganha um acréscimo: 25% de
+  // fábrica (o Marcílio recomenda de 20% a 30%), que a equipe muda no painel (ritmo_do_plano.densas). Quem é da área, com a
+  // graduação concluída ou em curso (Economia para ECO, Direito para DIR e DIP), não recebe o acréscimo na matéria dela, como
+  // nos pesos. Aula e questões têm tempo próprio e não mudam. O aluno vê só o tempo; a conta fica na Sala da diretora.
+  PE.densa = function(a, s){ const sg = PE.SIG[s] || s, x = (PE.ADM.densas || PE.DENSAS0)[sg] || 0; return x > 0 && (FAMILIAR[a.formacao] || []).indexOf(sg) < 0 ? x : 0; };
+  PE.ritmoMat = function(a, s){ const x = PE.densa(a, s); return x ? Object.assign({}, a.ritmo, { par: a.ritmo.par / (1 + x) }) : a.ritmo; };
   PE.pesoManual = {};
   function pesos(a, mats){
     const ult = (a.provas || []).slice(-1)[0];

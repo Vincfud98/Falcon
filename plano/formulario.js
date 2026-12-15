@@ -13,6 +13,9 @@
   const IDS = PE.FORM_IDS = ['plano', 'texto', 'historia', 'semana', 'hoje', 'datas', 'materiais', 'jeito', 'ritmo', 'redacao', 'pedido'];
   // os títulos dos passos, na ordem e com as mesmas palavras da tela (o PDF e a Sala citam por eles)
   PE.FORM_TITULOS = IDS.map(function(id, i){ return { id: id, titulo: PASSOS[i][0] }; });
+  // os passos que a pessoa vê, pelo índice em IDS (pedido 30: "Como você estuda hoje" só para quem já vem estudando)
+  const visivel = function(a, i){ return IDS[i] !== 'hoje' || PE.jaEstuda(a); };
+  const passosDe = PE.FORM_PASSOS = function(a){ return IDS.map(function(id, i){ return i; }).filter(function(i){ return visivel(a, i); }); };
   PE.irForm = function(id){ ST.form = Math.max(0, IDS.indexOf(id)); PE.ir('form'); };
   const TODAS = ['HB', 'HM', 'PI', 'GEO', 'ECO', 'DIR', 'DIP', 'LP', 'ING', 'ESP', 'FRA'];
   const curto = function(s){ return PE.NOME[s].split(' · ')[0]; };
@@ -163,17 +166,20 @@
 
   PE.TELAS.form = function(el){
     const R0 = rasc(); if(R0 && !R0.muda.length) delete ST.rasc[ST.persona];   // rascunho sem mudança: começa limpo, do plano de agora
-    const a = A(), n = ST.form, andando = emAndamento(PE.A());
+    const a = A(), andando = emAndamento(PE.A());
+    // o passo que sumiu (a pessoa marcou que está começando) dá lugar ao seguinte
+    if(!visivel(a, ST.form)){ ST.form = Math.min(IDS.length - 1, ST.form + 1); PE.marcaPasso(); }
+    const n = ST.form, vis = passosDe(a), pos = vis.indexOf(n);
     const ped = a.pedido || {};
     let h = '<div class="pe-page"><div class="s-label">Plano de estudos</div><div class="pe-form-cab"><h1 class="s-title">Formulário</h1><span class="pe-salvo" id="peSalvo" role="status">' + PE.salvoTxt() + '</span></div>' +
       (ped.status === 'reaberto' ? '<div class="pe-aviso at" style="margin-bottom:1.4rem"><div><b>A diretora pedagógica reabriu o seu formulário' + (ped.reabertoEm ? ' em ' + PE.dataCurta(ped.reabertoEm) : '') + '.</b>' + (ped.notaReab ? ' Nota da Andrea: "' + esc(ped.notaReab) + '"' : '') + ' Está tudo preenchido como você deixou: mude o que precisar e peça de novo no último passo.</div></div>' : '') +
       (andando && ped.status !== 'reaberto' ? '<p class="pe-mini pe-andando">O seu plano já está em andamento. Mude a resposta que quiser: <b>nada reinicia</b>. O que você já fez fica, e a mudança vale a partir de hoje.</p>' : '') +
       '<div class="pe-form"><nav class="pe-passos">' +
-      PASSOS.map(function(p, i){ return '<button class="pe-passo' + (i === n ? ' on' : i < n ? ' ok' : '') + '" data-acao="passo" data-v="' + i + '"><i>' + (i < n ? PE.CHECK : i + 1) + '</i><span>' + p[0] + '<small>' + p[1] + '</small></span></button>'; }).join('') +
+      vis.map(function(i, k){ const p = PASSOS[i]; return '<button class="pe-passo' + (i === n ? ' on' : k < pos ? ' ok' : '') + '" data-acao="passo" data-v="' + i + '"><i>' + (k < pos ? PE.CHECK : k + 1) + '</i><span>' + p[0] + '<small>' + p[1] + '</small></span></button>'; }).join('') +
       '</nav><div class="pe-fcard">' + ETAPA[IDS[n]](a) + aberto(a, IDS[n]) + faixaMuda() +
-      '<div class="pe-fnav">' + (n > 0 ? '<button class="btn-ghost" data-acao="passo" data-v="' + (n - 1) + '">Voltar</button>' : '<span></span>') +
+      '<div class="pe-fnav">' + (pos > 0 ? '<button class="btn-ghost" data-acao="passo" data-v="' + vis[pos - 1] + '">Voltar</button>' : '<span></span>') +
       '<span class="pe-mini">' + (andando ? 'Dá para mudar qualquer resposta: o plano segue de onde você está.' : 'Dá para voltar a qualquer passo: o plano se refaz sozinho.') + '</span>' +
-      (n < PASSOS.length - 1 ? '<button class="btn-primary" data-acao="passo" data-v="' + (n + 1) + '">Continuar</button>' : '<span></span>') + '</div></div></div></div>';
+      (pos < vis.length - 1 ? '<button class="btn-primary" data-acao="passo" data-v="' + vis[pos + 1] + '">Continuar</button>' : '<span></span>') + '</div></div></div></div>';
     el.innerHTML = h;
     if(IDS[n] === 'semana') ligaGrade('grade', 'grade');
     if(IDS[n] === 'hoje') ligaGrade('gradeHoje', 'hoje');
@@ -183,7 +189,7 @@
     if(IDS[n] === 'ritmo') ligaLeitura();
   };
   PE.ACOES.passo = function(b){ ST.form = +b.dataset.v; PE.marcaPasso(); PE.render(); window.scrollTo(0, 0); };
-  const cab = function(t, txt){ return '<span class="s-label">Passo ' + (ST.form + 1) + ' de ' + PASSOS.length + '</span><h2>' + t + '</h2>' + (txt ? '<p class="pe-lead">' + txt + '</p>' : ''); };
+  const cab = function(t, txt){ const vis = passosDe(A()); return '<span class="s-label">Passo ' + (vis.indexOf(ST.form) + 1) + ' de ' + vis.length + '</span><h2>' + t + '</h2>' + (txt ? '<p class="pe-lead">' + txt + '</p>' : ''); };
   const op = function(acao, v, on, txt, sub){ return '<button class="pe-op' + (on ? ' on' : '') + '" data-acao="' + acao + '" data-v="' + v + '" aria-pressed="' + !!on + '">' + txt + (sub ? '<small>' + sub + '</small>' : '') + '</button>'; };
   const bloco = function(titulo, dica, corpo){ return '<section class="pe-fbloco"><h3>' + titulo + '</h3>' + (dica ? '<p class="pe-mini" style="margin:-.2rem 0 .8rem">' + dica + '</p>' : '') + corpo + '</section>'; };
   const caixa = function(acao, v, on, txt){ return '<label class="pe-caixa"><input type="checkbox" data-muda="' + acao + '" data-v="' + v + '"' + (on ? ' checked' : '') + '><span>' + txt + '</span></label>'; };
@@ -340,7 +346,7 @@
     grade: ['Sua semana', function(v){ const e = v.reduce(function(t, g){ return t + PE.gradeMin(g); }, 0), w = v.reduce(function(t, g){ return t + PE.gradeMin(g, 'w'); }, 0); return [e ? hm(e) + ' de estudo' : '', w ? hm(w) + ' de trabalho' : ''].filter(Boolean).join(' e '); }],
     periodo: ['Rende mais', function(v){ return ROT.periodo[v].toLowerCase(); }], questoesPrep: ['Questões', function(v){ return { objetivas: 'objetivas', discursivas: 'discursivas', ambas: 'objetivas e discursivas', poucas: 'poucas', nao: 'não faz' }[v]; }],
     feriadosModo: ['Estuda nos feriados', simNao], flash: ['Flashcards', function(v){ return NOME_FLASH[v]; }], modo: ['Jeito', function(v){ return v === 'integrado' ? 'todas as matérias na semana' : v === 'sequencia' ? 'em sequência' : 'em ciclos'; }],
-    correcao: ['Correção profissional', simNao], idiomaProva: ['Idioma adicional', function(v){ return ROT.idiomaProva[v].toLowerCase(); }],
+    correcao: ['Correção profissional', simNao], idiomaProva: ['Terceiro idioma', function(v){ return ROT.idiomaProva[v].toLowerCase(); }],
     provas: ['Provas', function(v){ return v.map(function(p){ return 'CACD ' + p.ano; }).join(', '); }], datas: ['Datas', function(v){ return v.map(function(d){ return d.nome + ' (' + PE.dataCurta(d.de) + (d.ate !== d.de ? ' a ' + PE.dataCurta(d.ate) : '') + ')'; }).join(', '); }],
     cursos: ['Cursos', function(v){ return v.map(function(c){ const r = c.ref ? refC(c.ref) : null; return r ? r.empresa + ' · ' + (c.mats || r.mats).map(curto).join(', ') : c.livre; }).join('; '); }],
     livros: ['Livros', function(v){ return v.map(function(l){ const o = l.id ? PE.livroDe(l.id) : null; return o ? o.t : l.livre; }).join('; '); }]
@@ -363,17 +369,8 @@
   }
   const semAcento = function(s){ return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); };
   const dentroDe = function(frase, t){ return !!t && (' ' + frase + ' ').indexOf(' ' + t + ' ') >= 0; };
-  const nomeCurto = function(s){ return semAcento(s).split(' ').slice(0, 2).join(' '); };
-  // o curso da lista da equipe que a pessoa citou: pela empresa ou pelo professor, com as matérias que ela disse
-  function achaCurso(c){
-    const n = semAcento(c.nome), soEmpresa = function(e){ const fora = /\b(cacd|curso|cursos|concursos|online|instituto)\b/g, p = /\(([^)]+)\)/.exec(e); return [semAcento(e.replace(/\([^)]*\)/, '')).replace(fora, '').trim(), p ? semAcento(p[1]) : '', nomeCurto(e)].filter(function(x){ return x.length > 3 && ['curso cacd', 'cacd ingles'].indexOf(x) < 0; }); };
-    const daEmpresa = PE.ADM.cursos.filter(function(r){ return soEmpresa(r.empresa).some(function(x){ return dentroDe(n, x); }); });
-    const L = daEmpresa.length ? daEmpresa : PE.ADM.cursos.filter(function(r){ return r.tipo === 'materia' && String(r.prof || '').split(/,| e /).some(function(x){ return nomeCurto(x).indexOf(' ') > 0 && dentroDe(n, nomeCurto(x)); }); });
-    const cobre = function(r){ return r.mats.length && c.mats.every(function(s){ return r.mats.indexOf(s) >= 0; }); }, por = function(x, y){ return x.mats.length - y.mats.length; };
-    const um = L.filter(function(r){ return r.tipo === 'materia' && cobre(r); }).sort(por)[0] || L.filter(cobre).sort(function(x, y){ return (y.principal ? 1 : 0) - (x.principal ? 1 : 0) || por(x, y); })[0];
-    if(!um) return { livre: c.nome, mats: c.mats.slice() };
-    return um.mats.length === c.mats.length || um.tipo === 'materia' ? { ref: um.id } : { ref: um.id, mats: um.mats.filter(function(s){ return c.mats.indexOf(s) >= 0; }) };
-  }
+  // o curso que a pessoa citou entra como ela escreveu, com as matérias que ela disse (pedido 30: não há mais lista de cursos)
+  const cursoDoTexto = function(c){ return { livre: c.nome, mats: c.mats.slice() }; };
   // o livro do banco de bibliografia: o título inteiro no que ela escreveu (com o autor, quando há dois iguais), ou o autor que só tem um
   function achaLivro(l){
     const n = semAcento(l.nome), T = window.PlanoDados.BIBLIO.obras, daMat = function(o){ return o.m.some(function(s){ return l.mats.indexOf(s) >= 0; }); };
@@ -403,7 +400,7 @@
     if(a.nivel !== 'nunca'){ lista('provas', (r.provas || []).filter(function(y){ return PE.PROVA[y]; }).map(function(y){ return PE.normalizaProva({ ano: y, modo: 'mat_ce', linhas: {} }); }), function(x, y){ return +x.ano === +y.ano; }); (a.provas || []).sort(function(x, z){ return x.ano - z.ano; }); }
     if(r.horas){ const g = autoGrade(r.horas); if(/[^.]/.test(g.join(''))) val('grade', g); }
     lista('datas', (r.datas || []).map(function(x){ return { de: x.de, ate: x.ate, nome: x.nome, anual: !!x.anual }; }), function(x, y){ return x.de === y.de && x.ate === y.ate; });
-    lista('cursos', (r.cursos || []).map(achaCurso).filter(function(x){ const q = x.ref ? refC(x.ref) : null; return !q || !marcado(a, q); }), function(x, y){ return x.ref ? x.ref === y.ref : semAcento(x.livre) === semAcento(y.livre); });
+    lista('cursos', (r.cursos || []).map(cursoDoTexto), function(x, y){ const n = function(c){ const q = c.ref ? refC(c.ref) : null; return semAcento(q ? q.curso : c.livre); }; return n(x) === n(y); });
     lista('livros', (r.livros || []).map(achaLivro), function(x, y){ return x.id ? String(x.id) === String(y.id) : semAcento(x.livre) === semAcento(y.livre); });
     a.auto = { c: JSON.parse(JSON.stringify(c)), add: add, ficou: ficou, conferir: (d.conferir || []).slice(0, 3), restam: d.restam == null ? null : d.restam };
     return Object.keys(c).length + Object.keys(add).length;
@@ -734,11 +731,6 @@
     h += gradeHtml('gradeHoje', x.grade, PE.ordemSemana(a), function(c){ return PE.corHoje(c, a); });
     const tot = {}; x.grade.forEach(function(g){ g.split('').forEach(function(c){ if(c !== '.') tot[c] = (tot[c] || 0) + 30; }); });
     if(Object.keys(tot).length) h += '<div class="pe-preenche" style="margin-top:.8rem">' + Object.keys(tot).map(function(c){ return '<span><i class="pe-bola" style="background:' + PE.corHoje(c, a) + '"></i>' + esc(PE.nomeHoje(c, a)) + ': <b>' + hm(tot[c]) + '</b></span>'; }).join('') + '</div>';
-    // ponto 14, com as palavras do dono: as duas primeiras podem ir juntas (eram caixas na v3); as duas últimas são sozinhas
-    const q = a.questoesPrep, obj = q === 'objetivas' || q === 'ambas', disc = q === 'discursivas' || q === 'ambas';
-    h += bloco('Você faz questões durante a preparação?', 'Pode marcar as duas primeiras juntas. A resposta muda o bloco de questões no fim de cada unidade, e a diretora vê o que você marcou.',
-      '<div class="pe-ops">' + op('questoesPrep', 'objetivas', obj, ROT.questoesPrep.objetivas) + op('questoesPrep', 'discursivas', disc, ROT.questoesPrep.discursivas) +
-      op('questoesPrep', 'poucas', q === 'poucas', ROT.questoesPrep.poucas) + op('questoesPrep', 'nao', q === 'nao', ROT.questoesPrep.nao) + '</div>' + efeitoQuestoes(a));
     return h;
   };
   // o que a resposta muda no plano (decisão do dono, 11/12: quem não faz questões começa pelos itens de provas
@@ -844,50 +836,15 @@
     PE.recalcular(null, true);
   };
 
-  // ── 6. materiais: Falcon, cursos do mercado (por empresa, sem link de ninguém) e livros da bibliografia ──
+  // ── 6. materiais: Falcon, cursos de fora e livros da bibliografia ──
+  // Pedido 30 (14/12/2026): sem a lista de cursos do mercado nem nome de professor (a equipe não quer fazer propaganda de
+  // outros cursos). A pessoa escreve o curso dela; os que vieram da lista antiga (c.ref) continuam com o nome que tinham.
   const refC = function(id){ return PE.ADM.cursos.find(function(x){ return x.id === id; }); };
   const matsDe = function(c){ const r = c.ref ? refC(c.ref) : null; return c.mats || (r ? r.mats : []); };
-  // as empresas, com o parceiro no topo e o resto em ordem alfabética
-  function empresas(){
-    const g = {};
-    PE.ADM.cursos.forEach(function(c){ (g[c.empresa] = g[c.empresa] || []).push(c); });
-    const parc = function(n){ return g[n].some(function(c){ return c.parceiro; }) ? 1 : 0; };
-    return Object.keys(g).sort(function(x, y){ return (parc(y) - parc(x)) || x.localeCompare(y, 'pt'); }).map(function(n){ return { nome: n, linhas: g[n], parceiro: !!parc(n) }; });
-  }
-  // a matéria já está num combo marcado da mesma empresa?
-  function noCombo(a, r){
-    return (a.cursos || []).some(function(c){ const x = c.ref ? refC(c.ref) : null; return x && x.tipo === 'combo' && x.empresa === r.empresa && r.mats.every(function(s){ return matsDe(c).indexOf(s) >= 0; }); });
-  }
-  const marcado = function(a, r){ return (a.cursos || []).some(function(c){ return c.ref === r.id; }) || (r.tipo === 'materia' && noCombo(a, r)); };
-  const TIPO_ROT = { combo: 'combo', plataforma: 'sem aulas' };
-  function linhaCurso(a, r){
-    const dentro = r.tipo === 'materia' && noCombo(a, r);
-    return '<li class="pe-emp-li' + (r.tipo === 'materia' ? ' mat' : '') + '"><label class="pe-caixa"><input type="checkbox" data-muda="cursoMarca" data-v="' + r.id + '"' + (marcado(a, r) ? ' checked' : '') + '>' +
-      '<span><span class="pe-emp-tag">' + (r.tipo === 'materia' ? r.mats.join(' + ') : TIPO_ROT[r.tipo]) + '</span>' + esc(r.curso) +
-      (r.prof && r.tipo === 'materia' ? ' <span class="pe-mini">· ' + esc(r.prof) + '</span>' : '') +
-      (r.tipo !== 'materia' && r.mats.length ? ' <span class="pe-mini">· ' + (r.mats.length === TODAS.length ? 'todas as matérias' : r.mats.join(', ')) + '</span>' : '') +
-      (r.nota ? ' <span class="pe-mini">· ' + esc(r.nota) + '</span>' : '') + (dentro ? ' <span class="pe-mini pe-verde">· no combo que você marcou</span>' : '') + '</span></label></li>';
-  }
-  function blocoEmpresa(a, e, q){
-    const prin = e.linhas.find(function(x){ return x.principal; }), casa = function(x){ return !q || (e.nome + ' ' + x.curso + ' ' + x.prof + ' ' + x.mats.map(function(s){ return s + ' ' + PE.NOME[s]; }).join(' ')).toLowerCase().indexOf(q) >= 0; };
-    const nomeCasa = q && e.nome.toLowerCase().indexOf(q) >= 0, linhas = e.linhas.filter(function(x){ return x !== prin && (nomeCasa || casa(x)); });
-    if(q && !nomeCasa && !linhas.length && !(prin && casa(prin))) return '';
-    const usa = e.linhas.some(function(x){ return marcado(a, x); }), aberta = !!q || usa || (ST.empAberta || {})[e.nome];
-    const ordem = function(x){ return x.tipo === 'combo' ? -2 : x.tipo === 'plataforma' ? -1 : TODAS.indexOf(x.mats[0]); };
-    linhas.sort(function(x, y){ return ordem(x) - ordem(y); });
-    const sub = prin ? (prin.tipo === 'plataforma' ? 'plataforma de questões e mentoria, sem aulas: não conta como curso de nenhuma matéria' : 'marcar a empresa marca o combo ' + prin.curso + ' (' + (prin.mats.length === TODAS.length ? 'todas as matérias' : prin.mats.join(', ')) + ')')
-      : e.linhas[0].quem === 'professor' ? 'professor' : 'só ' + Array.from(new Set([].concat.apply([], e.linhas.map(function(x){ return x.mats; })))).map(curto).join(', ');
-    let h = '<div class="pe-emp' + (aberta ? ' aberta' : '') + (e.parceiro ? ' parceiro' : '') + '"><div class="pe-emp-h">' +
-      (linhas.length ? '<button class="pe-emp-seta" data-acao="empAbre" data-v="' + esc(e.nome) + '" aria-expanded="' + aberta + '" aria-label="' + (aberta ? 'Recolher' : 'Abrir') + ' os cursos de ' + esc(e.nome) + '">' + SVG_SETA + '</button>' : '<span class="pe-emp-seta"></span>') +
-      (prin ? '<label class="pe-caixa pe-emp-nome"><input type="checkbox" data-muda="cursoMarca" data-v="' + prin.id + '"' + (marcado(a, prin) ? ' checked' : '') + '><span><b>' + esc(e.nome) + '</b><span class="pe-mini">' + esc(sub) + '</span></span></label>'
-        : '<div class="pe-emp-nome"><b>' + esc(e.nome) + '</b><span class="pe-mini">' + esc(sub) + '</span></div>') +
-      (e.parceiro ? '<span class="pe-tag ok">Parceiro</span>' : '') + '<span class="pe-mini pe-emp-n">' + e.linhas.length + (e.linhas.length === 1 ? ' curso' : ' cursos') + '</span></div>';
-    if(aberta && linhas.length) h += '<ul class="pe-emp-l">' + linhas.map(function(x){ return linhaCurso(a, x); }).join('') + '</ul>';
-    return h + '</div>';
-  }
   // o cartão do curso que a pessoa marcou: nome no plano, o link dela (atalho) e a capa
   function cartaoCurso(a, c, i){
-    const r = c.ref ? refC(c.ref) : null, base = r ? r.mats : c.mats || [], usa = matsDe(c), ed = ST.cursoEdita === i, nome = c.nome || (r ? r.curso : c.livre);
+    // o curso escrito pela pessoa mostra todas as matérias (antes, a desmarcada sumia do cartão e não voltava); o da lista antiga, as dele
+    const r = c.ref ? refC(c.ref) : null, base = r ? r.mats : TODAS, usa = matsDe(c), ed = ST.cursoEdita === i, nome = c.nome || (r ? r.curso : c.livre);
     let h = '<li class="pe-meu"><span class="pe-meu-capa' + (c.capa ? ' tem' : '') + '"' + (c.capa ? ' style="background-image:url(' + PE.cssUrl(c.capa) + ')"' : '') + '>' + (c.capa ? '' : esc((r ? r.empresa : nome).slice(0, 2))) + '</span><div class="pe-grow">' +
       '<b>' + esc(nome) + '</b> <span class="pe-mini">· ' + esc(r ? r.empresa : 'escrito por você') + '</span>' +
       (base.length ? '<div class="pe-ops pe-ops-mini">' + base.map(function(s){ return '<button class="pe-chip' + (usa.indexOf(s) >= 0 ? ' on' : '') + '" data-acao="cursoMat" data-v="' + i + '|' + s + '">' + s + '</button>'; }).join('') + '<span class="pe-mini">as matérias em que você usa o curso</span></div>'
@@ -904,16 +861,12 @@
     let h = cab('Seus materiais', 'O que você tem da Falcon entra com as unidades. O resto entra pela estrutura da Falcon, capítulo por capítulo, e você estuda pelo curso ou pelo livro que indicar aqui.');
     h += bloco('Na Falcon', 'Já vem marcado o que você tem. Desmarque a matéria que você prefere estudar por outro material.', '<div class="pe-ops">' + PE.MATS.map(function(s){ return op('falcon', s, !!a.falcon[s], curto(s)); }).join('') + op('banco', '1', !!a.banco, 'Banco de questões', 'todas as provas, por tema') + '</div>');
     h += bloco('Por onde você estuda cada matéria', 'Marque a Falcon acima e veja a matéria mudar de lugar.', PE.FORM_PROFUNDIDADE(a));
-    // cursos
-    let cu = (a.cursos || []).length ? '<span class="pe-rot">Os seus cursos</span><ul class="pe-lista pe-meus">' + a.cursos.map(function(c, i){ return cartaoCurso(a, c, i); }).join('') + '</ul>' : '<p class="pe-mini">Nenhum curso de fora.</p>';
-    const q = (ST.buscaCurso || '').toLowerCase().trim();
-    const lista = empresas().map(function(e){ return blocoEmpresa(a, e, q); }).filter(Boolean);
-    cu += '<div class="pe-busca"><div class="input-group">' + SVG_BUSCA + '<input class="input" id="buscaCurso" data-muda="buscaCurso" value="' + esc(ST.buscaCurso || '') + '" placeholder="Procure por empresa, professor, curso ou matéria (ex.: Clipping, Goyena, Economia)"></div>' +
-      '<div class="pe-emps">' + (lista.join('') || '<p class="pe-mini" style="padding:.8rem 0">Nenhum curso com esse nome. Escreva o seu abaixo.</p>') + '</div></div>';
-    cu += '<div class="pe-livre"><span class="pe-rot">Não achou? Escreva o seu</span><div class="pe-duas"><input class="pe-in" id="cursoLivre" placeholder="Nome do curso e da empresa"><input class="pe-in" id="cursoLink" placeholder="Seu atalho para o curso (opcional)"></div>' +
+    // cursos: a pessoa escreve o dela (nome, matérias e, se quiser, o atalho); o cartão do curso aceita nome, atalho e capa
+    let cu = (a.cursos || []).length ? '<ul class="pe-lista pe-meus">' + a.cursos.map(function(c, i){ return cartaoCurso(a, c, i); }).join('') + '</ul>' : '<p class="pe-mini">Nenhum curso de fora.</p>';
+    cu += '<div class="pe-livre"><span class="pe-rot">' + ((a.cursos || []).length ? 'Mais um curso' : 'Escreva o seu curso') + '</span><div class="pe-duas"><input class="pe-in" id="cursoLivre" placeholder="Nome do curso e de quem dá"><input class="pe-in" id="cursoLink" placeholder="Seu atalho para o curso (opcional)"></div>' +
       '<div class="pe-ops pe-ops-mini" style="margin-top:.6rem">' + TODAS.map(function(s){ return '<button class="pe-chip' + ((ST.matsLivre || []).indexOf(s) >= 0 ? ' on' : '') + '" data-acao="matLivre" data-v="' + s + '">' + s + '</button>'; }).join('') + '</div>' +
       '<div class="pe-acts" style="margin-top:.6rem"><button class="btn-secondary btn-sm" data-acao="poeLivre">Adicionar o curso</button></div></div>';
-    h += bloco('Cursos de fora', 'Marque a empresa para marcar o combo inteiro, ou abra a lista e marque só as matérias que você tem. A lista é cuidada pela equipe da Falcon.', cu);
+    h += bloco('Cursos de fora', 'Escreva o nome do curso e marque as matérias em que você o usa. Ele entra no seu plano, na ficha de cada matéria e no PDF.', cu);
     // livros
     let lv = (a.livros || []).length ? '<ul class="pe-livros">' + a.livros.map(function(l, i){
       const o = l.id ? PE.livroDe(l.id) : null;
@@ -945,38 +898,12 @@
   const foco = function(id){ const i = PE.$('#' + id); if(i){ i.focus(); i.setSelectionRange(i.value.length, i.value.length); } };
   PE.ACOES.falcon = function(b){ const a = A(); a.falcon = Object.assign({}, a.falcon); a.falcon[b.dataset.v] = !a.falcon[b.dataset.v]; PE.A()._falconEscolheu = true; refaz(); };
   PE.ACOES.banco = function(){ const a = A(); a.banco = !a.banco; a._bancoEscolheu = true; refaz(); };
-  PE.ACOES.buscaCurso = function(b){ ST.buscaCurso = b.value; const y = window.scrollY; PE.render(); window.scrollTo(0, y); foco('buscaCurso'); };
   PE.ACOES.buscaLivro = function(b){ ST.buscaLivro = b.value; const y = window.scrollY; PE.render(); window.scrollTo(0, y); foco('buscaLivro'); };
-  PE.ACOES.empAbre = function(b){ ST.empAberta = ST.empAberta || {}; ST.empAberta[b.dataset.v] = !ST.empAberta[b.dataset.v]; const y = window.scrollY; PE.render(); window.scrollTo(0, y); };
-  // marcar e desmarcar: a empresa (combo principal), outro combo, uma plataforma ou o curso de uma matéria
-  PE.ACOES.cursoMarca = function(b){
-    const a = A(), r = refC(b.dataset.v), L = a.cursos = a.cursos || [], meu = L.findIndex(function(c){ return c.ref === r.id; });
-    if(r.tipo !== 'materia'){
-      if(meu >= 0) L.splice(meu, 1);
-      else {
-        L.push({ ref: r.id });
-        // as matérias que o combo já cobre deixam de ser linhas soltas
-        if(r.tipo === 'combo') a.cursos = L.filter(function(c){ const x = c.ref ? refC(c.ref) : null; return !(x && x.tipo === 'materia' && x.empresa === r.empresa && x.mats.every(function(s){ return r.mats.indexOf(s) >= 0; })); });
-      }
-    } else if(meu >= 0) L.splice(meu, 1);
-    else if(noCombo(a, r)){
-      // a matéria estava dentro de um combo: sai só ela (o combo fica com as outras)
-      a.cursos = L.filter(function(c){
-        const x = c.ref ? refC(c.ref) : null; if(!(x && x.tipo === 'combo' && x.empresa === r.empresa)) return true;
-        c.mats = matsDe(c).filter(function(s){ return r.mats.indexOf(s) < 0; }); return c.mats.length > 0;
-      });
-    } else {
-      // a matéria cabe num combo marcado da mesma empresa (que estava sem ela): volta para o combo
-      const cb = L.find(function(c){ const x = c.ref ? refC(c.ref) : null; return x && x.tipo === 'combo' && x.empresa === r.empresa && r.mats.every(function(s){ return x.mats.indexOf(s) >= 0; }); });
-      if(cb){ const x = refC(cb.ref), m = matsDe(cb).concat(r.mats.filter(function(s){ return matsDe(cb).indexOf(s) < 0; })); cb.mats = m.length === x.mats.length ? undefined : x.mats.filter(function(s){ return m.indexOf(s) >= 0; }); if(!cb.mats) delete cb.mats; }
-      else L.push({ ref: r.id });
-    }
-    refaz();
-  };
   PE.ACOES.cursoMat = function(b){
     const v = b.dataset.v.split('|'), c = A().cursos[+v[0]];
     const l = matsDe(c).slice(), i = l.indexOf(v[1]); if(i >= 0) l.splice(i, 1); else l.push(v[1]);
-    c.mats = l; refaz();
+    if(!l.length){ PE.toast('O curso fica com pelo menos uma matéria. Para tirar o curso, use Remover.'); return; }
+    c.mats = TODAS.filter(function(s){ return l.indexOf(s) >= 0; }); refaz();
   };
   PE.ACOES.cursoEdita = function(b){ ST.cursoEdita = ST.cursoEdita === +b.dataset.v ? null : +b.dataset.v; const y = window.scrollY; PE.render(); window.scrollTo(0, y); };
   PE.ACOES.cursoCampo = function(b){
@@ -1023,7 +950,7 @@
   ETAPA.jeito = function(a){
     let h = cab('Como você estuda');
     const ub = PE.CICLOS.filter(function(c){ return !c.final; });
-    const txtUb = ub.map(function(c){ return 'ciclo ' + c.n + ' com ' + c.mats.map(nomeCiclo).join(', '); }).join('; ') + '; e a reta final. Português, inglês e o seu segundo idioma em todos';
+    const txtUb = ub.map(function(c){ return 'ciclo ' + c.n + ' com ' + c.mats.map(nomeCiclo).join(', '); }).join('; ') + '; e a reta final. Português, inglês e o seu terceiro idioma em todos';
     let ci = '<div class="pe-tres">' + op('modo', 'ciclos', a.modo === 'ciclos', 'Em ciclos', 'um grupo de matérias por vez, com a revisão do grupo no fim') + op('modo', 'sequencia', a.modo === 'sequencia', 'Em sequência', '2, 3 ou 4 matérias por vez: uma termina, e a próxima da fila entra') + op('modo', 'integrado', a.modo === 'integrado', 'Integrado', 'todas as matérias na mesma semana, com um simulado a cada 4 semanas, e a reta final no fim') + '</div>';
     if(a.modo === 'ciclos'){
       const cm = a.ciclosModo || 'ubique';
@@ -1054,12 +981,18 @@
       op('discModo', 'redigir', dm === 'redigir', 'Brainstorm e texto inteiro', 'o texto inteiro, no tempo da prova, logo depois do brainstorm') + '</div>' +
       '<div class="field" style="margin-top:1rem"><label class="label">Você tem correção profissional das suas discursivas?</label><div class="pe-ops">' + op('correcao', 'sim', co === 'sim', ROT.correcao.sim) + op('correcao', 'nao', co === 'nao', ROT.correcao.nao) + '</div>' +
       '<span class="field-help">Sem correção, o plano põe a autocorreção comparada: você compara o seu texto com o padrão de resposta da banca, ponto por ponto.</span></div>');
+    // ponto 14, com as palavras do dono (pedido 30: veio do passo "Como você estuda hoje", que quem está começando não vê; a resposta
+    // muda o plano de todos): as duas primeiras podem ir juntas (eram caixas na v3); as duas últimas são sozinhas
+    const q = a.questoesPrep, obj = q === 'objetivas' || q === 'ambas', disc = q === 'discursivas' || q === 'ambas';
+    h += bloco('Você faz questões durante a preparação?', 'Pode marcar as duas primeiras juntas. A resposta muda o bloco de questões no fim de cada unidade, e a diretora vê o que você marcou.',
+      '<div class="pe-ops">' + op('questoesPrep', 'objetivas', obj, ROT.questoesPrep.objetivas) + op('questoesPrep', 'discursivas', disc, ROT.questoesPrep.discursivas) +
+      op('questoesPrep', 'poucas', q === 'poucas', ROT.questoesPrep.poucas) + op('questoesPrep', 'nao', q === 'nao', ROT.questoesPrep.nao) + '</div>' + efeitoQuestoes(a));
     h += bloco('Questões antes de ler', 'A ordem da unidade não muda: é só um lembrete na tarefa de leitura.', '<div class="pe-ops">' + op('qAntesF', '1', a.qAntes, 'Quero o lembrete', 'passar os olhos nas questões antes de ler') + op('qAntesF', '0', !a.qAntes, 'Sem lembrete') + '</div>');
     // técnicas
     const T = window.PlanoDados.TECNICAS, novato = a.nivel === 'nunca', pad = novato ? PE.tecnicasPadrao(a) : null;
     if(novato && !a._tecEscolheu) a.tecnicas = Object.assign({}, pad, a.tecnicas.pomodoro ? { pomodoro: true } : {});
     let tc = (novato ? '<div class="pe-aviso" style="margin-bottom:1rem"><div><b>Você está começando: a plataforma já escolheu por você,</b> pelas horas da sua semana (' + hm(PE.horasSemana(a) * 60) + '). Pode trocar agora ou depois, em Ajustar o plano.</div></div>' : '') +
-      '<p class="pe-mini" style="margin:0 0 .8rem">' + esc(T.regras) + ' <span class="pe-fonte">(' + esc(T.regrasFonte) + ')</span></p>';
+      '<p class="pe-mini" style="margin:0 0 .8rem">' + esc(T.regras) + (T.regrasFonte ? ' <span class="pe-fonte">(' + esc(T.regrasFonte) + ')</span>' : '') + '</p>';
     const grupos = []; T.lista.forEach(function(t){ if(grupos.indexOf(t.grupo) < 0) grupos.push(t.grupo); });
     tc += grupos.map(function(g){
       return '<div class="pe-tec-g"><span class="pe-rot">' + esc(g) + '</span>' + T.lista.filter(function(t){ return t.grupo === g; }).map(function(t){
@@ -1067,7 +1000,7 @@
         return '<div class="pe-tec' + (usa ? ' usa' : '') + (aberta ? ' aberta' : '') + '"><div class="pe-tec-h"><button class="pe-tec-nome" data-acao="tecAbre" data-v="' + t.id + '" aria-expanded="' + aberta + '">' + SVG_SETA + esc(t.nome) + (t.fora ? ' <span class="chip chip-warn">fora do método</span>' : '') + '</button>' +
           '<button class="pe-tec-usa" data-acao="tecnica" data-v="' + t.id + '" aria-pressed="' + usa + '">' + (usa ? PE.CHECK + ' Uso' : 'Usar') + '</button></div>' +
           (aberta ? '<div class="pe-tec-b"><p>' + esc(t.oque) + '</p><p><b>Quando:</b> ' + esc(t.quando) + '</p><div class="pe-duas"><div><span class="pe-rot pe-verde">Vantagens</span><ul>' + t.vant.map(function(x){ return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>' +
-            '<div><span class="pe-rot pe-ambar">Desvantagens</span><ul>' + t.desv.map(function(x){ return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div></div><p class="pe-fonte">Fonte: ' + esc(t.fonte) + '</p></div>' : '') + '</div>';
+            '<div><span class="pe-rot pe-ambar">Desvantagens</span><ul>' + t.desv.map(function(x){ return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div></div>' + (t.fonte ? '<p class="pe-fonte">Fonte: ' + esc(t.fonte) + '</p>' : '') + '</div>' : '') + '</div>';
       }).join('') + '</div>';
     }).join('');
     h += bloco('Técnicas', 'Clique no nome para ver como funciona, com vantagens e desvantagens. Marque as que você usa.', tc);
@@ -1284,7 +1217,7 @@
     refaz(); window.scrollTo(0, 0);
   }
 
-  // ── 9. idiomas e redação (v5): o idioma adicional e o nível primeiro; depois os exercícios, um por vez ──
+  // ── 9. idiomas e redação (v5): o terceiro idioma (pedido 30: não "idioma adicional", que parecia opcional) e o nível primeiro; depois os exercícios, um por vez ──
   // Os temas e os textos são de provas reais (dados-redacao.js); a correção usa o padrão de resposta.
   const BANDEIRA = {
     BR: '<svg viewBox="0 0 28 20" width="28" height="20" aria-hidden="true"><rect width="28" height="20" rx="2" fill="#2e8b57"/><path d="M14 3 25 10 14 17 3 10z" fill="#e8c547"/><circle cx="14" cy="10" r="4.2" fill="#2b4a8b"/></svg>',
@@ -1440,7 +1373,7 @@
     const r = a.redacao = a.redacao || { feito: false, niveis: {}, textos: {} };
     r.textos = r.textos || {}; r.niveis = r.niveis || {};
     buscaCorrecoes(a);
-    let h = cab('Idiomas e redação', 'Primeiro, o idioma adicional e o seu nível em cada língua. Depois, se quiser, exercícios curtos com temas e textos de provas reais: a nota sai pelo critério do edital, e o nível do exercício vale no lugar do que você marcou. O nível muda o tempo de idioma no plano; a diretora pedagógica vê tudo.');
+    let h = cab('Idiomas e redação', 'Primeiro, o seu terceiro idioma e o seu nível em cada língua. Depois, se quiser, exercícios curtos com temas e textos de provas reais: a nota sai pelo critério do edital, e o nível do exercício vale no lugar do que você marcou. O nível muda o tempo de idioma no plano; a diretora pedagógica vê tudo.');
     return h + blocoIdioma(a) + blocoNivel(a) + blocoExercicios(a);
   };
   PE.ESTRAT_IDIOMA = { melhor: 'Aprimorar o que já sabe melhor', pior: 'Desenvolver o que sabe menos', ambos: 'Os dois idiomas, por enquanto' };
@@ -1449,11 +1382,11 @@
     const ip = a.idiomaProva, r = a.redacao;
     const SUB = { ESP: 'só o espanhol', FRA: 'só o francês', ambos: 'espanhol e francês', nsei: 'faça os dois exercícios e compare' };
     let corpo = '<div class="pe-ops">' + ['ESP', 'FRA', 'ambos', 'nsei'].map(function(k){ return op('idiomaProva', k, ip === k, ROT.idiomaProva[k], SUB[k]); }).join('') + '</div>';
-    if(ip === 'ESP' || ip === 'FRA') corpo += '<p class="pe-efeito"><b>No seu plano:</b> todo o tempo do idioma adicional vai para o ' + PE.NOME[ip].toLowerCase() + '. Se mudar de ideia, é só voltar aqui.</p>';
+    if(ip === 'ESP' || ip === 'FRA') corpo += '<p class="pe-efeito"><b>No seu plano:</b> todo o tempo do terceiro idioma vai para o ' + PE.NOME[ip].toLowerCase() + '. Se mudar de ideia, é só voltar aqui.</p>';
     else if(ip === 'ambos') corpo += '<div class="pe-aviso" style="margin-top:.9rem"><div><b>Por que estudar os dois.</b> É uma precaução estratégica. Historicamente, quando o quarto idioma sai da prova, ele volta com o tempo; quem já estudou os dois não precisa atrasar a preparação para recuperar o que voltou. Em 2026, a inscrição aceitou um só, Espanhol ou Francês (edital, subitem 4.1.1).</div></div>' +
-      '<p class="pe-efeito"><b>No seu plano:</b> os dois dividem os blocos do idioma adicional, alternando, pelo nível do mais fraco. Cada um anda mais devagar do que andaria sozinho.</p>';
-    else if(ip === 'nsei') corpo += '<p class="pe-efeito"><b>No seu plano:</b> até você decidir, ' + (r && r.estrategia ? 'vale a estratégia "' + esc(PE.ESTRAT_IDIOMA[r.estrategia].toLowerCase()) + '"' : 'o tempo do idioma adicional se divide entre os dois') + '. Os exercícios abaixo trazem as versões dos dois idiomas; no fim, as duas lado a lado ajudam a decidir.</p>';
-    return bloco('Qual idioma adicional você vai estudar?', 'Além do português e do inglês, a prova tem um idioma adicional: espanhol ou francês.', corpo);
+      '<p class="pe-efeito"><b>No seu plano:</b> os dois dividem os blocos do terceiro idioma, alternando, pelo nível do mais fraco. Cada um anda mais devagar do que andaria sozinho.</p>';
+    else if(ip === 'nsei') corpo += '<p class="pe-efeito"><b>No seu plano:</b> até você decidir, ' + (r && r.estrategia ? 'vale a estratégia "' + esc(PE.ESTRAT_IDIOMA[r.estrategia].toLowerCase()) + '"' : 'o tempo do terceiro idioma se divide entre os dois') + '. Os exercícios abaixo trazem as versões dos dois idiomas; no fim, as duas lado a lado ajudam a decidir.</p>';
+    return bloco('Qual será o seu terceiro idioma?', 'Além do português e do inglês, a prova cobra um terceiro idioma, e ele é obrigatório: espanhol ou francês.', corpo);
   }
   // o "Meu nível" (ponto 10): para quem não faz os exercícios; com o exercício feito, vale o do exercício
   function blocoNivel(a){
@@ -1517,14 +1450,14 @@
     const NV = PE.NIVEL_N || { nenhum: 0, basico: 1, intermediario: 2, avancado: 3, fluente: 4 };
     const melhor = (NV[nivelDe(a, 'FRA').nivel] || 0) > (NV[nivelDe(a, 'ESP').nivel] || 0) ? 'FRA' : 'ESP', pior = melhor === 'FRA' ? 'ESP' : 'FRA', e = r.estrategia;
     const OPC = [
-      ['melhor', 'Aprimorar o que você já sabe melhor', 'Hoje é o ' + PE.NOME[melhor].toLowerCase() + ': o plano põe nele o tempo do idioma adicional.',
+      ['melhor', 'Aprimorar o que você já sabe melhor', 'Hoje é o ' + PE.NOME[melhor].toLowerCase() + ': o plano põe nele o tempo do terceiro idioma.',
         ['O tempo rende mais: você parte de um nível mais alto.', 'Menos risco perto da prova.'], ['Se o seu melhor idioma ainda for básico, o teto pode ficar baixo.', 'O outro idioma fica parado.']],
-      ['pior', 'Desenvolver o que você sabe menos', 'Hoje é o ' + PE.NOME[pior].toLowerCase() + ': o plano põe nele o tempo do idioma adicional.',
+      ['pior', 'Desenvolver o que você sabe menos', 'Hoje é o ' + PE.NOME[pior].toLowerCase() + ': o plano põe nele o tempo do terceiro idioma.',
         ['Faz sentido quando o idioma que você sabe menos tem mais a ver com a sua carreira ou com a sua facilidade.', 'Você sai do concurso com mais um idioma.'], ['Começa de mais baixo: precisa de mais tempo para chegar ao nível da prova.', 'Risco maior se a prova chegar antes do esperado.']],
-      ['ambos', 'Os dois, por enquanto', 'O plano divide os blocos do idioma adicional entre os dois até você decidir.',
+      ['ambos', 'Os dois, por enquanto', 'O plano divide os blocos do terceiro idioma entre os dois até você decidir.',
         ['Você adia a escolha até ver qual rende mais.', 'Se o quarto idioma voltar à prova, você já estudou os dois.'], ['Divide o tempo: cada idioma anda mais devagar.']]
     ];
-    h += '<h4 class="pe-cmp-t">Enquanto não decide</h4><p class="pe-mini" style="margin:0 0 .6rem">Escolha uma estratégia: ela organiza o tempo do idioma adicional no plano até você decidir.</p>';
+    h += '<h4 class="pe-cmp-t">Enquanto não decide</h4><p class="pe-mini" style="margin:0 0 .6rem">Escolha uma estratégia: ela organiza o tempo do terceiro idioma no plano até você decidir.</p>';
     h += '<div class="pe-estr">' + OPC.map(function(o){ return '<button class="pe-estr-op' + (e === o[0] ? ' on' : '') + '" data-acao="estrategia" data-v="' + o[0] + '"><b>' + o[1] + '</b><span class="pe-mini">' + o[2] + '</span>' +
       '<span class="pe-rot pe-verde">Vantagens</span><ul>' + o[3].map(function(x){ return '<li>' + x + '</li>'; }).join('') + '</ul><span class="pe-rot pe-ambar">Desvantagens</span><ul>' + o[4].map(function(x){ return '<li>' + x + '</li>'; }).join('') + '</ul></button>'; }).join('') + '</div>';
     return h + '<p class="pe-mini" style="margin-top:.8rem">Decidiu? Volte ao alto deste passo e marque Espanhol, Francês ou Os dois.</p></div>';
@@ -1577,17 +1510,19 @@
       [['Formação', a.formacao ? esc(FORMACAO[a.formacao] + (a.graduacao ? ', ' + PE.GRADUACAO[a.graduacao] : '')) : nada], ['Trabalho', a.trabalho ? esc(TRABALHO[a.trabalho]) : nada], PE.familiaTxt(a) ? ['Família', PE.familiaTxt(a)] : null, a.metaAnos ? ['Quer passar em', dec(a.metaAnos, a.metaAnos % 1 ? 1 : 0) + (a.metaAnos === 1 ? ' ano' : ' anos')] : null, ['Seu texto', a.apresentacao ? '"' + esc(corta(a.apresentacao, 170)) + '"' : nada]],
       [['No edital', a.ponto ? esc(PE.PONTO[a.ponto]) : nada]].concat(a.ponto === 'meio' ? [['Já estudou', PE.jaLinhas(a).map(function(x){ return '<b>' + esc(x[0]) + '</b>: ' + esc(x[1]); }).join('<br>') || 'nada marcado'], PE.jaVisto(a) ? ['Como quer seguir', PE.temDiag(a) ? 'testando antes o que já estudou' : 'de onde parou'] : null] : a.ponto === 'volta' ? [['Como quer esta volta', PE.jaVisto(a) ? 'com o diagnóstico, relendo só o que não ficou' : 'com o diagnóstico, estudando tudo de novo']] : [], [['Na prova', a.nivel ? esc(PE.NIVEIS[a.nivel]) : nada], a.estudaDesde ? ['Estuda desde', esc(PE.GUIA.desdeTxt(a))] : null, a.nivel === 'nunca' ? null : ['Notas no TPS', (a.provas || []).length ? a.provas.map(function(p){ const x = PE.calcProva(p); return 'CACD ' + p.ano + ': ' + (x && !x.vazio && !x.erro ? dec(x.pct, 1) + '%' : 'sem nota'); }).join('; ') : nada]]),
       [['Começa', diaLongo(a.inicio)], ['A semana começa', esc(PE.SEMANA[PE.semIni(a)])], ['Horas de estudo', hm(PE.horasSemana(a) * 60) + ' por semana, em ' + dias.length + ' dias'], ['Rende mais', a.periodo ? esc(ROT.periodo[a.periodo]) : nada]],
-      [['Semana de hoje', hj ? hm(hj) + ' pintadas' : '<span class="pe-mute">não pintou (é opcional)</span>'], ['Questões', a.questoesPrep ? esc(ROT.questoesPrep[a.questoesPrep]) + (a.questoesPrep === 'nao' ? ' <span class="pe-mini">(nas unidades, só os itens de provas anteriores)</span>' : '') : nada]],
+      [['Semana de hoje', hj ? hm(hj) + ' pintadas' : '<span class="pe-mute">não pintou (é opcional)</span>']],
       [['Datas suas', (a.datas || []).length ? esc(a.datas.map(function(d){ return d.nome + ' (' + PE.dataCurta(d.de) + ')'; }).join('; ')) : 'nenhuma'], ['Feriados nacionais', a.feriadosModo ? esc(ROT.feriadosModo[a.feriadosModo]) + (a.feriadosModo === 'alguns' ? ': estuda em ' + esc((a.feriadosEstuda || []).join(', ') || 'nenhum') : '') : nada]],
       [['Na Falcon', PE.MATS.filter(function(s){ return a.falcon[s]; }).join(', ') || 'nenhuma matéria'], ['Banco de questões', a.banco ? 'sim' : 'não'], ['Cursos de fora', (a.cursos || []).length ? esc(a.cursos.map(nomeCurso).join('; ')) : 'nenhum'],
         ['Livros', (a.livros || []).length ? esc(a.livros.map(nomeLivro).join('; ')) : 'nenhum'], ['Como consegue os livros', (a.aquisicao || []).length ? esc(a.aquisicao.map(function(k){ return ROT.aquisicao[k] || k; }).join('; ')) : nada], ['Para o resto', esc(a.material || '')]],
       [['Jeito', esc(cic)], durs.length ? ['Duração escolhida', esc(durs.join('; '))] : null, ['Flashcards', a.flash === 'nao' ? 'não usa' : esc(NOME_FLASH[a.flash]) + (a.flash !== 'falcon' ? ', ' + a.cartoes + ' cartões por dia' : '')], ['Discursivas', (a.discModo || 'brainstorm') === 'redigir' ? 'brainstorm e texto inteiro' : 'só o brainstorm agora'],
-        ['Correção profissional', a.correcao ? esc(ROT.correcao[a.correcao]) : nada], ['Questões antes de ler', a.qAntes ? 'quer o lembrete' : 'sem lembrete'], ['Técnicas', tecs.length ? esc(tecs.join(', ')) : 'nenhuma']],
+        ['Correção profissional', a.correcao ? esc(ROT.correcao[a.correcao]) : nada], ['Questões', a.questoesPrep ? esc(ROT.questoesPrep[a.questoesPrep]) + (a.questoesPrep === 'nao' ? ' <span class="pe-mini">(nas unidades, só os itens de provas anteriores)</span>' : '') : nada], ['Questões antes de ler', a.qAntes ? 'quer o lembrete' : 'sem lembrete'], ['Técnicas', tecs.length ? esc(tecs.join(', ')) : 'nenhuma']],
       [['Teste de ritmo', a.teste ? 'feito, com ' + a.teste.acertos + ' de ' + TESTE().itens.length + ' itens certos' : 'pulou por enquanto: dá para fazer a qualquer hora'], ['Uma unidade média', 'cerca de ' + unidadeTxt(a)]],
-      [['Idioma adicional', (a.idiomaProva ? esc(ROT.idiomaProva[a.idiomaProva]) : nada) + (a.idiomaProva === 'nsei' ? (r.estrategia ? '; estratégia: ' + esc(PE.ESTRAT_IDIOMA[r.estrategia].toLowerCase()) : '; sem estratégia') : '')], ['Nível', niv], ['Exercícios', feitos.length ? esc(feitos.map(function(e){ const n = notaDe(a, e.k); return e.t + ': ' + pts(n.total) + ' de ' + pts(n.max); }).join('; ')) : 'nenhum (é opcional)']]
+      [['Terceiro idioma', (a.idiomaProva ? esc(ROT.idiomaProva[a.idiomaProva]) : nada) + (a.idiomaProva === 'nsei' ? (r.estrategia ? '; estratégia: ' + esc(PE.ESTRAT_IDIOMA[r.estrategia].toLowerCase()) : '; sem estratégia') : '')], ['Nível', niv], ['Exercícios', feitos.length ? esc(feitos.map(function(e){ const n = notaDe(a, e.k); return e.t + ': ' + pts(n.total) + ' de ' + pts(n.max); }).join('; ')) : 'nenhum (é opcional)']]
     ];
+    const vis = passosDe(a);
     return P.map(function(campos, i){
-      return '<section class="pe-ck-card"><header><span class="pe-ck-n">' + (i + 1) + '</span><h3>' + esc(PASSOS[i][0]) + '</h3><button class="btn-ghost pe-sm" data-acao="passo" data-v="' + i + '">Alterar</button></header>' +
+      if(vis.indexOf(i) < 0) return '';
+      return '<section class="pe-ck-card"><header><span class="pe-ck-n">' + (vis.indexOf(i) + 1) + '</span><h3>' + esc(PASSOS[i][0]) + '</h3><button class="btn-ghost pe-sm" data-acao="passo" data-v="' + i + '">Alterar</button></header>' +
         '<dl class="pe-ck-dl">' + campos.filter(Boolean).map(function(x){ return '<dt>' + x[0] + '</dt><dd>' + x[1] + '</dd>'; }).join('') + '</dl>' +
         (ab[IDS[i]] ? '<p class="pe-ck-ab"><span class="pe-rot">Você escreveu</span>"' + esc(corta(ab[IDS[i]], 160)) + '"</p>' : '') + '</section>';
     }).join('');

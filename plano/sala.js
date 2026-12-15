@@ -162,7 +162,7 @@
     const R = PE.FORM_ROT;
     h += '<div class="sl-grade-2 sl-sec">' + barras('Como conseguem os livros', 'quantos alunos', cont(function(a){ return (a.aquisicao || []).map(function(k){ return R.aquisicao[k] || k; }); })) +
       barras('Questões durante a preparação', 'o que responderam', cont(function(a){ return a.questoesPrep ? [R.questoesPrep[a.questoesPrep]] : []; })) + '</div>';
-    h += '<div class="sl-grade-2 sl-sec">' + barras('Idioma adicional', 'o que escolheram', cont(function(a){ return a.idiomaProva ? [R.idiomaProva[a.idiomaProva] || a.idiomaProva] : []; })) +
+    h += '<div class="sl-grade-2 sl-sec">' + barras('Terceiro idioma', 'o que escolheram', cont(function(a){ return a.idiomaProva ? [R.idiomaProva[a.idiomaProva] || a.idiomaProva] : []; })) +
       barras('Matérias em manutenção', 'ligadas na Sala', cont(function(a){ return Object.keys(a.manutencao || {}).filter(function(s){ return a.manutencao[s]; }).map(function(s){ return PE.NOME[s].split(' · ')[0]; }); })) + '</div>';
     return h;
   }
@@ -215,6 +215,9 @@
       const vezes = rp.par ? rt.par / rp.par : 1;
       if(mt.sobrevoo) linhas.push(['Para conversar', (vezes >= 2 ? 'o prazo pede cerca de ' + Math.round(vezes) + ' vezes o ritmo da pessoa: vale ligar para combinar ' : 'vale combinar com a pessoa ') + 'mais horas na semana ou uma data mais longe, para cada ' + (com.length ? 'unidade' : 'capítulo') + ' ter mais tempo']);
     } else linhas.push(['Ritmo de leitura', 'o da pessoa: ' + parH(PE.ritmoProprio ? PE.ritmoProprio(a) : a.ritmo) + (a.teste ? ' (teste de ritmo)' : ' (médio, sem o teste)')], ['Fim do plano', PE.dataCurta(P.fim)]);
+    // pedido 30: o acréscimo dos textos mais densos (Economia e Direito), matéria por matéria
+    const den = cont.filter(function(s){ return (PE.ADM.densas || {})[s] > 0; });
+    if(den.length) linhas.push(['Textos mais densos', den.map(function(s){ const x = PE.densa(a, s); return '<b>' + s + '</b> ' + (x ? '+' + Math.round(x * 100) + '% no tempo de estudo do texto' : 'sem acréscimo: é a área da formação da pessoa'); }).join('<br>')]);
     return dl(linhas);
   }
   // ── v7 (R7-13): as mudanças de plano da pessoa: quando, o que mudou e o fim antes e depois ──
@@ -232,7 +235,8 @@
     const dia = function(k){ return k ? PE.SEMANA[PE.M.D(k).getDay()] + ', ' + PE.dataCurta(k) : '<span class="pe-mute">não respondeu</span>'; };
     let h = '';
     // v6: o passo 1 é "O seu plano" (modo, prazo, matérias e profundidade); a ficha numera os passos pela ordem do formulário
-    const num = function(id){ return String(Math.max(0, PE.FORM_IDS.indexOf(id)) + 1).padStart(2, '0'); };
+    // pedido 30: "Como você estuda hoje" só existe para quem já vem estudando; a numeração é a que a pessoa vê
+    const vis = PE.FORM_PASSOS(a), num = function(id){ return String(Math.max(0, vis.indexOf(PE.FORM_IDS.indexOf(id))) + 1).padStart(2, '0'); };
     const tit = function(id){ const x = PE.FORM_TITULOS.find(function(t){ return t.id === id; }); return x ? x.titulo : id; };
     h += passo(num('plano'), esc(tit('plano')), planoHtml(a, true) + aberto('plano'));
     // anotação da reunião (graduado ou graduando): a diretora vê junto do texto
@@ -241,8 +245,7 @@
     h += passo(num('semana'), esc(tit('semana')), dl([['Quando vai começar', dia(a.inicio)], ['A semana começa', esc(PE.SEMANA[PE.semIni(a)])], ['Rende mais', rot('periodo', a.periodo)]]) +
       gradeMini(a.grade, false, a) + '<p class="pe-mini" style="margin:.6rem 0 0">' + hm(PE.horasSemana(a) * 60) + ' de estudo por semana: ' + PE.ordemSemana(a).map(function(d){ const g = a.grade[d]; return PE.gradeMin(g) ? PE.DIAS[d] + ' ' + hm(PE.gradeMin(g)) : null; }).filter(Boolean).join(', ') + '. Cinza: trabalho e compromisso.</p>' + aberto('semana'));
     const hj = a.hoje;
-    h += passo(num('hoje'), esc(tit('hoje')), (hj && hj.grade.some(function(g){ return /[^.]/.test(g); }) ? gradeMini(hj.grade, true, a) : '<p class="pe-mini">Não pintou a semana de hoje (é opcional).</p>') +
-      dl([['Faz questões durante a preparação?', rot('questoesPrep', a.questoesPrep)]]) + aberto('hoje'));
+    if(PE.jaEstuda(a)) h += passo(num('hoje'), esc(tit('hoje')), (hj && hj.grade.some(function(g){ return /[^.]/.test(g); }) ? gradeMini(hj.grade, true, a) : '<p class="pe-mini">Não pintou a semana de hoje (é opcional).</p>') + aberto('hoje'));
     const fm = a.feriadosModo;
     h += passo(num('datas'), esc(tit('datas')), ((a.datas || []).length ? '<ul class="pe-lista">' + a.datas.map(function(d){ return '<li><span class="sg">' + PE.dataCurta(d.de) + '</span><span class="pe-grow">' + esc(d.nome) + (d.ate !== d.de ? ' (até ' + PE.dataCurta(d.ate) + ')' : '') + (d.anual ? ' · todo ano' : '') + '</span></li>'; }).join('') + '</ul>' : '<p class="pe-mini">Nenhuma data.</p>') +
       dl([['Estuda nos feriados nacionais?', rot('feriadosModo', fm)], fm === 'alguns' ? ['Feriados em que estuda', (a.feriadosEstuda || []).length ? esc(a.feriadosEstuda.join(', ')) : 'nenhum marcado'] : null]) + aberto('datas'));
@@ -264,7 +267,7 @@
     h += passo(num('jeito'), esc(tit('jeito')), dl([['Jeito', esc(PE.jeitoRot(a, PE.P)) + (a.modo === 'sequencia' && !a.porVez ? ' <span class="pe-mini">(sugestão do plano)</span>' : '')], cic, durR,
       ['Flashcards', a.flash === 'nao' ? 'Não uso' : esc(PE.NOME_FLASH[a.flash]) + (a.flash !== 'falcon' ? ', ' + a.cartoes + ' cartões por dia, ' + a.segCarta + ' s cada' : '')],
       a.flash === 'nao' ? null : ['Quando a revisão por flashcards acontece', rot('flashQuando', a.flashQuando || 'auto')],
-      ['Discursivas', (a.discModo || 'brainstorm') === 'redigir' ? 'Brainstorm e texto inteiro' : 'Só o brainstorm agora'], ['Correção profissional', rot('correcao', a.correcao)], ['Questões antes de ler', a.qAntes ? 'Quero o lembrete' : 'Sem lembrete'],
+      ['Discursivas', (a.discModo || 'brainstorm') === 'redigir' ? 'Brainstorm e texto inteiro' : 'Só o brainstorm agora'], ['Correção profissional', rot('correcao', a.correcao)], ['Faz questões durante a preparação?', rot('questoesPrep', a.questoesPrep)], ['Questões antes de ler', a.qAntes ? 'Quero o lembrete' : 'Sem lembrete'],
       ['Técnicas', tecs.length ? esc(tecs.join(', ')) + (a.nivel === 'nunca' && !a._tecEscolheu ? ' <span class="pe-mini">(escolhidas pela plataforma)</span>' : '') : 'nenhuma']]) + aberto('jeito'));
     const P = PE.P, t = a.teste, vs = t ? t.videoSeg || 0 : 0;
     h += passo(num('ritmo'), esc(tit('ritmo')), (t ? dl([['Sessão', Math.round(t.seg / 60) + ' min' + (vs ? ' (estudo de ' + Math.round((t.seg - vs) / 60) + ' min + aula de ' + Math.round(vs / 60) + ' min)' : '')], ['Leitura', (t.par || 10) + ' parágrafos; ' + (PE.ritmoProprio ? PE.ritmoProprio(a) : a.ritmo).par + ' por hora (a aula não entra nesta conta)'], ['Itens', t.acertos + ' de 10 certos; ' + (PE.ritmoProprio ? PE.ritmoProprio(a) : a.ritmo).item + ' s por item']])
@@ -276,7 +279,7 @@
       return '<div class="pe-vb-red"><div class="pe-red-cab">' + (PE.BANDEIRA[e.band] || '') + '<div><b>' + e.n + ' · ' + esc(e.t) + '</b><span class="pe-mini" style="display:block">' + (tx ? PE.contaPal(tx) + ' palavras' : 'sem texto') + (nota ? ' · nota ' + dec(nota.total, 1) + ' de ' + nota.max : '') + '</span></div>' + nv + '</div>' + (tx ? '<div class="pe-vb-txt">' + esc(tx).replace(/\n/g, '<br>') + '</div>' : '') +
         (nota ? '<details class="pe-vb-cor"><summary>Ver a correção</summary>' + PE.redNotaHtml(e, nota) + '</details>' : '') + '</div>'; }).join('');
     const nivel = function(s){ const v = PE.FORM_NIVEL(a, s), d = (a.niveis || {})[s]; return PE.nivelTag(v.nivel, v.fonte === 'teste' && r && r.cefr ? r.cefr[s] : '') + ' <span class="pe-mini">(' + (v.fonte === 'teste' ? 'exercício' + (d && d !== v.nivel ? '; marcou ' + esc(PE.NIVEL_IDIOMA[d] || d) : '') : v.fonte === 'declarado' ? 'marcou no formulário' : 'não respondeu: padrão') + ')</span>'; };
-    red = dl([['Idioma adicional', rot('idiomaProva', a.idiomaProva)], a.idiomaProva === 'nsei' ? ['Estratégia', r && r.estrategia ? esc(PE.ESTRAT_IDIOMA[r.estrategia]) : '<span class="pe-mute">não escolheu</span>'] : null,
+    red = dl([['Terceiro idioma', rot('idiomaProva', a.idiomaProva)], a.idiomaProva === 'nsei' ? ['Estratégia', r && r.estrategia ? esc(PE.ESTRAT_IDIOMA[r.estrategia]) : '<span class="pe-mute">não escolheu</span>'] : null,
       ['Português', nivel('LP')], ['Inglês', nivel('ING')]].concat(PE.idiomas2(a).map(function(s){ return [PE.NOME[s], nivel(s)]; }))) + red;
     h += passo(num('redacao'), esc(tit('redacao')), red + aberto('redacao'));
     h += passo(num('pedido'), esc(tit('pedido')), aberto('pedido') || '<p class="pe-mini">Não escreveu nada a mais.</p>');

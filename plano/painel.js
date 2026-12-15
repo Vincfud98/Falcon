@@ -143,9 +143,20 @@
   };
   PE.ACOES.tiraPrevOk = function(b){ b.disabled = true; B.tiraPrevista(+b.dataset.v).then(function(){ PE.ACOES.fecharModal(); return B.refaz(); }).then(function(){ window.PlanoPE.toast('Prevista tirada.'); }, function(e){ PE.ACOES.fecharModal(); falhou(e); }); };
 
+  // pedido 30 (14/12/2026): o acréscimo no tempo de estudo do texto das matérias mais densas (PE.densa, em base.js)
+  function densasHtml(){
+    const D0 = PE.ADM.densas || {}, NOME = { ECO: 'Economia', DIR: 'Direito Interno', DIP: 'Direito Internacional' };
+    return '<div class="ini-card" style="margin-bottom:1.2rem"><div class="ini-card-h">Textos mais densos: tempo a mais de estudo<span class="ini-hint">o Marcílio recomenda de 20% a 30%</span></div>' +
+      '<div class="pe-tres">' + Object.keys(NOME).map(function(k){ return '<div class="pe-campo" style="margin-top:.5rem"><label for="admDen' + k + '">' + NOME[k] + ' (%)</label><input class="pe-in" id="admDen' + k + '" type="number" min="0" max="50" step="5" value="' + Math.round((D0[k] || 0) * 100) + '" data-muda="admDensa" data-v="' + k + '" style="max-width:120px"></div>'; }).join('') + '</div>' +
+      '<p class="pe-mini" style="margin:.7rem 0 0">Os textos destas matérias são mais complexos que os de História e de Política Internacional, e o teste de ritmo é num texto de Política Internacional. O tempo de ler e tomar notas (na unidade, no capítulo ou no bloco pelo material) cresce nesta proporção; aula e questões não mudam. Quem é da área (graduação em Economia para Economia, em Direito para as duas de Direito, concluída ou em curso) fica sem o acréscimo na matéria da própria área. O aluno vê só o tempo; a conta aparece na Sala da diretora. Zero desliga. Mudou aqui, todos os planos se refazem.</p></div>';
+  }
+  PE.ACOES.admDensa = function(b){
+    const v = Math.max(0, Math.min(50, Math.round(+b.value || 0))) / 100, d = PE.ADM.densas = Object.assign({}, PE.ADM.densas); d[b.dataset.v] = v;
+    mudou(b.dataset.v + ': ' + (v ? '+' + Math.round(v * 100) + '% no tempo de estudo do texto.' : 'sem acréscimo.') + ' Os planos se refazem.', 'ritmo_do_plano', ritmo({ densas: d }));
+  };
   ADM.tamanho = function(){
     const s = ST.admMat, x = PE.analise(s, null);
-    return '<p class="pe-lead">Marque "completo" quando as unidades da Falcon já cobrem o tema inteiro: o tamanho passa a ser o das unidades. Nos outros, o tamanho é estimado pelos itens de prova e pelo edital, e o que falta vira o bloco "Completar". A âncora de tudo é História do Brasil: os temas completos dela (' + Math.round(PE.ancora().parComp) + ' parágrafos) valem ' + dec(PE.ancora().pComp * 100) + '% do peso da matéria, o que dá ' + PE.ancora().par + ' parágrafos para HB inteira.</p>' + matSeg() +
+    return densasHtml() + '<p class="pe-lead">Marque "completo" quando as unidades da Falcon já cobrem o tema inteiro: o tamanho passa a ser o das unidades. Nos outros, o tamanho é estimado pelos itens de prova e pelo edital, e o que falta vira o bloco "Completar". A âncora de tudo é História do Brasil: os temas completos dela (' + Math.round(PE.ancora().parComp) + ' parágrafos) valem ' + dec(PE.ancora().pComp * 100) + '% do peso da matéria, o que dá ' + PE.ancora().par + ' parágrafos para HB inteira.</p>' + matSeg() +
       '<div class="pe-tabwrap"><table class="pe-tab"><thead><tr><th>Tema</th><th>Completo</th><th class="n">Unidades</th><th class="n">Parágrafos das unidades</th><th class="n">Estimativa</th><th class="n">Usado</th></tr></thead><tbody>' +
       x.macros.map(function(m){ const v = x.vol[m.c]; return '<tr><td><span class="pe-sig" style="--c:var(--text-mute)">' + m.c + '</span> ' + esc(m.t) + '</td><td><input type="checkbox" aria-label="Tema completo" data-muda="admComp" data-v="' + m.c + '"' + (PE.ADM.completos[m.c] ? ' checked' : '') + (v.n ? '' : ' disabled') + '></td><td class="n">' + (v.n || '—') + (v.previstas ? ' <span class="pe-mini">(' + v.previstas + ' prev.)</span>' : '') + '</td><td class="n">' + (v.un || '—') + '</td><td class="n">' + v.est + '</td><td class="n">' + v.par + '</td></tr>'; }).join('') + '</tbody></table></div>';
   };
@@ -154,54 +165,27 @@
     mudou('Tamanho atualizado nos planos.', 'equacao', equacao({ temas_completos: Object.keys(PE.ADM.completos).sort(function(x, y){ return x.localeCompare(y, 'pt', { numeric: true }); }) }));
   };
 
+  // Pedido 30 (14/12/2026): o formulário não tem mais a lista de cursos do mercado (nem nome de professor). A lista desta aba
+  // é a que os próprios alunos escrevem: o mesmo curso, escrito por várias pessoas, conta uma vez, com quantos alunos o têm.
+  // Os cursos que vieram da lista antiga (c.ref) entram com o nome que tinham. Nada aqui muda o plano de ninguém.
   ADM.cursos = function(){
-    const uso = {}, livres = {};
-    (S.lista || []).forEach(function(p){ ((p.r || {}).cursos || []).forEach(function(c){ if(c.ref) uso[c.ref] = (uso[c.ref] || 0) + 1; else if(c.livre) livres[c.livre] = (livres[c.livre] || 0) + 1; }); });
-    const g = {}; PE.ADM.cursos.forEach(function(c, i){ (g[c.empresa] = g[c.empresa] || []).push(i); });
-    const parc = function(n){ return g[n].some(function(i){ return PE.ADM.cursos[i].parceiro; }); };
-    const emps = Object.keys(g).sort(function(x, y){ return (parc(y) - parc(x)) || x.localeCompare(y, 'pt'); });
-    const TIPO = { combo: 'Combo', materia: 'Matéria', plataforma: 'Plataforma (sem aulas)' };
-    const cel = 'padding:.35rem .5rem';
-    let h = '<p class="pe-lead">A lista que aparece no formulário, por empresa, levantada nos sites das próprias empresas e dos professores em 11/12/2026. O aluno marca a empresa (o combo principal) ou só as matérias que tem. <b>Parceiro</b> vale para a empresa inteira: ela sobe para o topo da lista do aluno, com o selo. Não há link para o site de ninguém; o link que aparece no plano é o atalho que o próprio aluno cola. "A confirmar": a equipe confere antes do lançamento e clica na etiqueta. A coluna "alunos" vira a estatística da concorrência.</p>';
-    h += emps.map(function(n){
-      const L = g[n], p = parc(n);
-      return '<div class="ini-card pe-adm-emp"><div class="ini-card-h"><span>' + esc(n) + ' <span class="pe-mini">· ' + L.length + (L.length === 1 ? ' curso' : ' cursos') + '</span></span>' +
-        '<label class="pe-caixa" style="margin-left:auto"><input type="checkbox" data-muda="admParceiro" data-v="' + esc(n) + '"' + (p ? ' checked' : '') + '><span>Parceiro</span></label></div>' +
-        '<div class="pe-tabwrap"><table class="pe-tab"><thead><tr><th>Tipo</th><th>Curso</th><th>Professores</th><th>Matérias</th><th>Principal</th><th class="n">Alunos</th><th></th></tr></thead><tbody>' +
-        L.map(function(i){
-          const c = PE.ADM.cursos[i];
-          return '<tr><td><select class="pe-in" style="width:auto;' + cel + ';font-size:.74rem" data-muda="admCurso" data-v="' + i + '|tipo">' + Object.keys(TIPO).map(function(t){ return '<option value="' + t + '"' + (c.tipo === t ? ' selected' : '') + '>' + TIPO[t] + '</option>'; }).join('') + '</select></td>' +
-            '<td><input class="pe-in" style="' + cel + '" value="' + esc(c.curso) + '" aria-label="Nome do curso" maxlength="120" data-muda="admCurso" data-v="' + i + '|curso">' + (c.nota ? '<span class="pe-mini" style="display:block;margin-top:.2rem">' + esc(c.nota) + '</span>' : '') + '</td>' +
-            '<td class="dim" style="max-width:220px;font-size:.72rem">' + esc(c.prof || '') + '</td><td><input class="pe-in" style="' + cel + ';width:150px" value="' + esc(c.mats.join(' ')) + '" aria-label="Matérias" data-muda="admCurso" data-v="' + i + '|mats"></td>' +
-            '<td>' + (c.tipo === 'materia' ? '' : '<input type="checkbox" data-muda="admPrincipal" data-v="' + i + '"' + (c.principal ? ' checked' : '') + ' aria-label="Combo principal da empresa">') + (c.ok === false ? ' <button class="pe-tag at pe-tag-b" data-acao="admOkCurso" data-v="' + i + '" title="Já conferi este curso">a confirmar</button>' : '') + '</td>' +
-            '<td class="n">' + (uso[c.id] || 0) + '</td><td><a class="pe-link" role="button" tabindex="0" data-acao="admTiraCurso" data-v="' + i + '">tirar</a></td></tr>';
-        }).join('') + '</tbody></table></div><div class="pe-acts" style="margin-top:.6rem"><button class="btn-ghost pe-sm" data-acao="admPoeCurso" data-v="' + esc(n) + '">Pôr um curso em ' + esc(n) + '</button></div></div>';
-    }).join('');
-    h += '<div class="ini-card" style="margin-top:1rem"><div class="ini-card-h">Empresa nova</div><div class="pe-duas"><input class="pe-in" id="admEmpNova" aria-label="Nome da empresa" placeholder="Nome da empresa ou do professor"><button class="btn-secondary btn-sm" data-acao="admPoeCurso">Pôr a empresa</button></div></div>';
-    if(Object.keys(livres).length) h += '<div class="ini-card" style="margin-top:1.2rem"><div class="ini-card-h">Escritos pelos alunos, fora da lista<span class="ini-hint">a equipe decide se entra</span></div><ul class="pe-lista">' + Object.keys(livres).map(function(n){ return '<li><span class="pe-grow">' + esc(n) + '</span><span class="m">' + alunos(livres[n]) + '</span></li>'; }).join('') + '</ul></div>';
-    return h;
-  };
-  const cursos = function(msg){ mudou(msg, 'cursos', PE.ADM.cursos); };
-  PE.ACOES.admCurso = function(b){
-    const p = b.dataset.v.split('|'), c = PE.ADM.cursos[+p[0]]; if(!c) return;
-    if(p[1] === 'mats'){
-      const l = b.value.toUpperCase().split(/[\s,;]+/).filter(Boolean), fora = l.filter(function(s){ return !D.SIG_ID[s]; });
-      if(fora.length || (!l.length && c.tipo !== 'plataforma')){ PE.toast(fora.length ? 'Não conheço ' + fora.join(', ') + '. Use as siglas: ' + Object.keys(D.SIG_ID).join(', ') + '.' : 'Ponha ao menos uma matéria.'); fica(PE.render); return; }
-      c.mats = l;
-    } else { const v = b.value.trim(); if(!v){ PE.toast('O nome não pode ficar vazio.'); fica(PE.render); return; } c[p[1]] = v; }
-    cursos('Curso salvo.');
-  };
-  // parceiro é da empresa: marca ou desmarca todas as linhas dela
-  PE.ACOES.admParceiro = function(b){ PE.ADM.cursos.forEach(function(c){ if(c.empresa === b.dataset.v) c.parceiro = b.checked; }); cursos(b.checked ? b.dataset.v + ' agora aparece no topo da lista do aluno, com o selo Parceiro.' : b.dataset.v + ' volta para a ordem alfabética.'); };
-  // um combo principal por empresa: é o que a caixa da empresa marca no formulário
-  PE.ACOES.admPrincipal = function(b){ const c = PE.ADM.cursos[+b.dataset.v]; PE.ADM.cursos.forEach(function(x){ if(x.empresa === c.empresa) x.principal = false; }); c.principal = b.checked; cursos('Combo principal salvo.'); };
-  PE.ACOES.admOkCurso = function(b){ PE.ADM.cursos[+b.dataset.v].ok = true; cursos('Curso conferido.'); };
-  PE.ACOES.admTiraCurso = function(b){ const c = PE.ADM.cursos.splice(+b.dataset.v, 1)[0]; cursos('"' + c.curso + '", de ' + c.empresa + ', saiu da lista.'); };
-  PE.ACOES.admPoeCurso = function(b){
-    const n = String(b.dataset.v || (PE.$('#admEmpNova') || {}).value || '').trim(); if(!n){ PE.toast('Escreva o nome da empresa.'); return; }
-    const irm = PE.ADM.cursos.find(function(x){ return x.empresa.toLowerCase() === n.toLowerCase(); });
-    PE.ADM.cursos.push({ id: 'c' + Date.now(), empresa: irm ? irm.empresa : n, quem: irm ? irm.quem : 'empresa', parceiro: irm ? !!irm.parceiro : false, ok: false, prof: '', nota: '', tipo: 'materia', curso: 'Novo curso', mats: ['HB'] });
-    cursos('Curso novo em ' + n + ': escreva o nome e as matérias na linha dele.');
+    const norm = function(t){ return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); };
+    const g = {};
+    (S.lista || []).forEach(function(p){
+      const ja = {};
+      ((p.r || {}).cursos || []).forEach(function(c){
+        const r = c.ref ? PE.ADM.cursos.find(function(x){ return x.id === c.ref; }) : null, nome = r ? r.curso + ' (' + r.empresa + ')' : c.livre, k = norm(nome);
+        if(!k) return;
+        const x = g[k] = g[k] || { nome: nome, n: 0 };
+        if(!ja[k]){ x.n++; ja[k] = true; }
+      });
+    });
+    const L = Object.keys(g).map(function(k){ return g[k]; }).sort(function(x, y){ return y.n - x.n || x.nome.localeCompare(y.nome, 'pt'); });
+    let h = '<p class="pe-lead">Os cursos de fora que os alunos escreveram no formulário, passo "Seus materiais". O formulário não mostra lista de cursos nem nome de professor: cada pessoa escreve o curso dela, e ele entra no plano dela. O mesmo nome, escrito por várias pessoas, aparece uma vez só (sem diferença de acento nem de maiúscula). É a estatística da concorrência: só a equipe vê.</p>';
+    if(!L.length) return h + '<div class="ini-card"><p class="pe-mini" style="margin:0">Nenhum aluno escreveu um curso de fora ainda.</p></div>';
+    // a lista da Sala (aluno.plano_sala_lista) traz de cada curso só o nome escrito ou o da lista antiga, sem as matérias
+    return h + '<div class="pe-tabwrap"><table class="pe-tab"><thead><tr><th>Curso, como foi escrito</th><th class="n">Alunos</th></tr></thead><tbody>' +
+      L.map(function(x){ return '<tr><td>' + esc(x.nome) + '</td><td class="n">' + x.n + '</td></tr>'; }).join('') + '</tbody></table></div>';
   };
 
   // o vídeo de boas-vindas da Andrea, que aparece no Meu plano de todo aluno
@@ -467,7 +451,7 @@
     let h = '<p class="pe-lead">A semana do aluno é feita de blocos de cerca de 1 hora, e os idiomas também vão em blocos (25 minutos passam rápido demais); o contato de todo dia com o idioma fica nos flashcards. Mudou aqui, todos os planos se refazem.</p>';
     h += '<div class="pe-tres pe-adm-id"><div class="ini-card"><div class="ini-card-h">Blocos de idioma por semana<span class="pe-tag ex">proposta</span></div>' +
       NIV.map(function(n){ return '<div class="pe-campo" style="margin-top:.5rem"><label>' + n[1] + '</label><input class="pe-in" type="number" min="0" max="10" step="1" value="' + (BL[n[0]] != null ? BL[n[0]] : '') + '" data-muda="admIdBloco" data-v="' + n[0] + '"></div>'; }).join('') +
-      '<p class="pe-mini" style="margin:.7rem 0 0">Pelo nível que vale (o do exercício, ou o que a pessoa marcou). "Não sei" conta como básico. Com espanhol e francês, os dois dividem os blocos do idioma adicional, pelo nível do mais fraco.</p></div>' +
+      '<p class="pe-mini" style="margin:.7rem 0 0">Pelo nível que vale (o do exercício, ou o que a pessoa marcou). "Não sei" conta como básico. Com espanhol e francês, os dois dividem os blocos do terceiro idioma, pelo nível do mais fraco.</p></div>' +
       '<div class="ini-card"><div class="ini-card-h">Teto dos idiomas<span class="pe-tag ex">proposta</span></div><div class="pe-campo" style="margin-top:.5rem"><label>Até esta parte dos blocos da semana (%)</label><input class="pe-in" type="number" min="10" max="80" step="1" value="' + Math.round(teto * 100) + '" data-muda="admIdTeto"></div>' +
       '<p class="pe-mini" style="margin:.7rem 0 0">Se a soma passar do teto, o plano corta pelo maior resto, com pelo menos 1 bloco por idioma.</p></div>' +
       '<div class="ini-card"><div class="ini-card-h">Tamanho do bloco</div><div class="seg" style="margin-top:.5rem">' + [45, 60, 90].map(function(m){ return '<button class="seg-btn' + (bm === m ? ' is-active' : '') + '" data-acao="admBlocoMin" data-v="' + m + '">' + m + ' min</button>'; }).join('') + '</div>' +

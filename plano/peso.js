@@ -70,7 +70,7 @@
   const LIMS = [[0, 'Sem peso'], [0.2, 'Até 20%'], [0.35, 'Até 35%'], [0.5, 'Até 50%']];
   const pc = function(f){ const p = Math.round((f - 1) * 100); return p ? (p > 0 ? '+' : '−') + Math.abs(p) + '%' : 'igual'; };
   function quadro(a, s){
-    const us = PE.pesoUnidades(a, s), r = a.ritmo, lim = PE.pesoCai(a, s), t0 = function(u){ return u.par * 60 / r.par; }, com = us.filter(function(u){ return u.it && u.it[0] > 0; });
+    const us = PE.pesoUnidades(a, s), r = PE.ritmoMat(a, s), lim = PE.pesoCai(a, s), t0 = function(u){ return u.par * 60 / r.par; }, com = us.filter(function(u){ return u.it && u.it[0] > 0; });
     if(!a.falcon[s]) return '<p class="pe-mini">Sem a Falcon nesta matéria, o plano segue os capítulos no material da pessoa. O tempo de cada capítulo já sai do peso do tema na prova, e ela recebe o mesmo aviso de leitura atenta ou fluida.</p>';
     if(com.length < 2) return '<p class="pe-mini">As unidades desta matéria ainda não têm itens de prova ligados: o tempo de cada uma segue o tamanho dela.</p>';
     const at = us.filter(function(u){ return u.jeito === 'atenta'; }).length, fl = us.filter(function(u){ return u.jeito === 'fluida'; }).length, pv = us.some(function(u){ return u.prevista && u.it && u.it[0]; }), tot = us.reduce(function(t, u){ return t + t0(u); }, 0);
