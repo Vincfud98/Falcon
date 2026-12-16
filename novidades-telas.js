@@ -4,6 +4,8 @@
    Os dados são de verdade: a manchete da nº 1 do The Peregrine Herald (COP31, semana de 22 a 29/11/2026), com o
    verbete "Decisão de capa", o Para a prova, os tópicos do edital e um item do Treine; o verbete Tratado de
    Tordesilhas (20 vezes em 6 unidades de 2 matérias; item do CACD 2017); e um Quadro de exemplo do tutor.
+   16/12/2026: a Biblioteca (a estante Brasil República com os títulos, as cores e a capa de verdade; o item 51 do
+   CACD 2026, gabarito oficial Errado) e o Plano de estudos (dados de exemplo; os selos são os do PDF, img/plano).
    O index.html só carrega este arquivo quando uma novidade usa uma tela (Novidades.registrarTela). As cores são
    fixas, como uma foto da plataforma no tema escuro. Classes com o prefixo nvt- (nada vaza para o resto do app). */
 (function(){
@@ -102,6 +104,142 @@
     '.nvt-vp-q .nvt-n{font-family:var(--serif-stable);font-size:2.6cqw;color:#c8a97e;line-height:1}',
     '.nvt-vp-q .nvt-bd{font-family:var(--mono);font-size:1cqw;letter-spacing:.16em;border:1px solid rgba(200,169,126,.35);padding:.2cqw .6cqw;border-radius:.2cqw;color:#c8a97e}',
     '.nvt-vp-q p{font-family:"Newsreader",Georgia,serif;font-size:1.7cqw;line-height:1.5;margin:.8cqw 0 0}',
+    /* a Biblioteca (16/12/2026) */
+    '.nvt-bi{position:absolute;inset:0;background:radial-gradient(90% 70% at 50% 8%,#1d1812 0,#0f1013 70%)}',
+    '.nvt-bi-topo{position:absolute;left:5cqw;right:5cqw;top:2.6cqw;display:flex;align-items:flex-end;justify-content:space-between}',
+    '.nvt-bi-topo h4{font-family:var(--serif-stable);font-weight:400;font-size:4.4cqw;line-height:1;margin:.5cqw 0 0;color:#f0ece4}',
+    '.nvt-bi-topo span:last-child{font-family:var(--mono);font-size:1.5cqw;color:rgba(240,236,228,.6)}',
+    '.nvt-bi-movel{position:absolute;left:3.4cqw;right:3.4cqw;top:12.4cqw;bottom:-4cqw;padding:1.2cqw 1.4cqw 0;border-radius:.5cqw .5cqw 0 0;background:linear-gradient(90deg,#1a150e,#3a2f20 45%,#1a150e) 0 0/1.4cqw 100% no-repeat,linear-gradient(270deg,#1a150e,#3a2f20 45%,#1a150e) 100% 0/1.4cqw 100% no-repeat,linear-gradient(180deg,#3a2f20,#1a150e) 0 0/100% 1.2cqw no-repeat,radial-gradient(70% 60% at 50% 0,rgba(200,169,126,.13),transparent),#0d0b08}',
+    '.nvt-bi-fila{display:flex;align-items:flex-end;justify-content:center;gap:.28cqw;height:32cqw}',
+    '.nvt-bi-tabua{position:relative;z-index:1;height:3.4cqw;margin:0 -.1cqw;display:flex;align-items:center;justify-content:center;font-size:1.35cqw;letter-spacing:.26em;text-transform:uppercase;color:#dcc595;background:linear-gradient(180deg,#6d5839 0,#6d5839 .15cqw,#33291b .3cqw,#1b160f 100%);box-shadow:0 1.2cqw 2cqw -.8cqw rgba(0,0,0,.8)}',
+    '.nvt-bi-sp{position:relative;flex:none;display:flex;flex-direction:column;align-items:center;padding:.9cqw 0 .7cqw;border-radius:.3cqw .3cqw .1cqw .1cqw;color:#f4ecdc;background-color:var(--c);background-image:linear-gradient(90deg,rgba(0,0,0,.34) 0%,rgba(255,255,255,.12) 13%,rgba(255,255,255,.03) 32%,rgba(0,0,0,0) 62%,rgba(0,0,0,.26) 100%),linear-gradient(180deg,rgba(255,255,255,.06),rgba(0,0,0,.12));box-shadow:.6cqw 0 1cqw -.4cqw rgba(0,0,0,.65),inset 0 .1cqw 0 rgba(255,255,255,.12);transition:transform .5s var(--ease)}',
+    '.nvt-bi-sp.lt{color:rgba(27,24,19,.9)}',
+    '.nvt-bi-sp.sobe{transform:translateY(-2cqw)}',
+    '.nvt-bi-sp.pega{transform:translateY(-3.4cqw)}',
+    '.nvt-bi-sp.fora{visibility:hidden}',
+    '.nvt-bi-fx{width:100%;height:.3cqw;flex:none;margin:.3cqw 0;background:linear-gradient(90deg,rgba(0,0,0,0),#b08d57 18%,#f0d9a8 50%,#b08d57 82%,rgba(0,0,0,0));opacity:.9}',
+    '.nvt-bi-lo{width:1cqw;height:1cqw;flex:none;margin:.5cqw 0 .3cqw;transform:rotate(45deg);background:linear-gradient(135deg,#f6e2b6,#b08d57);box-shadow:0 0 0 .14cqw rgba(0,0,0,.35)}',
+    '.nvt-bi-tt{writing-mode:vertical-rl;flex:1 1 auto;min-height:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-family:var(--serif-stable);font-weight:600;font-size:1.72cqw;line-height:1.1;letter-spacing:.02em;padding:.4cqw 0}',
+    '.nvt-bi-fita{position:absolute;top:-1.8cqw;left:calc(50% - .65cqw);width:1.3cqw;height:2.3cqw;background:#7fb3e6;clip-path:polygon(0 0,50% 30%,100% 0,100% 100%,0 100%);opacity:0;transform:translateY(1.6cqw);transition:all .5s var(--ease)}',
+    '.nvt-bi-sp.tenho .nvt-bi-fita{opacity:1;transform:none}',
+    '.nvt-bi-veu{position:absolute;inset:0;z-index:2;background:rgba(8,8,10,.8);opacity:0;transition:opacity .7s}',
+    '.nvt-bi.foco .nvt-bi-veu{opacity:1}',
+    '.nvt-bi-cena{position:absolute;inset:0;z-index:3;perspective:170cqw;perspective-origin:50% 45%;visibility:hidden}',
+    '.nvt-bi-cena.on{visibility:visible}',
+    '.nvt-bi-liv{position:absolute;left:0;top:0;width:36cqw;height:50cqw;transform-origin:0 0;transform-style:preserve-3d}',
+    '.nvt-bi-liv.anda{transition:transform 1.15s cubic-bezier(.45,.05,.2,1)}',
+    '.nvt-bi-lomb{position:absolute;right:100%;top:0;width:6.4cqw;height:100%;transform-origin:100% 50%;transform:rotateY(-90deg);backface-visibility:hidden;border-radius:0;box-shadow:none;padding:1.6cqw 0 1.2cqw}',
+    '.nvt-bi-lomb .nvt-bi-tt{font-size:3.1cqw}',
+    '.nvt-bi-lomb .nvt-bi-fx{height:.5cqw;margin:.5cqw 0}',
+    '.nvt-bi-corte{position:absolute;left:100%;top:.5cqw;width:6.4cqw;bottom:.5cqw;transform-origin:0 50%;transform:rotateY(90deg);background:repeating-linear-gradient(90deg,#e9dfc8 0 .16cqw,#cfc2a4 .16cqw .3cqw)}',
+    '.nvt-bi-tras{position:absolute;inset:0;background:#b9733b;transform:translateZ(-6.4cqw)}',
+    '.nvt-bi-pag{position:absolute;inset:0;background:#f6efdf;color:#2b241a;padding:3.2cqw 3cqw;display:flex;flex-direction:column;overflow:hidden}',
+    '.nvt-bi-dir{box-shadow:inset 3cqw 0 3.4cqw -2.6cqw rgba(70,48,18,.5);transform:translateZ(-.05cqw)}',
+    '.nvt-bi-capa{position:absolute;inset:0;transform-origin:0 50%;transform-style:preserve-3d;transition:transform 1.25s cubic-bezier(.5,.05,.2,1)}',
+    '.nvt-bi-liv.aberto .nvt-bi-capa{transform:rotateY(-180deg)}',
+    '.nvt-bi-fr,.nvt-bi-esq{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden}',
+    '.nvt-bi-fr{background:#dc8c4e;overflow:hidden;border-radius:0 .3cqw .3cqw 0;box-shadow:0 0 0 .05cqw rgba(0,0,0,.3)}',
+    '.nvt-bi-fr img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}',
+    '.nvt-bi-fr b{position:absolute;left:3cqw;right:3cqw;top:16cqw;font-family:var(--serif-stable);font-weight:500;font-size:5cqw;line-height:1.05;color:#2b1a0c}',
+    '.nvt-bi-fr::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(0,0,0,.28) 0,rgba(255,255,255,.16) 3%,rgba(0,0,0,.1) 6%,transparent 12%,transparent 80%,rgba(0,0,0,.12))}',
+    '.nvt-bi-esq{transform:rotateY(180deg);box-shadow:inset -3cqw 0 3.4cqw -2.6cqw rgba(70,48,18,.5)}',
+    '.nvt-bi-pag .nvt-k{color:#8a6420;font-size:1.3cqw}',
+    '.nvt-bi-esq .nvt-bi-sel{align-self:flex-start;margin-top:6.4cqw;border:1px solid rgba(138,100,32,.5);border-radius:.2cqw;padding:.4cqw 1cqw;font-size:1.25cqw;letter-spacing:.18em;text-transform:uppercase;color:#8a6420}',
+    '.nvt-bi-esq h4{font-family:var(--serif-stable);font-weight:500;font-size:5.4cqw;line-height:1;margin:1.6cqw 0 1.2cqw;color:#2b241a}',
+    '.nvt-bi-esq em{font-family:var(--serif-stable);font-size:2.3cqw;line-height:1.25;color:#6b5a3e}',
+    '.nvt-bi-esq .nvt-bi-au{margin-top:auto;font-size:2cqw;color:#2b241a}',
+    '.nvt-bi-esq .nvt-bi-au small{display:block;font-size:1.45cqw;color:#7d6c50;margin-top:.3cqw}',
+    '.nvt-bi-dir p{font-family:"Newsreader",Georgia,serif;font-size:2.1cqw;line-height:1.4;margin:.7cqw 0 1.7cqw}',
+    '.nvt-bi-tp{border-top:1px solid rgba(138,100,32,.28);padding:.7cqw 0;font-size:1.65cqw;line-height:1.35;display:grid;grid-template-columns:5cqw 1fr;gap:.6cqw}',
+    '.nvt-bi-tp b{font-family:var(--mono);font-weight:400;font-size:1.4cqw;color:#8a6420;line-height:1.6}',
+    '.nvt-bi-pr{margin-top:auto;display:grid;gap:.9cqw}',
+    '.nvt-bi-pr div{display:flex;gap:.7cqw}',
+    '.nvt-bi-op{flex:1 1 auto;text-align:center;border:1px solid rgba(43,36,26,.3);border-radius:.4cqw;padding:.9cqw .2cqw;font-size:1.45cqw;white-space:nowrap;color:#4d4231;transition:all .3s}',
+    '.nvt-bi-op.on{background:#2f6ea8;border-color:#2f6ea8;color:#fff}',
+    '.nvt-bi-q{position:absolute;left:7cqw;right:7cqw;bottom:3.4cqw;z-index:6;background:#13151a;border:1px solid rgba(200,169,126,.45);border-radius:.8cqw;padding:2.4cqw 2.8cqw 2.2cqw;box-shadow:0 -1cqw 5cqw rgba(0,0,0,.6);transform:translateY(125%);transition:transform .75s var(--ease)}',
+    '.nvt-bi-q.on{transform:none}',
+    '.nvt-bi-q .nvt-bi-qt{display:flex;justify-content:space-between;align-items:baseline}',
+    '.nvt-bi-q .nvt-bi-qt span:last-child{font-size:1.4cqw;color:rgba(240,236,228,.55)}',
+    '.nvt-bi-q p{font-family:"Newsreader",Georgia,serif;font-size:2.35cqw;line-height:1.48;margin:1.1cqw 0 1.5cqw;color:rgba(240,236,228,.92)}',
+    '.nvt-bi-q mark{background:linear-gradient(90deg,rgba(220,140,78,.42),rgba(220,140,78,.42)) 0 50%/0 100% no-repeat;border-radius:.3cqw;padding:.1cqw .3cqw;margin:0 -.3cqw;color:#fff;transition:background-size .9s var(--ease)}',
+    '.nvt-bi-q.on mark{background-size:100% 100%;transition-delay:.7s}',
+    /* o Plano de estudos (16/12/2026) */
+    '.nvt-pl{position:absolute;inset:0;background:#0b0c0f}',
+    '.nvt-pl-c{position:absolute;inset:0;padding:3cqw 4cqw;opacity:0;transform:translateY(1.4cqw);transition:opacity .22s,transform .3s var(--ease);pointer-events:none}',
+    '.nvt-pl-c.on{opacity:1;transform:none;transition:opacity .5s .2s,transform .55s .2s var(--ease)}',
+    '.nvt-pl h4{font-family:var(--serif-stable);font-weight:400;font-size:4.2cqw;line-height:1.05;margin:.6cqw 0 1.6cqw;color:#f0ece4}',
+    '.nvt-pl-sem{display:grid;grid-template-columns:1fr 24cqw;gap:3.4cqw}',
+    '.nvt-pl-gr{display:grid;grid-template-columns:4.6cqw repeat(7,1fr);border:1px solid rgba(200,169,126,.18);border-radius:.5cqw;overflow:hidden;background:#13151a}',
+    '.nvt-pl-gr span{font-size:1.45cqw;color:rgba(240,236,228,.62);text-align:center;padding:.8cqw 0;border-left:1px solid rgba(200,169,126,.12)}',
+    '.nvt-pl-gr span:first-child{border-left:0}',
+    '.nvt-pl-gr em{font-style:normal;font-family:var(--mono);font-size:1.2cqw;color:rgba(240,236,228,.45);text-align:right;padding:.4cqw .7cqw 0 0;border-top:1px solid rgba(200,169,126,.07)}',
+    '.nvt-pl-ce{height:4.5cqw;border-left:1px solid rgba(200,169,126,.12);border-top:1px solid rgba(200,169,126,.07);position:relative}',
+    '.nvt-pl-ce.w{background:repeating-linear-gradient(135deg,rgba(240,236,228,.1) 0 .5cqw,rgba(240,236,228,.04) .5cqw 1cqw)}',
+    '.nvt-pl-ce::after{content:"";position:absolute;inset:.16cqw;border-radius:.3cqw;background:linear-gradient(160deg,#dcbf92,#b08d57);opacity:0;transform:scale(.5);transition:all .32s var(--ease)}',
+    '.nvt-pl-ce.e::after{opacity:1;transform:none}',
+    '.nvt-pl-lado{display:flex;flex-direction:column;align-items:flex-start}',
+    '.nvt-pl-n{font-family:var(--serif-stable);font-size:10cqw;line-height:.9;color:#f0ece4;font-variant-numeric:lining-nums tabular-nums}',
+    '.nvt-pl-n i{font-style:normal;font-size:4.6cqw;color:#c8a97e;margin-left:.4cqw}',
+    '.nvt-pl-lado small{font-size:1.7cqw;color:rgba(240,236,228,.65);margin:.7cqw 0 2.6cqw}',
+    '.nvt-pl-ob{display:flex;align-items:center;gap:.9cqw;font-size:1.5cqw;color:rgba(240,236,228,.7);margin-bottom:.9cqw}',
+    '.nvt-pl-ob::before{content:"";width:1.8cqw;height:1.8cqw;border-radius:.3cqw;background:linear-gradient(160deg,#dcbf92,#b08d57)}',
+    '.nvt-pl-ob.w::before{background:repeating-linear-gradient(135deg,rgba(240,236,228,.28) 0 .4cqw,rgba(240,236,228,.1) .4cqw .8cqw)}',
+    '.nvt-pl-bt{margin-top:2.2cqw;background:#c8a97e;color:#0b0c0f;font-weight:400;font-size:1.5cqw;letter-spacing:.14em;text-transform:uppercase;padding:1.2cqw 1.8cqw;border-radius:.4cqw}',
+    '.nvt-pl-gt{position:relative;display:grid;grid-template-columns:19cqw 1fr;border:1px solid rgba(200,169,126,.18);border-radius:.5cqw;background:#13151a;overflow:hidden}',
+    '.nvt-pl-nm{display:grid;grid-template-rows:8cqw repeat(8,4.5cqw);border-right:1px solid rgba(200,169,126,.18)}',
+    '.nvt-pl-nm span{display:flex;align-items:center;padding-left:1.4cqw;font-size:1.6cqw;color:rgba(240,236,228,.8);border-top:1px solid rgba(200,169,126,.07);white-space:nowrap}',
+    '.nvt-pl-nm span:first-child{border-top:0}',
+    '.nvt-pl-ar{position:relative}',
+    '.nvt-pl-ci{position:absolute;top:0;bottom:0;border-left:1px dashed rgba(200,169,126,.26);padding:.7cqw 0 0 .9cqw;font-size:1.2cqw;line-height:1.35;color:rgba(240,236,228,.55);white-space:nowrap}',
+    '.nvt-pl-ci:first-child{border-left:0}',
+    '.nvt-pl-ci b{display:block;font-weight:400;font-size:1.4cqw;color:#c8a97e}',
+    '.nvt-pl-b{position:absolute;height:2.5cqw;border-radius:.5cqw;background:var(--m);transform:scaleX(0);transform-origin:0 50%;transition:transform .9s var(--ease),left .9s var(--ease),width .9s var(--ease),opacity .4s}',
+    '.nvt-pl-b.af{opacity:.5}',
+    '.nvt-pl-gt.on .nvt-pl-b{transform:none}',
+    '.nvt-pl-bu{position:absolute;height:2.5cqw;width:2.4%;border-radius:.3cqw;background:repeating-linear-gradient(135deg,#e2897c 0 .35cqw,transparent .35cqw .8cqw);border:1px solid #e2897c;opacity:0;transition:opacity .4s}',
+    '.nvt-pl-gt.falta .nvt-pl-bu{opacity:1}',
+    '.nvt-pl-hj{position:absolute;top:7.2cqw;bottom:0;left:13%;width:.2cqw;background:#f0ece4;opacity:0;transition:opacity .5s .5s;z-index:3}',
+    '.nvt-pl-hj::before{content:"hoje";position:absolute;left:50%;top:-2cqw;transform:translateX(-50%);font-size:1.25cqw;font-style:normal;background:#f0ece4;color:#0b0c0f;border-radius:.3cqw;padding:.15cqw .7cqw}',
+    '.nvt-pl-gt.on .nvt-pl-hj{opacity:1}',
+    '.nvt-pl-av{position:absolute;right:4cqw;bottom:2.6cqw;width:47cqw;z-index:5;background:#1d1a16;border:1px solid rgba(200,169,126,.3);border-left:.4cqw solid #c8a97e;border-radius:.5cqw;padding:1.5cqw 1.9cqw;font-size:1.85cqw;line-height:1.45;color:rgba(240,236,228,.8);box-shadow:0 2cqw 5cqw rgba(0,0,0,.6);opacity:0;transform:translateY(2cqw);transition:all .5s var(--ease)}',
+    '.nvt-pl-av b{font-weight:400;color:#fff}',
+    '.nvt-pl-av.on{opacity:1;transform:none}',
+    '.nvt-pl-hc{display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:2cqw}',
+    '.nvt-pl-hc h4{margin-bottom:0}',
+    '.nvt-pl-pg{width:30cqw}',
+    '.nvt-pl-pg small{display:block;font-size:1.5cqw;color:rgba(240,236,228,.65);text-align:right;margin-bottom:.7cqw}',
+    '.nvt-pl-pg i{display:block;height:.6cqw;border-radius:1cqw;background:rgba(200,169,126,.18);overflow:hidden}',
+    '.nvt-pl-pg i::after{content:"";display:block;height:100%;width:var(--f,0%);background:#5dd49f;transition:width .6s var(--ease)}',
+    '.nvt-pl-t{display:grid;grid-template-columns:3.4cqw 7cqw 1fr auto;gap:1.6cqw;align-items:center;padding:1.75cqw 1.8cqw;border:1px solid rgba(200,169,126,.16);border-radius:.6cqw;background:#13151a;margin-bottom:1.1cqw;transition:opacity .4s}',
+    '.nvt-pl-ck{width:3cqw;height:3cqw;border:1px solid rgba(200,169,126,.5);border-radius:.4cqw;display:grid;place-items:center}',
+    '.nvt-pl-ck svg{width:70%;stroke:#0b0c0f;fill:none;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:24;stroke-dashoffset:24;transition:stroke-dashoffset .35s .1s}',
+    '.nvt-pl-t.ok .nvt-pl-ck{background:#5dd49f;border-color:#5dd49f}',
+    '.nvt-pl-t.ok .nvt-pl-ck svg{stroke-dashoffset:0}',
+    '.nvt-pl-t.ok{opacity:.62}',
+    '.nvt-pl-si{text-align:center;border-radius:2cqw;background:var(--m);color:#0b0c0f;font-family:var(--mono);font-weight:500;font-size:1.4cqw;padding:.35cqw 0}',
+    '.nvt-pl-t b{display:block;font-weight:400;font-size:2.15cqw;color:#f0ece4;line-height:1.3}',
+    '.nvt-pl-t small{font-size:1.6cqw;color:rgba(240,236,228,.58)}',
+    '.nvt-pl-t>span:last-child{font-size:1.8cqw;color:rgba(240,236,228,.8);white-space:nowrap}',
+    '.nvt-pl-pa{display:grid;place-items:center;background:radial-gradient(70% 80% at 50% 45%,#231a17,#0b0c0f)}',
+    '.nvt-pl-ab{position:relative;width:86cqw;height:54cqw;display:grid;grid-template-columns:1fr 1fr;padding:1cqw;border-radius:1.2cqw;background:linear-gradient(160deg,#5e1d2a,#4a1520 55%,#330d15);box-shadow:0 2cqw 6cqw rgba(0,0,0,.6)}',
+    '.nvt-pl-fo{position:relative;overflow:hidden;padding:3cqw 3cqw;color:#2b3440;background:repeating-radial-gradient(circle at 20% 110%,transparent 0 1.1cqw,rgba(31,68,104,.085) 1.1cqw 1.25cqw),repeating-radial-gradient(circle at 90% -10%,transparent 0 1.3cqw,rgba(23,80,60,.075) 1.3cqw 1.45cqw),#eef1ea}',
+    '.nvt-pl-fo:first-child{border-radius:.6cqw 0 0 .6cqw;box-shadow:inset -3cqw 0 3cqw -2.6cqw rgba(0,0,0,.4)}',
+    '.nvt-pl-fo:last-child{border-radius:0 .6cqw .6cqw 0;box-shadow:inset 3cqw 0 3cqw -2.6cqw rgba(0,0,0,.4)}',
+    '.nvt-pl-vi{border:1px solid rgba(31,68,104,.4);border-radius:.5cqw;background:rgba(255,255,255,.6);padding:2cqw;transform:rotate(-1deg)}',
+    '.nvt-pl-vi .nvt-k{color:#1f4468;font-size:1.25cqw}',
+    '.nvt-pl-vi h5{font-family:var(--serif-stable);font-weight:500;font-size:3.6cqw;line-height:1.05;margin:.8cqw 0 1.4cqw;color:#16273a}',
+    '.nvt-pl-vi dl{display:grid;grid-template-columns:1fr 1fr;gap:1cqw;margin:0}',
+    '.nvt-pl-vi dt{font-size:1.1cqw;letter-spacing:.1em;text-transform:uppercase;color:#5f6d7c}',
+    '.nvt-pl-vi dd{margin:0;font-size:1.75cqw;color:#16273a}',
+    '.nvt-pl-mz{margin-top:1.6cqw;font-family:var(--mono);font-size:1.3cqw;letter-spacing:.12em;color:#3c4a59;white-space:nowrap;overflow:hidden}',
+    '.nvt-pl-se{position:absolute;opacity:0;transform:scale(1.9) rotate(var(--r,0deg));filter:drop-shadow(0 .5cqw .6cqw rgba(40,30,10,.35))}',
+    '.nvt-pl-se img{display:block;width:100%;height:auto}',
+    '.nvt-pl-se em{position:absolute;text-align:center;font-style:normal;font-family:var(--serif-stable);font-weight:600;line-height:1;white-space:nowrap}',
+    '.nvt-pl-se.on{opacity:1;transform:rotate(var(--r,0deg));transition:transform .28s cubic-bezier(.5,0,1,.6),opacity .14s}',
+    '.nvt-pl-ond{position:absolute;opacity:0;width:26cqw;mix-blend-mode:multiply;transform:rotate(-12deg)}',
+    '.nvt-pl-ond.on{opacity:.85;transition:opacity .12s}',
+    '.nvt-pl-ab.treme{animation:nvtTreme .22s}',
+    '@keyframes nvtTreme{30%{transform:translate(.25cqw,.45cqw)}70%{transform:translate(-.2cqw,-.15cqw)}}',
     /* o Quadro do tutor */
     '.nvt-tq{position:absolute;inset:0;background:#0b0c0f;display:grid;grid-template-columns:40% 1fr}',
     '.nvt-tq-conv{display:flex;flex-direction:column;gap:1.4cqw;padding:2.6cqw 2.2cqw 2.2cqw;border-right:1px solid rgba(200,169,126,.13);font-size:1.6cqw;line-height:1.45}',
@@ -186,6 +324,66 @@
     }).join('') + '<circle cx="100" cy="32" r="6" fill="#c8a97e"/></svg>';
   }
 
+  // ── a estante Brasil República, com os títulos e as cores das lombadas de verdade (Biblioteca, 16/12/2026) ──
+  // [título, cor, altura e largura em cqw, para começar]
+  const ESTANTE = [
+    ['A Abertura para o Mundo', '#846181', 27, 4.5, 1], ['Olhando para Dentro', '#d7cdab', 27, 4.5, 1], ['Modernização, Ditadura e Democracia', '#c55b0d', 27, 4.9, 1],
+    ['A Formação das Almas', '#303125', 24.4, 4.1], ['A Invenção Republicana', '#c8af73', 25.2, 3.8], ['Brasil: de Getúlio a Castello', '#ccc0a2', 26.4, 4.8],
+    ['O Brasil Republicano · 1', '#30397e', 25.8, 4.4], ['O Brasil Republicano · 2', '#9b1317', 25.8, 4.4], ['O Brasil Republicano · 3', '#238a83', 25.8, 4.4],
+    ['Cidadania no Brasil', '#3b3a24', 23.8, 3.6], ['1964: história do regime militar', '#626754', 25.4, 4.2], ['O Teatro das Oligarquias', '#dc8c4e', 27.5, 3.6, 0, 'vis'],
+    ['Relações exteriores do Brasil', '#b08f5c', 25, 4], ['Hotel Trópico', '#d11a1e', 24.2, 3.8], ['Treze', '#884f49', 26, 4.2], ['Os bestializados', '#a2a6a7', 23.8, 3.6],
+    ['Forças Armadas e política no Brasil', '#d14253', 25.2, 4], ['Juca Paranhos', '#b39c5e', 28, 5], ['Comércio e canhoneiras', '#7e8d8d', 25.6, 4.4]
+  ];
+  const ESTANTE2 = [['Rio Branco: o Brasil no mundo', '#f3b567', 15, 4.4], ['O segundo governo Vargas', '#a0aab1', 13.6, 4], ['Barão do Rio Branco', '#a88122', 15.4, 4.8], ['Sucessos e ilusões', '#907c77', 13, 3.8], ['O voto feminino no Brasil', '#c0de89', 14.2, 3.8], ['Depois das caravelas', '#ddb69a', 14.8, 4.4], ['Relações Brasil-Paraguai', '#aa0f14', 14.4, 4.2], ['O ditador e o embaixador', '#a37f84', 15, 4.6], ['Coração civil', '#e9e4d8', 13.6, 4], ['O lugar da África', '#9aa51c', 14.6, 4.2], ['Os fuzis e as flechas', '#f25324', 15.2, 4.8], ['Ernesto Geisel', '#d6c5a4', 15.6, 5], ['Azeredo da Silveira', '#1b1b1d', 14.4, 4.6], ['Sessenta anos de política externa', '#565d57', 15, 4.6], ['Introdução à história dos partidos', '#c8cb85', 13.8, 3.8], ['Diários da Presidência · 1', '#cba341', 15.8, 5.2], ['Diários da Presidência · 2', '#8d837a', 15.8, 5.2]];
+  const CAPA_VIS = 'https://kluqjqojxzpuiauuidwx.supabase.co/storage/v1/object/public/source-images/biblioteca/7-62971793.jpg';
+  const clara = function(h){ const n = parseInt(h.slice(1), 16); return (n >> 16) * 0.299 + (n >> 8 & 255) * 0.587 + (n & 255) * 0.114 > 150; };
+  const lombada = function(l){
+    return '<div class="nvt-bi-sp' + (clara(l[1]) ? ' lt' : '') + '" style="--c:' + l[1] + ';height:' + l[2] + 'cqw;width:' + l[3] + 'cqw"' + (l[5] ? ' data-alvo="' + l[5] + '"' : '') + '><i class="nvt-bi-fita"></i><i class="nvt-bi-fx"></i>' + (l[4] ? '<i class="nvt-bi-lo"></i>' : '') + '<span class="nvt-bi-tt">' + l[0] + '</span><i class="nvt-bi-fx"></i></div>';
+  };
+  // onde o livro está: na estante (encaixado na lombada), de pé na frente dela ou aberto
+  function pose(e, qual, anda){
+    const L = $('.nvt-bi-liv', e), w = e.clientWidth / 100; if(!L) return;
+    L.classList.toggle('anda', !!anda);
+    if(qual === 'estante'){
+      const r = e.getBoundingClientRect(), a = $('[data-alvo="vis"]', e).getBoundingClientRect(), k = r.width / (e.clientWidth || 1) || 1;
+      L.style.transform = 'translate3d(' + (a.right - r.left) / k + 'px,' + (a.top - r.top) / k + 'px,0) scale(' + (a.height / k / L.offsetHeight) + ') rotateY(90deg)';
+    } else if(qual === 'capa') L.style.transform = 'translate3d(' + 37 * w + 'px,' + 8.6 * w + 'px,0) scale(.88) rotateY(32deg)';
+    else L.style.transform = 'translate3d(' + 50 * w + 'px,' + 5.6 * w + 'px,0) scale(1) rotateY(0deg)';
+    if(!anda) void L.offsetWidth;
+  }
+
+  // ── o Plano: a semana pintada, a linha do tempo, o dia e o passaporte (dados de exemplo) ──
+  const HORAS = ['8h', '10h', '12h', '14h', '16h', '18h', '20h', '22h'];
+  // a ordem em que o cursor pinta: de segunda a sexta à noite, depois o sábado de manhã e à tarde
+  const PINTA = [[0, 5], [0, 6], [1, 6], [1, 5], [2, 5], [2, 6], [3, 6], [3, 5], [4, 5], [4, 6], [5, 0], [5, 1], [5, 3]];
+  const COR = { HB: '#c8a97e', HM: '#69b9a8', LP: '#c87e9e', PI: '#7ea9c8', GEO: '#86c88a', ECO: '#b59ad6', DIR: '#c86a6a', ING: '#7ec8c0', FC: '#8a8f98' };
+  const LINHAS = [['HB', 'História do Brasil', [[2, 29]]], ['HM', 'História Mundial', [[4, 28]]], ['LP', 'Português', [[2, 27], [36, 23], [64, 20]]], ['PI', 'Política Internacional', [[35, 25]]], ['GEO', 'Geografia', [[37, 22]]], ['ECO', 'Economia', [[62, 22]]], ['DIR', 'Direito', [[63, 21]]], ['ING', 'Inglês', [[1, 83]]]];
+  function gantt(){
+    const HOJE = 13; let b = '', bu = '';
+    LINHAS.forEach(function(l, i){
+      const y = 'top:' + (8 + i * 4.5 + 1) + 'cqw;--m:' + COR[l[0]];
+      const barra = function(x, w, cls, at){ return '<i class="nvt-pl-b' + cls + '" data-x="' + x + '" style="' + y + ';left:' + x + '%;width:' + w + '%;transition-delay:' + at + 'ms"></i>'; };
+      l[2].forEach(function(p, k){
+        const at = i * 70 + k * 220;
+        if(p[0] < HOJE){ b += barra(p[0], HOJE - p[0], '', at); b += barra(HOJE, p[0] + p[1] - HOJE, ' af', at + 260); bu += '<i class="nvt-pl-bu" style="' + y + ';left:' + HOJE + '%"></i>'; }
+        else b += barra(p[0], p[1], ' af', at + 260);
+      });
+      b += barra(88, 8.6, ' af', 620 + i * 60);
+    });
+    const cic = [[0, 'Ciclo 1', 'História e gramática'], [34, 'Ciclo 2', 'Mundo e território'], [61, 'Ciclo 3', 'Economia e direito'], [86.5, 'Revisão', 'geral']];
+    return '<div class="nvt-pl-gt"><div class="nvt-pl-nm"><span></span>' + LINHAS.map(function(l){ return '<span>' + l[1] + '</span>'; }).join('') + '</div><div class="nvt-pl-ar">' + cic.map(function(c){ return '<div class="nvt-pl-ci" style="left:' + c[0] + '%"><b>' + c[1] + '</b>' + c[2] + '</div>'; }).join('') + b + bu + '<i class="nvt-pl-hj"></i></div></div>';
+  }
+  const TAREFAS = [['FC', 'Flashcards da Falcon', 'a pilha de hoje', '25 min'], ['HB', 'HB 13 · Ideias liberais e Independência', 'resolver os itens 23 a 50', '35 min'], ['HM', 'HM 09 · A América Hispânica Colonial', 'ler até o §128 e resolver os 66 itens', '1h28'], ['ING', 'Inglês · discursiva [#3/2005]', 'escrever a versão final no tempo', '55 min']];
+  // [texto da etiqueta, cor, e onde ela fica na gravura: esquerda, alto e largura em %, letra em cqw]
+  const ETIQ = { hb: ['História do Brasil', '#1f4468', 30, 84.5, 40, 1.15], hm: ['História Mundial', '#6b4527', 22, 89.5, 55, 1.1], c1: ['Ciclo 1', '#6b4527', 17, 70, 66, 2.8], lp: ['Português', '#f6eddb', 64, 66, 29, 1.2] };
+  const selo = function(id, est){
+    const q = ETIQ[id];
+    const m = '-webkit-mask:url(img/plano/selo-' + id + '-r.png) 0 0/100% 100% no-repeat;mask:url(img/plano/selo-' + id + '-r.png) 0 0/100% 100% no-repeat';
+    return '<span class="nvt-pl-se" data-selo="' + id + '" style="' + est + '"><img alt="" src="img/plano/selo-' + id + '.jpg" style="' + m + '"><em style="color:' + q[1] + ';left:' + q[2] + '%;top:' + q[3] + '%;width:' + q[4] + '%;font-size:' + q[5] + 'cqw">' + q[0] + '</em></span>';
+  };
+  const cena = function(e, n){ $$('.nvt-pl-c', e).forEach(function(x){ x.classList.toggle('on', x.getAttribute('data-c') === String(n)); }); };
+  function bate(e, el){ el.classList.add('on'); const a = $('.nvt-pl-ab', e); a.classList.remove('treme'); void a.offsetWidth; setTimeout(function(){ a.classList.add('treme'); }, 240); }
+
   // ── os passos: legenda, cursor e clique ──
   const ctx = new WeakMap();   // tela → { legenda, passos }
   function leg(e, i, txt, ms){
@@ -261,6 +459,115 @@
         function(e){ return leg(e, 4, 'E traz as questões do CACD que citam o nome, para treinar ali mesmo.', 3000); }
       ],
       fim: function(e){ $('.nvt-vp', e).classList.add('on'); }
+    },
+    biblioteca: {
+      html: function(){
+        return '<div class="nvt-bi"><div class="nvt-bi-topo"><div><span class="nvt-k">História do Brasil</span><h4>Biblioteca do CACD</h4></div><span>233 livros · 11 matérias</span></div>'
+          + '<div class="nvt-bi-movel"><div class="nvt-bi-fila">' + ESTANTE.map(lombada).join('') + '</div><div class="nvt-bi-tabua">Brasil República</div><div class="nvt-bi-fila" style="height:19cqw">' + ESTANTE2.map(lombada).join('') + '</div></div>'
+          + '<div class="nvt-bi-veu"></div><div class="nvt-bi-cena"><div class="nvt-bi-liv"><div class="nvt-bi-tras"></div><div class="nvt-bi-corte"></div>'
+          + '<div class="nvt-bi-sp nvt-bi-lomb lt" style="--c:#dc8c4e"><i class="nvt-bi-fx"></i><span class="nvt-bi-tt">O Teatro das Oligarquias</span><i class="nvt-bi-fx"></i></div>'
+          + '<div class="nvt-bi-pag nvt-bi-dir"><span class="nvt-k">Por que este livro</span><p>A expressão café com leite está em todo manual, e este livro mostra por que ela explica pouco.</p>'
+          + '<span class="nvt-k" style="margin-bottom:.8cqw">Leia para estudar</span><div class="nvt-bi-tp"><b>1.6.3</b><span>O regime oligárquico: caps. 1 e 5</span></div><div class="nvt-bi-tp"><b>1.6.7</b><span>A crise dos anos 20: caps. 7 e 8</span></div><div class="nvt-bi-tp"><b>1.6.8</b><span>A Revolução de 1930: cap. 8</span></div>'
+          + '<div class="nvt-bi-pr"><span class="nvt-k">Na sua prateleira</span><div><span class="nvt-bi-op">Já estudei</span><span class="nvt-bi-op" data-alvo="tenho">Tenho</span><span class="nvt-bi-op">Ainda não tenho</span></div></div></div>'
+          + '<div class="nvt-bi-capa"><div class="nvt-bi-fr"><b>O Teatro das Oligarquias</b><img alt="" src="' + CAPA_VIS + '" decoding="async"></div>'
+          + '<div class="nvt-bi-pag nvt-bi-esq"><span class="nvt-k">História do Brasil · Brasil República</span><span class="nvt-bi-sel">Para aprofundar</span><h4>O Teatro das Oligarquias</h4><em>Uma revisão da “política do café com leite”</em><span class="nvt-bi-au">Cláudia Viscardi<small>Fino Traço, 2019</small></span></div></div></div></div>'
+          + '<div class="nvt-bi-q"><div class="nvt-bi-qt"><span class="nvt-k">CACD 2026 · item 51</span><span>História do Brasil</span></div><p>A expressão <mark>“teatro das oligarquias”</mark>, em referência à Primeira República, deve ser entendida como um período em que as elites estaduais abriram mão do protagonismo político para garantir o predomínio econômico e a ascendência social que sempre tiveram na trajetória histórica do país.</p>' + ce('be', false, 'Errado. Gabarito oficial.') + '</div></div>';
+      },
+      passos: 5,
+      roteiro: [
+        async function(e){
+          leg(e, 1, 'Os livros do CACD em estantes, por matéria e módulo. O losango dourado marca por onde começar.', 0);
+          await dorme(500);
+          const f = $$('.nvt-bi-fila:first-child .nvt-bi-sp', e);
+          for(let i = 0; i < f.length; i++){ f[i].classList.add('sobe'); if(i > 2) f[i - 3].classList.remove('sobe'); await dorme(75); }
+          f.forEach(function(x){ x.classList.remove('sobe'); });
+          await dorme(1300);
+        },
+        function(e, c){ return ir(e, c, 'vis'); },
+        function(e, c){ return clicar(c, function(){ $('[data-alvo="vis"]', e).classList.add('pega'); }); },
+        async function(e, c){
+          leg(e, 2, 'Escolha um livro, e ele sai da estante.', 0);
+          await dorme(250);
+          pose(e, 'estante', false);
+          $('.nvt-bi-cena', e).classList.add('on'); $('[data-alvo="vis"]', e).classList.add('fora');
+          $('.nvt-bi', e).classList.add('foco'); pose(e, 'capa', true);
+          c.style.left = '58%'; c.style.top = '62%';
+          await dorme(2700);
+        },
+        function(e, c){ return clicar(c, function(){ pose(e, 'aberto', true); $('.nvt-bi-liv', e).classList.add('aberto'); c.style.left = '93%'; c.style.top = '88%'; }); },
+        function(e){ return leg(e, 3, 'Dentro: por que ele vale a leitura e que capítulos abrir para cada tópico do edital.', 4600); },
+        async function(e){ $('.nvt-bi-q', e).classList.add('on'); await leg(e, 4, 'O título deste livro, da professora Cláudia Viscardi, caiu na prova do CACD de 2026.', 4200); },
+        function(e, c){ return ir(e, c, 'be'); },
+        function(e, c){ return clicar(c, function(){ $('[data-alvo="be"]', e).classList.add('errado'); $('.nvt-bi-q', e).classList.add('resp'); }); },
+        function(){ return dorme(2000); },
+        function(e){ $('.nvt-bi-q', e).classList.remove('on'); leg(e, 5, 'Marque os que você tem e os que já estudou: a sua estante fica guardada.', 0); return dorme(600); },
+        function(e, c){ return ir(e, c, 'tenho'); },
+        function(e, c){ return clicar(c, function(){ $('[data-alvo="tenho"]', e).classList.add('on'); }); },
+        async function(e, c){
+          await dorme(700);
+          $('.nvt-bi-liv', e).classList.remove('aberto'); pose(e, 'capa', true); c.style.left = '86%'; c.style.top = '84%';
+          await dorme(1250);
+          pose(e, 'estante', true); $('.nvt-bi', e).classList.remove('foco');
+          await dorme(1150);
+          const s = $('[data-alvo="vis"]', e); s.classList.remove('fora'); $('.nvt-bi-cena', e).classList.remove('on'); void s.offsetWidth; s.classList.remove('pega'); s.classList.add('tenho');
+          await dorme(2600);
+        }
+      ],
+      fim: function(e){ $('[data-alvo="vis"]', e).classList.add('fora'); $('.nvt-bi', e).classList.add('foco'); $('.nvt-bi-veu', e).style.opacity = '.5'; $('.nvt-bi-cena', e).classList.add('on'); pose(e, 'capa', false); }
+    },
+    plano: {
+      html: function(){
+        let g = '<span></span>' + ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'].map(function(d){ return '<span>' + d + '</span>'; }).join('');
+        HORAS.forEach(function(h, i){ g += '<em>' + h + '</em>'; for(let d = 0; d < 7; d++) g += '<div class="nvt-pl-ce' + (d < 5 && i < 5 && i !== 2 ? ' w' : '') + '" data-alvo="h' + d + '-' + i + '"></div>'; });
+        return '<div class="nvt-pl"><div class="nvt-pl-c on" data-c="1"><span class="nvt-k">Plano de estudos</span><h4>A sua semana</h4><div class="nvt-pl-sem"><div class="nvt-pl-gr">' + g + '</div>'
+          + '<div class="nvt-pl-lado"><span class="nvt-pl-n"><b style="font-weight:400">0</b><i>h</i></span><small>de estudo por semana</small><span class="nvt-pl-ob">estudo</span><span class="nvt-pl-ob w">trabalho</span><span class="nvt-pl-bt" data-alvo="montar">Montar o plano</span></div></div></div>'
+          + '<div class="nvt-pl-c" data-c="2"><span class="nvt-k">Cronograma</span><h4>O plano no tempo</h4>' + gantt() + '<div class="nvt-pl-av"><b>Ontem, 3 tarefas ficaram sem marcar.</b> Elas voltaram para a fila, e o plano se ajustou.</div></div>'
+          + '<div class="nvt-pl-c" data-c="3"><div class="nvt-pl-hc"><div><span class="nvt-k">Seu plano</span><h4>Hoje · 3h23</h4></div><div class="nvt-pl-pg"><small><b style="font-weight:400">0</b> de 4 tarefas feitas</small><i></i></div></div>'
+          + TAREFAS.map(function(t, i){ return '<div class="nvt-pl-t"><span class="nvt-pl-ck" data-alvo="t' + i + '"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span class="nvt-pl-si" style="--m:' + COR[t[0]] + '">' + t[0] + '</span><span><b>' + t[1] + '</b><small>' + t[2] + '</small></span><span>' + t[3] + '</span></div>'; }).join('') + '</div>'
+          + '<div class="nvt-pl-c nvt-pl-pa" data-c="4"><div class="nvt-pl-ab"><div class="nvt-pl-fo"><div class="nvt-pl-vi"><span class="nvt-k">Visto de estudo</span><h5>Ciclo 1<br>História e gramática</h5><dl><div><dt>Temporada</dt><dd>1</dd></div><div><dt>Por semana</dt><dd>26 horas</dd></div></dl><div class="nvt-pl-mz">UBIQUE&lt;&lt;FALCON&lt;&lt;CICLO&lt;1&lt;&lt;&lt;&lt;&lt;&lt;</div></div>'
+          + selo('c1', 'left:13cqw;top:27.6cqw;width:17cqw;--r:5deg') + '</div><div class="nvt-pl-fo">' + selo('hb', 'left:3.4cqw;top:3cqw;width:23cqw;--r:-5deg') + selo('hm', 'left:23.4cqw;top:15.5cqw;width:15.5cqw;--r:6deg') + selo('lp', 'left:2.4cqw;top:38cqw;width:24cqw;--r:-3deg') + '<img class="nvt-pl-ond" alt="" src="img/plano/obl-ondas.webp" style="left:9cqw;top:14cqw"></div></div></div></div>';
+      },
+      passos: 5,
+      roteiro: [
+        function(e){ return leg(e, 1, 'Pinte as horas livres da sua semana. O trabalho entra em cinza, e o plano respeita.', 1300); },
+        function(e, c){ return ir(e, c, 'h0-5', 850); },
+        async function(e, c){
+          const n = $('.nvt-pl-n b', e), antes = c.style.transition;
+          c.style.transition = 'left .17s linear,top .17s linear';
+          for(let i = 0; i < PINTA.length; i++){
+            const p = PINTA[i], longe = i === 10;
+            if(longe) c.style.transition = 'left .5s ease,top .5s ease';
+            await ir(e, c, 'h' + p[0] + '-' + p[1], longe ? 520 : 170);
+            if(longe) c.style.transition = 'left .17s linear,top .17s linear';
+            $('[data-alvo="h' + p[0] + '-' + p[1] + '"]', e).classList.add('e'); n.textContent = (i + 1) * 2;
+          }
+          c.style.transition = antes; await dorme(900);
+        },
+        function(e, c){ return ir(e, c, 'montar'); },
+        function(e, c){ return clicar(c, function(){ cena(e, 2); c.style.left = '90%'; c.style.top = '90%'; }); },
+        function(e){ $('.nvt-pl-gt', e).classList.add('on'); return leg(e, 2, 'O edital inteiro se reparte nas suas horas, em ciclos, com mais tempo para o que mais cai.', 4300); },
+        function(e){ $('.nvt-pl-gt', e).classList.add('falta'); $('.nvt-pl-av', e).classList.add('on'); return leg(e, 3, 'Um dia não deu? As tarefas voltam para a fila, e o plano se ajusta. Nada recomeça do zero.', 1100); },
+        function(e){
+          $$('.nvt-pl-b', e).forEach(function(b){ const x = parseFloat(b.getAttribute('data-x')); b.style.transitionDelay = '0ms'; if(x >= 13 && x < 88) b.style.left = (x + 2.4) + '%'; else if(x === 88){ b.style.left = '89.6%'; } });
+          return dorme(3000);
+        },
+        function(e){ cena(e, 3); return leg(e, 4, 'Todo dia, a lista pronta: o que ler, o que resolver e quanto tempo leva.', 1200); },
+        async function(e, c){
+          for(let i = 0; i < 4; i++){
+            await ir(e, c, 't' + i, i ? 620 : 900);
+            await clicar(c, function(){ $$('.nvt-pl-t', e)[i].classList.add('ok'); $('.nvt-pl-pg b', e).textContent = i + 1; $('.nvt-pl-pg i', e).style.setProperty('--f', (i + 1) * 25 + '%'); });
+          }
+          await dorme(900);
+        },
+        async function(e, c){
+          c.style.left = '94%'; c.style.top = '94%'; cena(e, 4);
+          leg(e, 5, 'E tudo fica no seu passaporte, em PDF, com o selo de cada matéria.', 0);
+          await dorme(900);
+          for(const id of ['hb', 'hm', 'lp', 'c1']){ bate(e, $('[data-selo="' + id + '"]', e)); await dorme(620); }
+          $('.nvt-pl-ond', e).classList.add('on'); await dorme(3600);
+        }
+      ],
+      fim: function(e){ cena(e, 2); $('.nvt-pl-gt', e).classList.add('on'); }
     },
     quadro: {
       html: function(){
