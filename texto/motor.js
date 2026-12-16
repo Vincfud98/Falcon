@@ -141,6 +141,8 @@ function caderno(unit){
 export function datas(unit){
   const E = []; (unit.groups || []).forEach(g => (g.blocks || []).forEach(b => { if(b && /^timelines?$/.test(b.type)) (campo(b, 'items') || []).forEach(t => (t.entries || []).forEach(e => E.push([limpa(e.year), limpa(e.title)]))); }));
   const vis = new Set(), L = E.filter(([a, t]) => { const ano = (a.match(/\d{3,4}/) || [])[0]; if(!ano || !t || a.length > 26 || vis.has(a)) return false; vis.add(a); return true; });
+  // a unidade pode ter várias cronologias: as datas saem na ordem do tempo
+  const ano = a => { const x = +a.match(/\d{3,4}/)[0]; return /a\.?\s?c\b/i.test(a) ? -x : x; }; L.sort((x, y) => ano(x[0]) - ano(y[0]));
   if(L.length < 4) return []; if(L.length <= 8) return L; return Array.from({ length: 8 }, (_, i) => L[Math.round(i * (L.length - 1) / 7)]); }
 
 // a fórmula não se separa do parêntese nem da vírgula que encosta nela
