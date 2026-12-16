@@ -192,8 +192,8 @@ window.PlanoPdfTextos = {
       ['No fim de cada {parte}', '{revParte}'],
       ['Na revisão geral', 'A última fase do plano é de revisão de todas as matérias, com simulados.']
     ],
-    semanal: 'Como você não usa flashcards, a sua semana tem também uma revisão da semana, com a lista pronta dos temas que voltam.',
-    semFlash: 'Com os flashcards, a revisão da semana sai: os cartões já revisam todo dia o que você estudou. Fica a revisão do fim de cada bloco.',
+    semanal: 'A sua semana tem também uma revisão da semana: o tempo de tirar dúvidas, rever os pontos fracos e pôr em dia o que ficou pendente, com a lista pronta dos temas que voltam.',
+    semFlash: 'Os flashcards já revisam todo dia o que você estudou. No fim de cada bloco, vem a revisão dele.',
     passos: 'Toda revisão do plano já vem com a lista do que rever, do resultado mais baixo para o mais alto. A ordem é sempre a mesma: resolver o diário do desconhecimento, lembrar cada tema sem olhar (o Caderno só confere e completa), refazer as questões e ligar os temas entre si. Você só precisa seguir.',
     flashTitulo: 'A regra dos flashcards: nenhum dia de atraso',
     flash: 'O flashcard funciona porque cada card volta pouco antes de você esquecer, e lembrar com esforço é o que fixa a memória. Por isso a revisão é diária: se você pular um dia, os cards não somem, eles se somam aos do dia seguinte, e os atrasados (principalmente os mais novos) ficam mais fáceis de esquecer. Um dia perdido não estraga nada, mas vários dias seguidos viram uma pilha pesada.',

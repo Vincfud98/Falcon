@@ -57,7 +57,7 @@
     const ordem = PE.ordemSemana(a), bl = [0, 1, 2, 3, 4, 5, 6].map(function(d){ return PE.BLOCOS.deSem([0, 1, 2, 3, 4, 5, 6].map(function(x){ return x === d ? sem[d] : null; }), a); });
     let i0 = PE.SLOTS, i1 = 0;
     a.grade.forEach(function(gr){ const f = gr.indexOf('e'); if(f < 0) return; i0 = Math.min(i0, f); i1 = Math.max(i1, gr.lastIndexOf('e') + 1); });
-    bl.forEach(function(l){ l.forEach(function(b){ i0 = Math.min(i0, Math.floor((b.ini - 360) / 30)); i1 = Math.max(i1, Math.ceil((b.ini + b.dur - 360) / 30)); }); });
+    bl.forEach(function(l){ l.forEach(function(b){ i0 = Math.min(i0, Math.floor(b.ini / 30)); i1 = Math.max(i1, Math.ceil((b.ini + b.dur) / 30)); }); });
     if(i1 <= i0) return '<p class="pe-mini">Pinte a sua grade no formulário.</p>';
     i0 -= i0 % 2; i1 += i1 % 2;
     let h = '<div class="pe-semana"><div class="hd"></div>' + ordem.map(function(d){ const t = bl[d].reduce(function(x, b){ return x + b.dur; }, 0); return '<div class="hd">' + PE.DIAS[d] + '<b>' + (t ? hm(t) : 'livre') + '</b></div>'; }).join('');
@@ -76,7 +76,7 @@
       }
       bl[d].forEach(function(b){
         // a altura é a do tempo de verdade: uma sessão de 15 min ocupa meia linha e não cobre a seguinte
-        const top = ((b.ini - 360) / 30 - i0) * H, alt = Math.max(6, b.dur / 30 * H - 2), curto = alt < 18;
+        const top = (b.ini / 30 - i0) * H, alt = Math.max(6, b.dur / 30 * H - 2), curto = alt < 18;
         const nome = b.sig === 'REV' ? 'Revisão da semana' : b.sig === 'FC' ? 'Flashcards' : CURTO[b.sig] || PE.NOME[b.sig] || b.sig;
         h += '<div class="pe-blk' + (b.sig === 'REV' ? ' rev' : '') + (curto ? ' curto' : '') + '" style="--c:' + (PE.COR[b.sig] || '#888') + ';top:' + (top + 1) + 'px;height:' + alt + 'px" title="' + esc((PE.NOME[b.sig] || nome) + ' · ' + PE.BLOCOS.rel(b.ini) + ' a ' + PE.BLOCOS.rel(b.ini + b.dur) + ' (' + hm(b.dur) + ')') + '">' +
           '<b>' + esc(nome) + '</b>' + (alt > 30 ? '<span>' + hm(b.dur) + '</span>' : '') + '</div>';
@@ -259,7 +259,7 @@
     return (a.flash === 'nao' ? '30 min de folha em branco no começo de cada dia. ' :
         'Flashcards todo dia (' + hm(ft.pilha) + ' da pilha + ' + hm(ft.folga) + ' de folga, ' + (fq === 'fim' ? 'depois de estudar' : fq === 'duas' ? 'no começo e 15 min no fim' : fq === 'cab' ? 'no começo do dia' : 'no começo do dia e, nos dias de 6 h ou mais, também 15 min no fim') + '), inclusive nas suas datas e nos feriados em que você não estuda: nesses dias, só a revisão. ') +
       'Idiomas em todos os dias de estudo (nenhum fica mais de 2 dias sem aparecer) e as matérias no meio. ' +
-      (rv.min ? 'A revisão da semana (' + hm(rv.min) + ') fica no seu último dia de estudo, ' + PE.DIAS[rv.dia].toLowerCase() + '. ' : 'Com flashcards, não há dia de revisão da semana: a revisão é diária, nos cards, e no fim de cada bloco entram de 1 a 3 sessões de revisão e todas as questões de prova do bloco. ' + (a.modo === 'sequencia' ? 'Quando uma matéria da fila termina, a semana ganha ' + hm(PE.revProntas(a)) + ' para rever as que já acabaram. ' : '')) +
+      (rv.min ? 'A revisão da semana fica em ' + PE.revTexto(a) + '. ' : 'Com flashcards, a revisão é diária, nos cards, e no fim de cada bloco entram de 1 a 3 sessões de revisão e todas as questões de prova do bloco. ' + (a.modo === 'sequencia' ? 'Quando uma matéria da fila termina, a semana ganha ' + hm(PE.revProntas(a)) + ' para rever as que já acabaram. ' : '')) +
       (PER[a.periodo] ? 'Nos dias com dois horários, a matéria mais densa fica ' + PER[a.periodo] + ', quando você disse que rende mais. ' : '') +
       'O cinza é trabalho e compromisso: o plano não usa essas horas.';
   };
@@ -589,8 +589,8 @@
       ['Questões antes de ler', a.qAntes ? 'Lembrete ligado: na tarefa de leitura de cada unidade aparece "passe os olhos nas questões antes de começar, sem responder". A ordem da unidade não muda. Ver as perguntas antes ajuda a ler procurando as respostas (efeito do teste prévio).' : 'Lembrete desligado. Se ligar, a tarefa de leitura de cada unidade lembra de passar os olhos nas questões antes de ler, sem responder. A ordem da unidade não muda.', a.qAntes ? 'Desligar o lembrete' : 'Ligar o lembrete', 'qAntes'],
       ['Contra o sono', 'Bateu o sono no meio da leitura? Levante e suba um lance de escadas dez vezes, depois volte para o mesmo parágrafo.', '', ''],
       ['Flashcards', a.flash === 'anki' ? 'Você usa o Anki: o plano reserva ' + PE.minFlash(a) + ' min por dia (' + a.cartoes + ' cartões a ' + a.segCarta + ' s). Se a pilha crescer, atualize nos ajustes.' : a.flash === 'falcon' ? 'O tempo dos flashcards segue a sua pilha do dia (1 min por cartão, entre 20 min e 1 h). Hoje: ' + PE.minFlash(a) + ' min.' : 'Você não usa flashcards. Se começar, o tempo entra sozinho no fim do dia.', '', ''],
-      // v4: com flashcards não há revisão da semana (decisão 1 do retorno 3); fica a do fim do bloco
-      a.flash !== 'nao' ? ['Revisão do fim do bloco', 'No fim de cada bloco, o plano reserva de 1 a 3 sessões, conforme o tamanho dele, para revisar o Caderno e testar os flashcards do bloco: primeiro escreva de memória, só depois confira. Em seguida vêm todas as questões de prova do bloco, também as que você já resolveu. Resolver de novo é o que fixa.', '', '']
+      // v4: com flashcards não há revisão da semana (decisão 1 do retorno 3), a não ser que a pessoa adicione (pedido 31); fica a do fim do bloco
+      !PE.revLigada(a) ? ['Revisão do fim do bloco', 'No fim de cada bloco, o plano reserva de 1 a 3 sessões, conforme o tamanho dele, para revisar o Caderno e testar os flashcards do bloco: primeiro escreva de memória, só depois confira. Em seguida vêm todas as questões de prova do bloco, também as que você já resolveu. Resolver de novo é o que fixa.', '', '']
         : ['Revisão da semana', 'Primeiro escreva de memória o que estudou; só depois abra o Caderno para conferir. O esforço de lembrar é o que fixa. No fim de cada bloco, o plano ainda reserva de 1 a 3 sessões para revisar o bloco inteiro e, em seguida, todas as questões de prova dele, também as que você já resolveu.', '', ''],
       // anotação da reunião (caminho do iniciante): a diferença entre método e técnica, como nos documentos do Marcílio
       ['Método e técnica', 'O método é o caminho inteiro do estudo, e ele fica: estudar o tema, organizar no Caderno, revisar, testar com questões e voltar em camadas. As técnicas são as ferramentas de cada etapa (o caderno, os flashcards, a folha em branco, o pomodoro), e podem mudar. Comece pelas simples e não use todas ao mesmo tempo. Se uma não servir para você, troque em "Ajustar o plano".', '', '']

@@ -379,7 +379,7 @@
 
 
   // ── v7 (R7-14): a revisão com roteiro: quantos temas por sessão, o tempo de cada um e os temas antigos ──
-  const REV0 = { maxTemas: 4, minTema: 20, antigos: 1 };
+  const REV0 = { maxTemas: 4, minTema: 20, antigos: 1, parte: 20, comCards: 50 };
   ADM.revisao = function(){
     const R = PE.ADM.revisao = Object.assign({}, REV0, PE.ADM.revisao);
     const campo = function(k, rot, min, max, step, txt){ return '<div class="ini-card"><div class="ini-card-h">' + rot + '<span class="pe-tag ex">proposta</span></div><div class="pe-campo" style="margin-top:.5rem"><input class="pe-in" type="number" min="' + min + '" max="' + max + '" step="' + step + '" value="' + R[k] + '" data-muda="admRev" data-v="' + k + '" aria-label="' + rot + '" style="max-width:120px"></div><p class="pe-mini" style="margin:.7rem 0 0">' + txt + '</p></div>'; };
@@ -387,6 +387,9 @@
     h += '<div class="pe-tres">' + campo('maxTemas', 'Temas por sessão, no máximo', 1, 8, 1, 'Poucos temas por vez: a pessoa sabe por onde começar e termina o que começou. O que passar do limite vai para a próxima revisão.') +
       campo('minTema', 'Minutos por tema', 10, 60, 5, 'Para lembrar sem olhar e conferir no Caderno, em cada tema.') +
       campo('antigos', 'Temas antigos por sessão', 0, 4, 1, 'De ciclos e semanas anteriores: os que a pessoa não vê há mais tempo.') + '</div>';
+    // pedido 31: quanto tempo o plano recomenda para a revisão da semana (o aluno só vê o tempo, nunca a conta)
+    h += '<div class="pe-tres" style="margin-top:1rem">' + campo('parte', 'Revisão da semana: parte do tempo de estudo (%)', 10, 30, 5, 'O método fala em cerca de um quinto do tempo (20%). É o tempo que o plano recomenda; o aluno e a diretora aumentam ou diminuem.') +
+      campo('comCards', 'Para quem usa flashcards, quanto disso (%)', 25, 100, 5, 'Os flashcards já revisam todo dia. Com a metade (50%), quem estuda 25h por semana recebe 2h.') + '</div>';
     // o efeito: a próxima revisão da pessoa, com os passos que ela vê
     h += efeito('a próxima revisão desta pessoa', function(){ const px = proximaRevisao(); return px ? '<div class="ini-card"><div class="ini-card-h">' + esc(px.titulo) + '<span class="ini-hint">' + PE.SEMANA[PE.M.D(px.dia).getDay()] + ', ' + PE.dataCurta(px.dia) + (px.min ? ' · ' + hm(px.min) : '') + '</span></div><ol class="pe-rev-passos">' +
         px.linhas.map(function(l){ return '<li><span class="pe-rev-min">' + (l.min ? hm(l.min) : '') + '</span><div><b>' + esc(l.txt) + '</b>' + (l.det ? '<span class="pe-mini">' + esc(l.det) + '</span>' : '') + '</div></li>'; }).join('') + '</ol></div>'
@@ -410,7 +413,7 @@
     return curta;
   }
   PE.ACOES.admRev = function(b){
-    const R = PE.ADM.revisao = Object.assign({}, REV0, PE.ADM.revisao), k = b.dataset.v, lim = { maxTemas: [1, 8], minTema: [10, 60], antigos: [0, 4] }[k];
+    const R = PE.ADM.revisao = Object.assign({}, REV0, PE.ADM.revisao), k = b.dataset.v, lim = { maxTemas: [1, 8], minTema: [10, 60], antigos: [0, 4], parte: [10, 30], comCards: [25, 100] }[k];
     R[k] = Math.max(lim[0], Math.min(lim[1], Math.round(+b.value || 0))); mudou('Revisão: números salvos. Os planos se refazem.', 'revisao', R);
   };
 

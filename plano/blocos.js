@@ -9,7 +9,7 @@
   const SEMANA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
   const CURTO = { HB: 'Hist. do Brasil', HM: 'Hist. Mundial', PI: 'Pol. Internacional', DIR: 'Direito Interno', DIP: 'DIP', LP: 'Port. gramática', LPL: 'Port. leitura', RED: 'Port. redação', FC: 'Flashcards', REV: 'Revisão da semana' };
   const SIGLA = { LP: 'LP gram', LPL: 'LP leit', RED: 'LP red', FC: 'Cards', SIM: 'Sim' };      // na coluna estreita
-  const PASSO = 15, MINBL = 15, PISO = 30, DIA0 = 360, DIA1 = 1440;
+  const PASSO = 15, MINBL = 15, PISO = 30, DIA0 = 0, DIA1 = 1440;
   const rel = B.rel = function(m){ return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(Math.round(m % 60)).padStart(2, '0'); };
   const nome = B.nome = function(s){ return s === 'FC' ? 'Flashcards' : s === 'REV' ? 'Revisão da semana' : PE.NOME[s] || s; };
   const lista = function(l){ return l.length > 1 ? l.slice(0, -1).join(', ') + ' e ' + l[l.length - 1] : l[0] || ''; };
@@ -65,7 +65,11 @@
     noDia(l, alvo.d).forEach(function(b){ if(b.ini < DIA0 || b.ini + b.dur > DIA1) r.naoCabe = alvo.d; });
   }
   // a caixa "manter o tempo disponível": quem cede (ou ganha) é do mesmo grupo; primeiro no mesmo dia, depois no resto da semana
-  B.vizinhas = function(l, sig, d){ const g = B.grupo(sig); return g ? l.filter(function(b){ return b.sig !== sig && B.grupo(b.sig) === g && (d == null || b.d === d); }) : []; };
+  // (a revisão da semana tira o tempo das matérias de conteúdo; se não houver nenhuma, das outras. Nenhuma matéria tira dela)
+  B.vizinhas = function(l, sig, d){
+    const g = sig === 'REV' ? l.some(function(b){ return B.grupo(b.sig) === 'SUB'; }) ? 'SUB' : '*' : B.grupo(sig);
+    return g ? l.filter(function(b){ const x = B.grupo(b.sig); return b.sig !== sig && (g === '*' ? !!x : x === g) && (d == null || b.d === d); }) : [];
+  };
   function redistribui(l, sig, deltas, so, r){
     // n > 0: o bloco b cede n minutos, e os colados depois dele sobem. n < 0: ele ganha. No mesmo dia, o ganho ocupa primeiro o
     // espaço que o bloco mexido deixou logo abaixo dele (x.livre): a fila sobe até b, e b cresce para cima
@@ -101,6 +105,7 @@
   B.iguais = function(l, b){ return b ? l.filter(function(x){ return x.id !== b.id && x.sig === b.sig && x.d !== b.d && x.ini === b.ini && x.dur === b.dur; }) : []; };
 
   // op = { tipo: 'mudar' | 'novo' | 'tirar', data, dataNova, id, antes, bloco: { sig, ini, dur }, vale: 'sempre' | 'dia' | 'iguais', manter, cima, quem }
+  // o bloco novo pode repetir em vários dias da semana: dias = [1, 3, 5] (vazio = só o de dataNova)
   function mexe(l, op, r){
     const dn = M.D(op.dataNova || op.data).getDay(), alvos = [], deltas = {}, conta = function(d, n, b, fim, livre){ deltas[d] = { n: n, alvo: b, fim: fim, livre: livre || 0 }; };
     let alvo = l.find(function(b){ return b.id === op.id; });
@@ -108,9 +113,12 @@
       const fora = op.vale === 'iguais' ? B.iguais(l, alvo).concat([alvo]) : [alvo];
       fora.filter(Boolean).forEach(function(b){ l.splice(l.indexOf(b), 1); conta(b.d, -b.dur, b, b.ini + b.dur, b.dur); });
     } else if(op.tipo === 'novo'){
-      alvo = { id: op.id, d: dn, sig: op.bloco.sig, ini: op.bloco.ini, dur: op.bloco.dur, quem: op.quem };
-      if(B.grupo(alvo.sig) === 'L3' || alvo.sig === 'ING'){ alvo.fixo = true; alvo.idioma = true; }
-      l.push(alvo); alvos.push(alvo); conta(dn, alvo.dur, alvo);
+      B.diasDoNovo(op).forEach(function(d, i){
+        const b = { id: op.id + (i ? '-' + d : ''), d: d, sig: op.bloco.sig, ini: op.bloco.ini, dur: op.bloco.dur, quem: op.quem };
+        if(B.grupo(b.sig) === 'L3' || b.sig === 'ING'){ b.fixo = true; b.idioma = true; }
+        if(b.sig === 'REV'){ b.fixo = true; b.revisao = true; }
+        l.push(b); alvos.push(b); conta(d, b.dur, b); if(!i) alvo = b;
+      });
     } else if(alvo){
       const irmaos = op.vale === 'iguais' ? B.iguais(l, alvo) : [], di = op.bloco.ini - alvo.ini, dd = op.bloco.dur - alvo.dur;
       const livre = function(f, b){ return Math.max(0, f - b.ini - b.dur); };
@@ -122,6 +130,15 @@
     alvos.forEach(function(b){ abreEspaco(l, b, op.cima, r); });
     r.abrir.forEach(function(b){ abreEspaco(l, b, false, r); });
     if(op.tipo !== 'tirar' && alvo) r.fica = alvo.ini;
+  }
+  // os dias da semana do bloco novo, com o dia dele na frente
+  B.diasDoNovo = function(op){ const dn = M.D(op.dataNova || op.data).getDay(), l = op.vale === 'dia' ? [] : op.dias || []; return l.length ? l.slice().sort(function(x, y){ return (y === dn) - (x === dn) || x - y; }) : [dn]; };
+  // a revisão da semana é uma resposta da pessoa, e não da fase: o bloco posto, mudado ou tirado aqui vale também na revisão do
+  // ciclo e nos ciclos seguintes (pedido 31). Quem não usa flashcards sempre tem a dela: tirar o bloco vale só para esta semana-modelo
+  function guardaRevisao(a, g, final){
+    if(!('rev0' in g)) g.rev0 = a.revisao || null;
+    const dias = PE.ordemSemana(a).map(function(d){ const l = noDia(final, d).filter(function(b){ return b.sig === 'REV'; }); return l.length ? { d: d, min: soma(l), ini: l[0].ini } : null; }).filter(Boolean);
+    if(dias.length) a.revisao = { on: true, dias: dias }; else if(a.flash !== 'nao') a.revisao = { on: false, dias: [] };
   }
   B.inicioSemana = function(a, k){ const d = M.D(k); return M.iso(M.soma(d, -((d.getDay() - PE.semIni(a) + 7) % 7))); };
   // aplica a mudança em a.blocos (e nas horas e na grade da pessoa, quando ela é para sempre). P = o plano de agora, só para ler
@@ -139,7 +156,7 @@
       let i = v.length - 1; while(i > 0 && v[i].desde > desde) i--;
       if(v[i].desde !== desde){ v.splice(i + 1, 0, { desde: desde, blocos: cop(v[i].blocos) }); i++; }
       for(let j = i; j < v.length; j++){ const q = j === i ? r : { empurrados: [], abrir: [], troca: {}, naoCabe: null }; mexe(v[j].blocos, op, q); if(q.naoCabe != null) r.naoCabe = q.naoCabe; }
-      [op.data, dn].forEach(function(k){ delete g.dias[k]; });
+      [op.data, dn].concat(op.tipo === 'novo' ? B.diasDoNovo(op).map(function(d){ return M.iso(M.soma(M.D(B.inicioSemana(a, op.data)), (d - PE.semIni(a) + 7) % 7)); }) : []).forEach(function(k){ delete g.dias[k]; });
       final = v[v.length - 1].blocos;
     }
     // o bloco que entrou no trabalho ou num compromisso
@@ -154,6 +171,7 @@
         return g2.join('');
       });
       g.base = PE.baseBlocos(a);                   // a grade mudou por aqui, e não no formulário
+      if((op.bloco || op.antes).sig === 'REV') guardaRevisao(a, g, final);
     }
     limpa(a, g); return r;
   };
@@ -186,9 +204,14 @@
     const f = PE.faseDe(P, k), l = P.fases.filter(function(x){ return x.tipo !== 'retafinal' && (f.ciclo ? x.ciclo === f.ciclo : x === f); }), u = l[l.length - 1] || f;
     return { nome: (l[0] || f).nome.replace('Revisão · ', ''), ini: (l[0] || f).ini, fim: u.fim, final: f.tipo === 'final' || f.tipo === 'retafinal', ciclo: f.ciclo && f.tipo !== 'final' };
   }
+  // os dias da semana por extenso, na ordem da semana da pessoa: "de segunda a sexta", "quarta e sábado"
+  const porExtenso = function(ds){
+    const or = PE.ordemSemana(PE.A()), l = or.filter(function(d){ return ds.indexOf(d) >= 0; }), seg = l.length > 2 && or.indexOf(l[l.length - 1]) - or.indexOf(l[0]) === l.length - 1;
+    return l.length === 7 ? 'todos os dias' : seg ? 'de ' + SEMANA[l[0]] + ' a ' + SEMANA[l[l.length - 1]] : lista(l.map(function(d){ return SEMANA[d]; }));
+  };
   B.frase = function(op){
-    const d0 = M.D(op.data).getDay(), d1 = M.D(op.dataNova || op.data).getDay(), q = op.vale === 'dia' ? 'só em ' + PE.dataCurta(op.data).slice(0, 5) : op.vale === 'iguais' ? 'nos dias iguais, toda semana' : 'toda semana';
-    if(op.tipo === 'novo') return nome(op.bloco.sig) + ': bloco novo de ' + hm(op.bloco.dur) + ', ' + (op.vale === 'dia' ? q : (art(d1) === 'a' ? 'toda ' : 'todo ') + SEMANA[d1]) + ', às ' + rel(op.bloco.ini);
+    const d0 = M.D(op.data).getDay(), d1 = op.tipo === 'novo' ? B.diasDoNovo(op)[0] : M.D(op.dataNova || op.data).getDay(), q = op.vale === 'dia' ? 'só em ' + PE.dataCurta(op.data).slice(0, 5) : op.vale === 'iguais' ? 'nos dias iguais, toda semana' : 'toda semana';
+    if(op.tipo === 'novo'){ const ds = B.diasDoNovo(op); return nome(op.bloco.sig) + ': bloco novo de ' + hm(op.bloco.dur) + ', ' + (op.vale === 'dia' ? q : ds.length > 1 ? porExtenso(ds) + ', toda semana' : (art(d1) === 'a' ? 'toda ' : 'todo ') + SEMANA[d1]) + ', às ' + rel(op.bloco.ini); }
     if(op.tipo === 'tirar') return nome(op.antes.sig) + ' de ' + SEMANA[d0] + ': bloco tirado, ' + q;
     const p = [];
     if(op.antes.dur !== op.bloco.dur) p.push('de ' + hm(op.antes.dur) + ' para ' + hm(op.bloco.dur));
@@ -223,12 +246,14 @@
   const naTela = function(a, x, k){ const d = PE.diaDe(k); return preso(a, k) ? d ? deDia(a, d, M.D(k).getDay(), d.sessoes.filter(function(s){ return !s.extra; })) : [] : B.doDia(x, PE.P, k).slice().sort(function(p, q){ return p.ini - q.ini; }); };
   const datas = function(a, todas){ const o = []; for(let i = 0; i < 7; i++) o.push(M.iso(M.soma(M.D(V.sem0), i))); return V.celular && !todas ? o.filter(function(k){ return k === V.dia; }) : o; };
   function janela(a){
+    if(arr && arr.J) return arr.J;                 // com o mouse apertado, a janela de horas não anda
     if(V.inteiro) return [0, PE.SLOTS];
     let i0 = PE.SLOTS, i1 = 0;
     a.grade.forEach(function(g){ const f = g.search(/[ew]/); if(f < 0) return; i0 = Math.min(i0, f); i1 = Math.max(i1, g.lastIndexOf('e') + 1, g.lastIndexOf('w') + 1); });
     datas(a, true).forEach(function(k){ naTela(a, a, k).forEach(function(b){ i0 = Math.min(i0, Math.floor((b.ini - DIA0) / 30)); i1 = Math.max(i1, Math.ceil((b.ini + b.dur - DIA0) / 30)); }); });
-    if(i1 <= i0) return [4, 30];
-    i0 = Math.max(0, i0 - 2); i1 = Math.min(PE.SLOTS, i1 + 6); return [i0 - i0 % 2, i1 + i1 % 2];
+    const ras = V.rasc && V.rasc.bloco; if(ras){ i0 = Math.min(i0, Math.floor((ras.ini - DIA0) / 30)); i1 = Math.max(i1, Math.ceil((ras.ini + ras.dur - DIA0) / 30)); }
+    if(i1 <= i0) return [PE.MADRUGADA + 4, PE.MADRUGADA + 30];
+    i0 = Math.max(i0 < PE.MADRUGADA ? 0 : PE.MADRUGADA, i0 - 2); i1 = Math.min(PE.SLOTS, i1 + 6); return [i0 - i0 % 2, i1 + i1 % 2];
   }
   function colunas(a){
     const x = mostra(a), J = janela(a), i0 = J[0], i1 = J[1], op = V.rasc, exs = guardado(a).dias;
@@ -239,7 +264,7 @@
       for(let i = i0; i < i1; i++) c += '<div class="lin' + (i % 2 ? '' : ' h') + '" style="height:' + H + 'px;box-sizing:border-box"></div>';
       B.trabalho({ grade: a.grade }, d).forEach(function(w){ const t = Math.max(w.ini, DIA0 + i0 * 30), f = Math.min(w.fim, DIA0 + i1 * 30); if(f > t) c += '<div class="pe-blk w" style="top:' + ((t - DIA0 - i0 * 30) * PX + 1) + 'px;height:' + ((f - t) * PX - 2) + 'px"><b>Trabalho</b></div>'; });
       bl.forEach(function(b){
-        const top = (b.ini - DIA0 - i0 * 30) * PX, alt = Math.max(9, b.dur * PX - 2), curto = alt < 19, ras = op && op.id === b.id && (op.vale !== 'dia' || k === (op.dataNova || op.data)), so = exc && b.quem && !passou;
+        const top = (b.ini - DIA0 - i0 * 30) * PX, alt = Math.max(9, b.dur * PX - 2), curto = alt < 19, ras = op && (op.id === b.id || op.tipo === 'novo' && b.id.indexOf(op.id + '-') === 0) && (op.vale !== 'dia' || k === (op.dataNova || op.data)), so = exc && b.quem && !passou;
         const tit = nome(b.sig) + ' · ' + rel(b.ini) + ' a ' + rel(b.ini + b.dur) + ' (' + hm(b.dur) + ')' + (b.quem ? b.quem === 'diretora' ? '. Ajustado pela diretora pedagógica' : '. Bloco que você mudou' : '') + (so ? ', só neste dia' : '');
         c += '<div class="pe-blk pe-bl' + (b.sig === 'REV' ? ' rev' : '') + (curto ? ' curto' : '') + (ras ? ' ras' : '') + (so ? ' so' : '') + '" data-id="' + esc(b.id) + '" data-k="' + k + '"' + (passou ? '' : ' tabindex="0" role="button"') + ' style="--c:' + (PE.COR[b.sig] || '#888') + ';top:' + (top + 1) + 'px;height:' + alt + 'px" title="' + esc(tit) + '">' +
           (passou ? '' : '<i class="pe-alca c"></i>') + '<b><span class="pe-bl-lg">' + esc(CURTO[b.sig] || nome(b.sig)) + '</span><span class="pe-bl-sg">' + esc(SIGLA[b.sig] || b.sig) + '</span></b>' + (alt > 33 ? '<span>' + (alt > 43 || V.celular ? '<span class="pe-bl-hr">' + rel(b.ini) + ' – ' + rel(b.ini + b.dur) + ' · </span>' : '') + hm(b.dur) + '</span>' : '') +
@@ -269,11 +294,11 @@
     let h = recado(a);
     h += '<div class="pe-cal-h pe-bl-h"><button class="rt-nav-btn" data-acao="blSem" data-v="-1" type="button" aria-label="semana anterior"' + (V.sem0 <= s0 ? ' disabled' : '') + '>&#8249;</button><b>' + dm(V.sem0) + ' a ' + dm(fimS) + '</b>' +
       '<button class="rt-nav-btn" data-acao="blSem" data-v="1" type="button" aria-label="semana seguinte"' + (V.sem0 >= ultimaSem(a) ? ' disabled' : '') + '>&#8250;</button>' + (V.sem0 !== s0 ? '<a class="pe-link" data-acao="blHoje">' + (a.inicio > PE.HOJE ? 'voltar para a primeira semana' : 'voltar para esta semana') + '</a>' : '') +
-      '<span class="pe-bl-acts"><button class="icon-btn" data-acao="blDesfaz" type="button"' + (V.pilha.length ? '' : ' disabled') + '>' + ICO.volta + 'Desfazer</button><button class="icon-btn" data-acao="blOriginal" type="button"' + (mudou(a) ? '' : ' disabled') + '>' + ICO.refaz + 'Voltar à semana que o plano montou</button></span></div>';
+      '<span class="pe-bl-acts"><button class="btn-primary pe-sm" data-acao="blNovo" type="button">Novo bloco</button><button class="icon-btn" data-acao="blDesfaz" type="button"' + (V.pilha.length ? '' : ' disabled') + '>' + ICO.volta + 'Desfazer</button><button class="icon-btn" data-acao="blOriginal" type="button"' + (mudou(a) ? '' : ' disabled') + '>' + ICO.refaz + 'Voltar à semana que o plano montou</button></span></div>';
     if(V.celular) h += '<div class="seg pe-seg-dias pe-bl-dias">' + [0, 1, 2, 3, 4, 5, 6].map(function(i){ const k = M.iso(M.soma(M.D(V.sem0), i)); return '<button type="button" class="seg-btn' + (k === V.dia ? ' is-active' : '') + '" data-acao="blDia" data-v="' + k + '">' + PE.DIAS[M.D(k).getDay()] + '</button>'; }).join('') + '</div>';
     h += '<div id="blCaixa">' + gradeHtml(a) + '</div>';
     if(V.rasc && !V.aberto) h += '<div class="pe-bl-barra"><span><b>Mudança por confirmar.</b> ' + esc(B.frase(V.rasc)) + '</span><button class="btn-primary pe-sm" data-acao="blRever" type="button">Rever e salvar</button><button class="btn-ghost pe-sm" data-acao="blDescarta" type="button">Descartar</button></div>';
-    h += '<p class="pe-mini" style="margin-top:.7rem">' + (coarse ? 'Toque num bloco para mudar a hora ou a duração; toque numa hora vazia para criar um.' : 'Puxe a borda de um bloco para mudar a duração, arraste para mudar a hora ou o dia, clique numa hora vazia para criar um.') + ' Nada muda antes de você confirmar. <a class="pe-link" data-acao="blInteiro" role="button" tabindex="0">' + (V.inteiro ? 'mostrar só ' + (V.quem === 'diretora' ? 'o dia do aluno' : 'o meu dia') : 'mostrar das 6h à meia-noite') + '</a></p>';
+    h += '<p class="pe-mini" style="margin-top:.7rem">' + (coarse ? 'Toque num bloco para mudar a hora ou a duração; toque numa hora vazia para criar um.' : 'Puxe a borda de um bloco para mudar a duração, arraste para mudar a hora ou o dia, clique numa hora vazia para criar um.') + ' Nada muda antes de você confirmar. <a class="pe-link" data-acao="blInteiro" role="button" tabindex="0">' + (V.inteiro ? 'mostrar só ' + (V.quem === 'diretora' ? 'o dia do aluno' : 'o meu dia') : 'mostrar as 24 horas do dia') + '</a></p>';
     return h;
   };
   const redesenha = function(){ const c = document.getElementById('blCaixa'); if(c) c.innerHTML = gradeHtml(PE.A()); };
@@ -284,7 +309,7 @@
   PE.ACOES.blDia = function(b){ V.dia = b.dataset.v; tudo(); };
   PE.ACOES.blInteiro = function(){ V.inteiro = !V.inteiro; tudo(); };
   // ── guardar: o aluno salva como tudo no plano dele; a diretora grava na Sala (PE.gravaSala, sala.js) ──
-  const foto = function(a){ return JSON.stringify({ b: a.blocos || null, g: a.grade, m: a.mudancas || [] }); };
+  const foto = function(a){ return JSON.stringify({ b: a.blocos || null, g: a.grade, m: a.mudancas || [], r: a.revisao || null }); };
   const semDesenho = function(f){ const r = PE.render; PE.render = function(){}; try { return f(); } finally { PE.render = r; } };
   const daSemana = function(a){ return (a.mudancas || []).find(function(x){ return x.em === PE.HOJE && x.tipo === 'semana'; }); };
   // a troca vale de hoje em diante e, com o plano andando, deixa uma marca só por dia no Cronograma (menos a de um dia só)
@@ -298,12 +323,12 @@
     V.rasc = null; V.aberto = false;
     if(V.quem !== 'diretora'){ tudo(); PE.gravaDepois(); PE.toast(window.PlanoDados.ctx.soLer ? 'Aqui é só para ver: nada fica gravado.' : msg); return; }
     const p = V.pilha;
-    PE.gravaSala({ blocos: a.blocos || null, grade: a.grade, mudanca_semana: daSemana(a) || null }).then(function(ok){ if(ok){ V.pilha = p; PE.render(); fica(); PE.toast(msg); } });
+    PE.gravaSala(Object.assign({ blocos: a.blocos || null, grade: a.grade, mudanca_semana: daSemana(a) || null }, a.revisao === undefined ? {} : { respostas: { revisao: a.revisao } })).then(function(ok){ if(ok){ V.pilha = p; PE.render(); fica(); PE.toast(msg); } });
     fica();
   }
   PE.ACOES.blDesfaz = function(){
     const a = PE.A(); if(!V.pilha.length || ocupada()) return;
-    const x = JSON.parse(V.pilha.pop()); if(x.b) a.blocos = x.b; else delete a.blocos; a.grade = x.g; a.mudancas = x.m;
+    const x = JSON.parse(V.pilha.pop()); if(x.b) a.blocos = x.b; else delete a.blocos; a.grade = x.g; a.mudancas = x.m; a.revisao = x.r;
     PE.limpaCache(); PE.recalcular(null, true); grava('Desfeito. A semana voltou a ser a de antes.');
   };
   // volta à semana do motor, nas horas que a pessoa tinha pintado (o trabalho fica como está hoje)
@@ -312,6 +337,7 @@
     const g0 = b.grade0 || a.grade, fr = 'a semana voltou a ser a que o plano montou';
     poe(a, function(x){
       x.grade = x.grade.map(function(g, d){ return g.split('').map(function(c, k){ const o = (g0[d] || '')[k] || '.'; return o === 'e' ? 'e' : c === 'e' ? o : c; }).join(''); });
+      if('rev0' in b) x.revisao = b.rev0;
       x.blocos = { semanas: {}, dias: {}, horas: null, base: PE.baseBlocos(x), grade0: x.grade.slice(), log: b.log.concat([anota({ txt: maiusc(fr) })]).slice(-20) };
     }, fr);
     grava('A semana voltou a ser a que o plano montou. Se não era isso, use Desfazer.');
@@ -331,7 +357,7 @@
   // a mudança em curso. Puxar de novo um bloco que ainda não foi salvo continua a mesma mudança, com o mesmo "antes"
   function comeca(k, id){
     const b = acha(k, id); if(!b) return null;
-    if(V.rasc && V.rasc.id === id && V.rasc.tipo !== 'tirar') return V.rasc;
+    if(V.rasc && (V.rasc.id === id || V.rasc.tipo === 'novo' && id.indexOf(V.rasc.id + '-') === 0) && V.rasc.tipo !== 'tirar') return V.rasc;
     const o = B.doDia(PE.A(), PE.P, k).find(function(x){ return x.id === id; }); if(!o) return null;
     return { tipo: 'mudar', data: k, dataNova: k, id: id, antes: cop(o), bloco: { sig: o.sig, ini: o.ini, dur: o.dur }, vale: 'sempre', manter: false, quem: V.quem, nota: '' };
   }
@@ -339,14 +365,14 @@
     ponteiro = ev.pointerType;
     if(ev.button || ponteiro !== 'mouse' || !ev.target.closest) return;
     const col = ev.target.closest('#blGrade .pe-bl-col'); if(!livre(col)) return;
-    const el = ev.target.closest('.pe-bl'), k = col.dataset.k;
+    const el = ev.target.closest('.pe-bl'), k = col.dataset.k, J = janela(PE.A());
     if(el){
       const op = comeca(k, el.dataset.id); if(!op) return;
       const alca = ev.target.classList.contains('pe-alca') ? ev.target.classList.contains('c') ? 'c' : 'b' : null;
-      arr = { modo: alca || 'm', op: cop(op), m0: minutoEm(col, ev.clientY), b0: cop(op.bloco), k0: op.dataNova || op.data, x: ev.clientX, y: ev.clientY, mexeu: false, ras0: V.rasc };
+      arr = { modo: alca || 'm', op: cop(op), m0: minutoEm(col, ev.clientY), b0: cop(op.bloco), k0: op.dataNova || op.data, J: J, x: ev.clientX, y: ev.clientY, mexeu: false, ras0: V.rasc };
     } else {
       const m = Math.floor(minutoEm(col, ev.clientY) / 30) * 30;
-      arr = { modo: 'n', k: k, ini: m, x: ev.clientX, y: ev.clientY, mexeu: false, ras0: V.rasc };
+      arr = { modo: 'n', k: k, ini: m, J: J, x: ev.clientX, y: ev.clientY, mexeu: false, ras0: V.rasc };
     }
     ev.preventDefault();
   };
@@ -363,7 +389,7 @@
       const fim = arr.b0.ini + arr.b0.dur;
       if(arr.modo === 'b') op.bloco.dur = lim(emPasso(fim + m - arr.m0), arr.b0.ini + MINBL, DIA1) - arr.b0.ini;
       else if(arr.modo === 'c'){ op.bloco.ini = lim(emPasso(arr.b0.ini + m - arr.m0), DIA0, fim - MINBL); op.bloco.dur = fim - op.bloco.ini; }
-      else { if(livre(col0) && mesma(op.data, col0.dataset.k)) op.dataNova = col0.dataset.k; op.bloco.ini = Math.abs(m - arr.m0) < 8 ? arr.b0.ini : lim(emPasso(arr.b0.ini + m - arr.m0), DIA0, DIA1 - arr.b0.dur); }
+      else { if(!(op.dias || []).length && livre(col0) && mesma(op.data, col0.dataset.k)) op.dataNova = col0.dataset.k; op.bloco.ini = Math.abs(m - arr.m0) < 8 ? arr.b0.ini : lim(emPasso(arr.b0.ini + m - arr.m0), DIA0, DIA1 - arr.b0.dur); }
     }
     const s = JSON.stringify([op.dataNova, op.bloco]); if(s === arr.ult) return; arr.ult = s;
     V.rasc = Object.assign(op, { vale: 'dia', manter: false }); redesenha(); dica(ev, op);
@@ -375,7 +401,7 @@
       V.rasc = Object.assign(x.op, { vale: x.ras0 ? x.op.vale : 'sempre' }); return abreJanela();
     }
     const op = V.rasc; if(!op) return;
-    op.vale = 'sempre';
+    op.vale = 'sempre'; if(op.tipo === 'novo') op.tempoMeu = true;   // quem puxou escolheu o tempo
     if(op.tipo === 'mudar' && op.data === op.dataNova && op.bloco.ini === op.antes.ini && op.bloco.dur === op.antes.dur){ V.rasc = null; return tudo(); }
     abreJanela();
   };
@@ -398,7 +424,7 @@
     const a = PE.A(), bl = B.doDia(a, PE.P, k).slice().sort(function(x, y){ return x.ini - y.ini; }), w = B.trabalho(a, M.D(k).getDay()).map(function(x){ return { ini: x.ini }; }), prox = bl.concat(w).filter(function(b){ return b.ini > ini; }).sort(function(x, y){ return x.ini - y.ini; })[0];
     if(prox && dur === 60) dur = Math.max(MINBL, Math.min(60, prox.ini - ini));
     const sg = B.opcoesSig(a, k);
-    return { tipo: 'novo', data: k, dataNova: k, id: 'n' + Date.now().toString(36), antes: null, bloco: { sig: sg[0] || 'HB', ini: ini, dur: Math.min(dur, DIA1 - ini) }, vale: 'sempre', manter: false, quem: V.quem, nota: '' };
+    return { tipo: 'novo', data: k, dataNova: k, id: 'n' + Date.now().toString(36), antes: null, bloco: { sig: sg[0] || 'HB', ini: ini, dur: Math.min(dur, DIA1 - ini) }, vale: 'sempre', manter: false, quem: V.quem, nota: '', dur0: dur };
   }
   function dica(ev, op){
     let e = document.getElementById('blDica');
@@ -433,22 +459,24 @@
   };
   const maiusc = function(t){ return t.charAt(0).toUpperCase() + t.slice(1); };
   function desenhaJanela(nova){
-    const a = PE.A(), op = V.rasc, e = V.efeito, b = op.bloco, an = op.antes, ti = op.tipo === 'novo' ? 'Bloco novo' : op.tipo === 'tirar' ? 'Tirar o bloco de ' + nome(an.sig) : nome(an.sig), sig = op.tipo === 'tirar' ? an.sig : b.sig, dSem = function(k){ return maiusc(SEMANA[M.D(k).getDay()]); };
+    const a = PE.A(), op = V.rasc, e = V.efeito, b = op.bloco, an = op.antes, ti = op.tipo === 'novo' ? 'Novo bloco' : op.tipo === 'tirar' ? 'Tirar o bloco de ' + nome(an.sig) : nome(an.sig), sig = op.tipo === 'tirar' ? an.sig : b.sig, dSem = function(k){ return maiusc(SEMANA[M.D(k).getDay()]); };
     let h = '<div class="pe-bl-jan" style="--c:' + (PE.COR[sig] || '#888') + '">';
-    if(op.tipo === 'novo') h += '<div class="pe-campo"><span class="pe-rot">Matéria</span><div class="pe-ops">' + B.opcoesSig(a, op.data).map(function(s){ return '<button type="button" class="pe-op' + (s === b.sig ? ' on' : '') + '" data-acao="blSig" data-v="' + s + '">' + esc(nome(s).replace('Português · ', 'Port. ')) + '</button>'; }).join('') + '</div></div>';
+    if(op.tipo === 'novo') h += oQueE(a, op);
     // o antes e o depois
     const lin = function(c, x, k){ return '<div class="' + c + '"><span>' + dSem(k) + '</span><span>' + rel(x.ini) + ' – ' + rel(x.ini + x.dur) + '</span><b>' + hm(x.dur) + '</b></div>'; };
     const muda = op.tipo === 'novo' || op.tipo === 'tirar' || !igual(op);
-    h += '<div class="pe-bl-ad">' + (an && muda ? lin('antes', an, op.data) : '') + (op.tipo === 'tirar' ? '' : lin('depois', b, op.dataNova)) + '</div>';
-    if(op.tipo !== 'tirar') h += '<div class="pe-bl-ctl"><div><span class="pe-rot">Duração</span><div class="pe-bl-st"><button type="button" class="btn-ghost pe-sm" data-acao="blDur" data-v="-15" aria-label="15 minutos a menos"' + (b.dur <= MINBL ? ' disabled' : '') + '>− 15 min</button><button type="button" class="btn-ghost pe-sm" data-acao="blDur" data-v="15" aria-label="15 minutos a mais">+ 15 min</button></div></div>' +
+    if(op.tipo === 'novo') h += horaHtml(a, op, dSem) + repeteHtml(a, op);
+    else h += '<div class="pe-bl-ad">' + (an && muda ? lin('antes', an, op.data) : '') + (op.tipo === 'tirar' ? '' : lin('depois', b, op.dataNova)) + '</div>';
+    if(op.tipo === 'mudar') h += '<div class="pe-bl-ctl"><div><span class="pe-rot">Duração</span><div class="pe-bl-st"><button type="button" class="btn-ghost pe-sm" data-acao="blDur" data-v="-15" aria-label="15 minutos a menos"' + (b.dur <= MINBL ? ' disabled' : '') + '>− 15 min</button><button type="button" class="btn-ghost pe-sm" data-acao="blDur" data-v="15" aria-label="15 minutos a mais">+ 15 min</button></div></div>' +
       '<div><span class="pe-rot">Começo</span><div class="pe-bl-st"><button type="button" class="btn-ghost pe-sm" data-acao="blIni" data-v="-15">Mais cedo</button><button type="button" class="btn-ghost pe-sm" data-acao="blIni" data-v="15">Mais tarde</button></div></div>' +
       '<div><span class="pe-rot">Dia</span><select class="pe-in" data-muda="blDiaNovo" aria-label="Dia da semana">' + [0, 1, 2, 3, 4, 5, 6].map(function(i){ const k = M.iso(M.soma(M.D(V.sem0), i)); return k !== op.data && (preso(a, k) || !mesma(op.data, k)) ? '' : '<option value="' + k + '"' + (k === op.dataNova ? ' selected' : '') + '>' + dSem(k) + '</option>'; }).join('') + '</select></div></div>';
     if(!muda) return fim(h + '<p class="pe-mini">Mude a duração, o começo ou o dia. Antes de salvar, a janela mostra o que muda no plano.</p>', false);
-    h += '<div class="pe-campo"><span class="pe-rot">Vale para</span><div class="pe-ops pe-bl-vale">' + quando(op).map(function(x){ return '<button type="button" class="pe-op' + (op.vale === x[0] ? ' on' : '') + '" data-acao="blVale" data-v="' + x[0] + '" aria-pressed="' + (op.vale === x[0]) + '">' + esc(x[1]) + '<small>' + esc(x[2]) + '</small></button>'; }).join('') + '</div></div>';
-    if(op.vale !== 'dia') h += ateQuando(op.data);
+    if(sig === 'REV' && op.tipo === 'mudar') h += recomendaHtml(a, op);
+    if(op.tipo !== 'novo') h += '<div class="pe-campo"><span class="pe-rot">Vale para</span><div class="pe-ops pe-bl-vale">' + quando(op).map(function(x){ return '<button type="button" class="pe-op' + (op.vale === x[0] ? ' on' : '') + '" data-acao="blVale" data-v="' + x[0] + '" aria-pressed="' + (op.vale === x[0]) + '">' + esc(x[1]) + '<small>' + esc(x[2]) + '</small></button>'; }).join('') + '</div></div>';
+    if(op.vale !== 'dia') h += sig === 'REV' ? revVale(a, op) : ateQuando(op.data);
     // a caixa: só aparece quando o tempo muda e há com quem trocar
     const base = op.vale === 'dia' ? B.doDia(a, PE.P, op.dataNova) : B.doModelo(a, PE.P, op.data), viz = B.vizinhas(base, sig, op.vale === 'dia' ? M.D(op.dataNova).getDay() : null), delta = op.tipo === 'novo' ? b.dur : op.tipo === 'tirar' ? -an.dur : b.dur - an.dur;
-    const vezes = op.vale === 'iguais' ? B.iguais(B.doModelo(a, PE.P, op.data), an).length + 1 : 1, dt = hm(Math.abs(delta) * vezes), G = B.grupo(sig), outras = viz.map(function(x){ return x.sig; }).filter(function(x, i, l){ return l.indexOf(x) === i; });
+    const vezes = op.tipo === 'novo' ? B.diasDoNovo(op).length : op.vale === 'iguais' ? B.iguais(B.doModelo(a, PE.P, op.data), an).length + 1 : 1, dt = hm(Math.abs(delta) * vezes), G = B.grupo(sig), outras = viz.map(function(x){ return x.sig; }).filter(function(x, i, l){ return l.indexOf(x) === i; });
     if(delta && viz.length) h += '<label class="pe-caixa pe-bl-cx"><input type="checkbox" data-muda="blManter"' + (op.manter ? ' checked' : '') + '><span>Manter o tempo disponível e só redistribuir<span class="pe-mini">' +
       'Marcada: o tempo (' + dt + ') ' + (delta > 0 ? 'sai de ' : 'vai para ') + esc(lista(outras.map(nome))) + ', e ' + (op.vale === 'dia' ? 'o dia' : 'a semana') + ' continua com as mesmas horas. Desmarcada: ' + (V.quem === 'diretora' ? 'o aluno' : 'você') + ' passa a estudar ' + dt + (delta > 0 ? ' a mais' : ' a menos') + (op.vale === 'dia' ? ' nesse dia' : ' por semana') + '.</span></span></label>';
     else if(delta && G) h += '<p class="pe-mini">' + (op.vale === 'dia' ? 'Neste dia não há outra matéria do mesmo grupo para trocar tempo: só ' + esc(nome(sig)) + ' muda.' : G === 'L3' ? esc(nome(sig)) + ' é o único 3º idioma do seu plano: só ele muda, e nada sai das outras matérias.' : 'Nesta semana não há outra matéria do mesmo grupo para trocar tempo: só ' + esc(nome(sig)) + ' muda.') + '</p>';
@@ -462,6 +490,39 @@
       else PE.modal([V.quem === 'diretora' ? 'A semana de ' + a.nome.split(' ')[0] : 'A sua semana', ti], x);
     }
   }
+  // ── o bloco novo (pedido 31): o que é, a hora, se repete ──
+  function oQueE(a, op){
+    const s0 = op.bloco.sig;
+    return '<div class="pe-campo"><span class="pe-rot">O que é</span><div class="pe-ops">' + ['REV'].concat(B.opcoesSig(a, op.data)).map(function(s){ return '<button type="button" class="pe-op' + (s === s0 ? ' on' : '') + '" data-acao="blSig" data-v="' + s + '" aria-pressed="' + (s === s0) + '">' + esc(CURTO[s] || nome(s)) + '</button>'; }).join('') + '</div>' +
+      (s0 === 'REV' ? '<p class="pe-mini">Um tempo para tirar dúvidas, rever os pontos fracos e pôr em dia o que ficou pendente. O plano monta a lista do que rever, do resultado mais baixo para o mais alto.</p>' : '') + '</div>';
+  }
+  function horaHtml(a, op, dSem){
+    const b = op.bloco, fim = b.ini + b.dur, op1 = function(v, at, t){ return '<option value="' + v + '"' + (v === at ? ' selected' : '') + '>' + t + '</option>'; }, l = [], f = [];
+    for(let m = DIA0; m < DIA1; m += PASSO) l.push(m); if(l.indexOf(b.ini) < 0) l.push(b.ini);
+    for(let m = b.ini + MINBL; m <= DIA1; m += PASSO) f.push(m); if(f.indexOf(fim) < 0) f.push(fim); if(f.indexOf(DIA1) < 0) f.push(DIA1);
+    const cresce = function(x, y){ return x - y; }, varios = op.vale !== 'dia' && !!(op.dias || []).length;
+    return '<div class="pe-campo pe-bl-hora"><div><label class="pe-rot" for="blDiaN">Dia</label><select class="pe-in" id="blDiaN" data-muda="blDiaNovo"' + (varios ? ' disabled' : '') + '>' + (varios ? '<option>' + maiusc(porExtenso(op.dias)) + '</option>' : [0, 1, 2, 3, 4, 5, 6].map(function(i){ const k = M.iso(M.soma(M.D(V.sem0), i)); return k !== op.data && (preso(a, k) || !mesma(op.data, k)) ? '' : '<option value="' + k + '"' + (k === op.dataNova ? ' selected' : '') + '>' + dSem(k) + ', ' + PE.dataCurta(k).slice(0, 5) + '</option>'; }).join('')) + '</select></div>' +
+      '<div><label class="pe-rot" for="blDe">Das</label><select class="pe-in" id="blDe" data-muda="blDe">' + l.sort(cresce).map(function(m){ return op1(m, b.ini, rel(m)); }).join('') + '</select></div>' +
+      '<div><label class="pe-rot" for="blAte">Às</label><select class="pe-in" id="blAte" data-muda="blAte">' + f.sort(cresce).map(function(m){ return op1(m, fim, rel(m) + ' (' + hm(m - b.ini) + ')'); }).join('') + '</select></div></div>' + (b.sig === 'REV' ? recomendaHtml(a, op) : '');
+  }
+  // o tempo que a plataforma recomenda para a revisão, na conta das horas de estudo da pessoa; dá para aumentar ou diminuir
+  const quantos = function(op){ return op.tipo === 'novo' ? B.diasDoNovo(op).length : 1; };
+  // a revisão que a semana já tem, fora este bloco: o recomendado é o da semana inteira
+  const outraRevisao = function(a, op){ return op.vale === 'dia' ? 0 : soma(B.doModelo(a, PE.P, op.data).filter(function(b){ return b.sig === 'REV' && b.id !== op.id; })); };
+  const recBloco = function(a, op){ return Math.min(Math.max(30, Math.round((PE.revRecomendada(a) - outraRevisao(a, op)) / quantos(op) / 30) * 30), DIA1 - op.bloco.ini); };
+  const tempoDela = function(op){ const o = op.bloco; if(!op.tempoMeu) o.dur = Math.min(o.sig === 'REV' ? recBloco(PE.A(), op) : op.dur0 || 60, DIA1 - o.ini); };
+  function recomendaHtml(a, op){
+    const b = op.bloco, dur = recBloco(a, op), n = quantos(op), outra = outraRevisao(a, op);
+    return '<p class="pe-mini">' + PE.porqueRevisao(a) + (outra ? ' A semana já tem ' + hm(outra) + '.' : '') + (n > 1 ? ' Nos ' + n + ' dias, ' + hm(dur) + ' em cada um.' : '') + (b.dur === dur ? '' : ' <a class="pe-link" data-acao="blRec" role="button" tabindex="0">Usar ' + hm(dur) + '</a>') + '</p>';
+  }
+  const diasDeEstudo = function(a){ const h = PE.horasDia(a); return PE.ordemSemana(a).filter(function(d){ return h[d] > 0; }); };
+  function repeteHtml(a, op){
+    const d1 = M.D(op.dataNova).getDay(), toda = (art(d1) === 'a' ? 'Toda ' : 'Todo ') + SEMANA[d1], est = diasDeEstudo(a), r = op.vale === 'dia' ? 'dia' : op.rep || 'sempre';
+    const o = [['dia', 'Não repete', 'só ' + (art(d1) === 'a' ? 'nesta ' : 'neste ') + SEMANA[d1] + ', ' + PE.dataCurta(op.dataNova).slice(0, 5)], ['sempre', toda, 'daqui para a frente' + (V.sem0 > PE.HOJE ? ', a partir desta semana' : '')], ['estudo', 'Todos os dias de estudo', porExtenso(est)], ['dias', 'Escolher os dias', 'por exemplo, quarta e sábado']];
+    return '<div class="pe-campo"><span class="pe-rot">Repete</span><div class="pe-ops pe-bl-vale pe-bl-rep">' + o.filter(function(x){ return x[0] !== 'estudo' || est.length > 1; }).map(function(x){ return '<button type="button" class="pe-op' + (r === x[0] ? ' on' : '') + '" data-acao="blRep" data-v="' + x[0] + '" aria-pressed="' + (r === x[0]) + '">' + esc(x[1]) + '<small>' + esc(x[2]) + '</small></button>'; }).join('') + '</div>' +
+      (r === 'dias' ? '<div class="seg pe-seg-dias pe-bl-dias pe-bl-quais">' + PE.ordemSemana(a).map(function(d){ const on = B.diasDoNovo(op).indexOf(d) >= 0; return '<button type="button" class="seg-btn' + (on ? ' is-active' : '') + '" data-acao="blQual" data-v="' + d + '" aria-pressed="' + on + '">' + PE.DIAS[d] + '</button>'; }).join('') + '</div>' : '') + '</div>';
+  }
+  const revVale = function(a, op){ return op.tipo === 'tirar' && a.flash === 'nao' ? ateQuando(op.data) : '<p class="pe-mini">' + (op.tipo === 'tirar' ? 'A revisão sai também dos próximos ciclos. Para voltar com ela, use Novo bloco.' : 'A revisão continua assim também nos próximos ciclos.') + '</p>'; };
   const seq = function(){ return PE.modoEst(PE.A()) === 'sequencia'; };
   // até quando vale: cada fase tem a sua semana (na revisão do ciclo e no ciclo seguinte mudam as matérias)
   function ateQuando(k){
@@ -488,7 +549,7 @@
     const cf = r.conflitos.filter(function(x, i, l){ return l.findIndex(function(y){ return y.d === x.d && y.w.ini === x.w.ini; }) === i; });
     cf.slice(0, 3).forEach(function(x){ avs.push('<b>Entra no horário do trabalho.</b> ' + maiusc(SEMANA[x.d]) + ', o trabalho vai das ' + rel(x.w.ini) + ' às ' + rel(x.w.fim) + ', e o estudo pega das ' + rel(x.de) + ' às ' + rel(x.ate) + '. ' + (dia ? 'Se salvar, vale só para esse dia.' : 'Se salvar, esse pedaço passa a ser de estudo.')); });
     (e.jejum || []).forEach(function(x){ avs.push('<b>' + esc(nome(x.sig)) + ' fica ' + x.d + ' dias seguidos sem aparecer.</b> O método pede no máximo 2.'); });
-    if(r.naoCabe != null) avs.push('<b>Não cabe n' + art(r.naoCabe) + ' ' + SEMANA[r.naoCabe] + '.</b> Os blocos desse dia ficariam antes das 6h ou depois da meia-noite. Diminua este bloco ou mude de dia.');
+    if(r.naoCabe != null) avs.push('<b>Não cabe n' + art(r.naoCabe) + ' ' + SEMANA[r.naoCabe] + '.</b> Os blocos desse dia ficariam antes da meia-noite de um dia ou depois da do outro. Diminua este bloco ou mude de dia.');
     let reorg = false;
     e.semBloco.forEach(function(s){ reorg = true; avs.push('<b>' + esc(nome(s)) + ' ficaria sem nenhum horário na semana.</b> Sem horário, ela só andaria depois que as outras terminassem. Deixe pelo menos um bloco ou ' + (seq() ? 'escolha menos matérias por vez.' : 'reorganize os ciclos, com menos matérias por vez.') + ''); });
     if(e.fimD && !dia){ const at = e.cicloA ? PE.difDias(e.cicloA, e.cicloD) : 0, at2 = PE.difDias(e.fimA, e.fimD); if(at > 45 || at2 > 60){ reorg = true; avs.push('<b>A semana ficou curta para ' + (seq() ? 'esta etapa' : 'este ciclo') + '.</b> ' + (at > 45 ? (seq() ? 'Ela' : 'Ele') + ' termina ' + dif(e.cicloA, e.cicloD) + '. ' : 'O plano termina ' + dif(e.fimA, e.fimD) + '. ') + 'Dá para salvar assim, ou ' + (seq() ? 'escolher' : 'reorganizar os ciclos, com') + ' menos matérias por vez.'); } }
@@ -497,7 +558,30 @@
   }
   PE.ACOES.blDur = function(b){ const o = V.rasc.bloco; o.dur = Math.max(MINBL, Math.min(DIA1 - o.ini, o.dur + +b.dataset.v)); V.rasc.cima = false; refresca(); };
   PE.ACOES.blIni = function(b){ const o = V.rasc.bloco; o.ini = Math.max(DIA0, Math.min(DIA1 - o.dur, o.ini + +b.dataset.v)); V.rasc.cima = +b.dataset.v < 0; refresca(); };
-  PE.ACOES.blSig = function(b){ V.rasc.bloco.sig = b.dataset.v; V.rasc.manter = false; refresca(); };
+  // a revisão entra com o tempo recomendado; a matéria, com 1 h. Depois que a pessoa escolhe a hora, o tempo é o dela
+  PE.ACOES.blSig = function(b){ const op = V.rasc, o = op.bloco; o.sig = b.dataset.v; op.manter = false; tempoDela(op); refresca(); };
+  PE.ACOES.blRec = function(){ V.rasc.tempoMeu = false; V.rasc.bloco.dur = recBloco(PE.A(), V.rasc); V.rasc.cima = false; refresca(); };
+  PE.ACOES.blDe = function(b){ if(!V.rasc) return; const o = V.rasc.bloco; o.ini = +b.value; o.dur = Math.max(MINBL, Math.min(o.dur, DIA1 - o.ini)); V.rasc.cima = false; refresca(); };
+  PE.ACOES.blAte = function(b){ if(!V.rasc) return; const o = V.rasc.bloco; o.dur = Math.max(MINBL, +b.value - o.ini); V.rasc.tempoMeu = true; V.rasc.cima = false; refresca(); };
+  PE.ACOES.blRep = function(b){
+    const op = V.rasc, v = b.dataset.v, d = M.D(op.dataNova).getDay(); op.vale = v === 'dia' ? 'dia' : 'sempre'; op.rep = v;
+    op.dias = v === 'estudo' ? diasDeEstudo(PE.A()) : v === 'dias' ? op.dias && op.dias.length ? op.dias : [d] : null; tempoDela(op); refresca();
+  };
+  PE.ACOES.blQual = function(b){ const op = V.rasc, d = +b.dataset.v, l = op.dias || [], i = l.indexOf(d); if(i < 0) op.dias = l.concat([d]); else if(l.length > 1) op.dias = l.filter(function(x){ return x !== d; }); tempoDela(op); refresca(); };
+  // o botão: a primeira hora livre depois do que já há no dia (o de hoje ou, na semana seguinte, o primeiro dia dela)
+  PE.ACOES.blNovo = function(b){
+    const a = PE.A(); if(ocupada()) return;
+    const ds = datas(a).filter(function(k){ return !preso(a, k); }), quer = b && b.dataset && b.dataset.d ? ds.find(function(k){ return M.D(k).getDay() === +b.dataset.d; }) : null, k = quer || ds[0];
+    if(!k){ PE.toast('Nesta semana não há dia livre para mexer. Escolha outra semana nas setas.'); return; }
+    const rev = !PE.revLigada(a) || !!(b && b.dataset && b.dataset.sig === 'REV'), dur = rev ? PE.revRecomendada(a) : 60, op = novo(k, vaga(a, k, dur), dur);
+    op.bloco.dur = Math.min(dur, DIA1 - op.bloco.ini); if(rev) op.bloco.sig = 'REV'; op.dur0 = 60; tempoDela(op); V.rasc = op; abreJanela();
+  };
+  function vaga(a, k, dur){
+    const oc = B.doDia(a, PE.P, k).map(function(b){ return [b.ini, b.ini + b.dur]; }).concat(B.trabalho(a, M.D(k).getDay()).map(function(w){ return [w.ini, w.fim]; })), ult = oc.reduce(function(m, x){ return Math.max(m, x[1]); }, 0), emCima = function(m){ return Math.ceil(m / PASSO) * PASSO; };
+    const serve = function(m){ return m + dur <= DIA1 && !oc.some(function(x){ return x[0] < m + dur && x[1] > m; }); };
+    if(!oc.length) return 19 * 60; if(serve(emCima(ult))) return emCima(ult);
+    const l = oc.map(function(x){ return emCima(x[1]); }).filter(function(m){ return m >= 360 && serve(m); }); return l.length ? l[l.length - 1] : Math.max(0, Math.min(emCima(ult), DIA1 - dur));
+  }
   PE.ACOES.blVale = function(b){ V.rasc.vale = b.dataset.v; refresca(); };
   PE.ACOES.blTira = function(){ const op = V.rasc; V.rasc = { tipo: 'tirar', data: op.data, dataNova: op.data, id: op.id, antes: op.antes, vale: 'sempre', manter: false, quem: V.quem, nota: op.nota }; refresca(); };
   PE.ACOES.blContinua = function(){ V.aberto = false; conta++; if(V.rasc && V.rasc.tipo === 'mudar' && igual(V.rasc)) V.rasc = null; fechaSo(); tudo(); };

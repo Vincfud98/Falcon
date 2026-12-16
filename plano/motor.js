@@ -564,9 +564,10 @@
         if(fx.minDia && tot < fx.minDia) return;
         if(r >= fx.min + 30){ (fx.pos === 'cauda' ? fxCauda : fxCab).push({ sig: fx.sig, min: fx.min, fixo: true, parte: fx.parte || null }); r -= fx.min; }
       });
-      // revisão da semana. v3: a plataforma decide o dia e o tempo (cfg.revSemana = { dia, min }).
+      // revisão da semana: cfg.revSemana = { dia, min } ou { lista: [{ dia, min }] }, quando ela é em mais de um dia (pedido 31).
       // v2 (testes antigos): o tempo pintado de "revisão" na grade (cfg.revMin[d]) ou o dia inteiro (cfg.diaRevisao).
-      const rv = cfg.revSemana ? (cfg.revSemana.dia === d ? Math.min(r, cfg.revSemana.min) : 0) : cfg.revMin ? Math.min(r, cfg.revMin[d] || 0) : cfg.diaRevisao === d ? r : 0;
+      const rs = cfg.revSemana; let rv = rs ? Math.min(r, (rs.lista || [rs]).reduce(function(t, x){ return t + (x.dia === d ? x.min : 0); }, 0)) : cfg.revMin ? Math.min(r, cfg.revMin[d] || 0) : cfg.diaRevisao === d ? r : 0;
+      if(rs && rv > 0 && r - rv < 30) rv = r;      // o que sobra não dá outra sessão: a revisão fica com ele
       if(rv > 0){ rev.push({ sig: 'REV', min: rv, fixo: true, revisao: true }); r -= rv; }
       cab[d] = fxCab.concat(rev); cauda[d] = fxCauda;
       resto[d] = r; blocos[d] = blocosDia(r, bm);
@@ -726,6 +727,8 @@
     });
     const sem = [];
     for(let d = 0; d < 7; d++) sem.push(cab[d].concat(meio[d], cauda[d]));
+    // cfg.arruma (pedido 31) deita as sessões de cada dia nas horas pintadas: a ordem e um acerto de minutos, com o mesmo total no dia
+    if(cfg.arruma) cfg.arruma(sem, inteira).forEach(function(l, d){ sem[d] = l; });
     sem.meta = meta; sem.grupos = gs.map(function(g){ return { n: g.n, dias: g.dias, ab: g.ab, c: Object.assign({}, g.c) }; }); sem.blocos = blocos;
     return sem;
   }

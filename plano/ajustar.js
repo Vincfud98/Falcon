@@ -125,6 +125,7 @@
       else h += '<p class="pe-mini" style="margin:0">O tempo segue a sua pilha do dia: hoje ' + a.cartoes + ' cartões, ' + PE.minFlash(a) + ' min.</p>';
       h += '<span class="pe-mini" style="display:block;margin-top:.7rem">Quando a revisão por flashcards acontece no seu dia</span><div class="pe-ops" style="margin-top:.3rem">' + op('ajFlashQ', 'auto', q === 'auto', 'A plataforma escolhe') + op('ajFlashQ', 'cab', q === 'cab', 'No começo') + op('ajFlashQ', 'fim', q === 'fim', 'Depois de estudar') + op('ajFlashQ', 'duas', q === 'duas', 'Duas vezes') + '</div>';
     }
+    h += '<div class="pe-rot" style="margin-top:1.3rem">' + (a.flash === 'nao' ? 'Revisão da semana' : 'Revisão extra') + '</div>' + PE.revisaoHtml(a, 'aj');
     // técnicas: trocar aqui abre o convite para conversar com a diretora (retorno 2, ponto 3)
     h += '<div class="pe-rot" style="margin-top:1.3rem">Técnicas que você usa</div><div class="pe-ops">' + T.lista.filter(function(t){ return !t.fora; }).map(function(t){ return op('ajTec', t.id, !!a.tecnicas[t.id], esc(t.nome)); }).join('') + '</div>';
     if(ST.ajTecMudou) h += '<div class="pe-aviso" style="margin-top:.8rem"><div><b>Quer falar com a diretora pedagógica para relatar sua experiência e possível mudança de estratégia?</b><div class="pe-acts" style="margin-top:.6rem">' + PE.botaoAgenda(true) + '</div></div></div>';
@@ -134,6 +135,8 @@
     const el = document.querySelector('.pe-drawer'), sec = alvo === 'ciclos' ? document.getElementById('aj-ciclos') : null;
     if(b && el) el.scrollTop = sec ? Math.max(0, sec.offsetTop - 20) : 0;
   };
+  // a mudança que vale na hora e não fecha a gaveta (a revisão extra: a pessoa vai aumentando e diminuindo)
+  PE.ajusteNaHora = function(){ const y = window.scrollY; PE.recalcular(null); window.scrollTo(0, y); deNovo(); };
   const refaz = function(msg){ PE.fecharDrawer(); PE.recalcular(msg); window.scrollTo(0, 0); };
   PE.ACOES.ajData = function(){
     const a = PE.A(), de = PE.$('#ajDe').value, ate = PE.$('#ajAte').value || de, nome = PE.$('#ajNome').value.trim() || 'Data sua';

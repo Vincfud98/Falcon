@@ -591,8 +591,8 @@
     fiz.push(['Os seus materiais', (comF.length ? 'Com a Falcon em ' + comF.map(nomeMat).join(', ') + ', as tarefas apontam a unidade, o trecho e as questões certas. ' : 'Você não tem a Falcon. ') +
       (semF.length ? (comF.length ? 'Nas outras matérias, ' : '') + 'as tarefas seguem o seu material pela estrutura curricular da Falcon, capítulo a capítulo, com os tópicos do edital ligados a cada capítulo. ' : '') +
       (cursos ? 'Os seus cursos entram nas matérias deles. ' : '') + (livros ? 'Os ' + livros + ' livros que você marcou entram na ficha de cada matéria.' : '')]);
-    if(a.flash && a.flash !== 'nao') fiz.push(['Flashcards', 'Você usa flashcards (' + (a.flash === 'anki' ? 'Anki' : a.flash === 'falcon' ? 'os da Falcon' : a.flash) + '). O tempo deles entra todo dia, e a revisão da semana sai: fica a revisão do fim de cada bloco.']);
-    else fiz.push(['Revisão', 'Você não usa flashcards. Por isso a sua semana tem uma revisão da semana, além da revisão do fim de cada bloco.']);
+    if(a.flash && a.flash !== 'nao') fiz.push(['Flashcards', 'Você usa flashcards (' + (a.flash === 'anki' ? 'Anki' : a.flash === 'falcon' ? 'os da Falcon' : a.flash) + '). O tempo deles entra todo dia' + (PE.revLigada(a) ? '. Toda semana, você tem também a revisão extra que pediu: ' + PE.revTexto(a) + '.' : ', e cada bloco termina com uma revisão.')]);
+    else fiz.push(['Revisão', 'Você não usa flashcards. Por isso a sua semana tem uma revisão da semana, ' + PE.revTexto(a) + ', além da revisão do fim de cada bloco.']);
     if(a.ajusteDir) Object.keys(a.ajusteDir).forEach(function(s){ if(a.ajusteDir[s] > 0) fiz.push(['Ajuste da diretora', nomeMat(s) + ' ganhou um pouco mais de tempo do que a conta daria.']); });
     // as notas da diretora: cada uma no seu quadro, depois da lista; se não couberem, seguem na outra folha
     const notas = ((a.pedido || {}).ajustes || []).filter(Boolean).map(function(x, i){ return '<div class="p4-caixa p4-caixa-assina">' + (i ? '' : '<b>Nota da diretora pedagógica.</b> ') + esc(x) + '</div>'; });
@@ -1105,7 +1105,7 @@
     const rv = TEMA === 'passaporte' ? (P.fases || []).find(function(f){ return (f.tipo === 'revisao' || f.tipo === 'final') && f.fim >= PE.HOJE; }) : null;
     const abre = (rv ? '<div class="p6-car-canto">' + transito(rv.ini, rv.fim, nomeCurto(rv)) + '</div>' : '') + titulo('Lembrar para sempre', R.titulo, esc(R.abre)) +
       '<ol class="p4-escala">' + R.escalas.map(function(x){ return '<li><b>' + esc(doJeito(a, x[0])) + '</b><span>' + esc(doJeito(a, x[1])) + '</span></li>'; }).join('') + '</ol>' +
-      '<p>' + esc(flash ? R.semFlash : R.semanal) + ' ' + esc(R.proporcao) + '</p>';
+      '<p>' + esc((flash ? R.semFlash : '') + (PE.revLigada(a) ? (flash ? ' ' : '') + R.semanal : '')) + ' ' + esc(R.proporcao) + '</p>';
     const fl = flash ? '<div class="p4-caixa p4-caixa-forte"><h3 class="p4-h3">' + esc(R.flashTitulo) + '</h3><p>' + esc(R.flash) + '</p><p>' + esc(R.flashRegra) + '</p><p><b>No seu plano:</b> ' + esc(PE.textoFolgaFC(a)) + '.</p><p><b>' + esc(R.flashQuando) + '</b> ' + esc(R.flashPausa) + '</p>' +
       '<p class="p4-fonte">Hoje, o seu tempo de flashcards é de ' + PE.minFlash(a) + ' min por dia' + (a.flash === 'anki' ? ' (' + a.cartoes + ' cartões, em média ' + a.segCarta + ' s cada)' : '') + '. Como o Anki trata os atrasados: <a href="' + T.fontes.anki + '" target="_blank" rel="noopener">manual do Anki</a>. Por que testar-se e espaçar funciona: <a href="' + T.fontes.dunlosky + '" target="_blank" rel="noopener">Dunlosky e outros, 2013</a>.</p></div>' + mao('todo dia, sem atraso', 'dir') : '';
     // as próximas revisões da pessoa, com a lista do que rever (da semana ou a evocação; do fim do bloco; do ciclo)

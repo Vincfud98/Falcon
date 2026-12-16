@@ -89,7 +89,7 @@
     const g = a.grade[M.D(k).getDay()];
     if(!d || !d.sessoes.some(function(s){ return s.hs; })) return g;
     const o = g.replace(/e/g, '.').split('');
-    PE.horasDe(a, d).forEach(function(l){ (l || []).forEach(function(h){ for(let i = Math.floor((h[0] - 360) / 30); i * 30 + 360 < h[1]; i++) if(i >= 0 && i < o.length) o[i] = 'e'; }); });
+    PE.horasDe(a, d).forEach(function(l){ (l || []).forEach(function(h){ for(let i = Math.floor(h[0] / 30); i * 30 < h[1]; i++) if(i < o.length) o[i] = 'e'; }); });
     return o.join('');
   }
   function calDia(a, d, k){
@@ -103,7 +103,7 @@
     let i = s0;
     while(i < s1){
       const e = gr[i] === 'e'; let j = i; while(j < s1 && (gr[j] === 'e') === e) j++;
-      trechos.push({ ini: 360 + i * 30, fim: 360 + j * 30, estudo: e, comp: !e && j - i >= 3, w: gr.slice(i, j).indexOf('w') >= 0 });
+      trechos.push({ ini: i * 30, fim: j * 30, estudo: e, comp: !e && j - i >= 3, w: gr.slice(i, j).indexOf('w') >= 0 });
       i = j;
     }
     let acc = 0; trechos.forEach(function(x){ x.y = acc; x.h = x.comp ? FAIXA : (x.fim - x.ini) * PX; acc += x.h; });
@@ -142,9 +142,9 @@
       h += '<div class="pe-cal-b' + (cabe ? ' cheio' : '') + (feito ? ' feito' : '') + (s.naoDeu ? ' nd' + (k < PE.HOJE ? ' passou' : '') : '') + (alto < 44 ? ' curto' : '') + '" style="top:' + y(x.ini) + 'px;height:' + Math.max(12, alto - 2) + 'px;--c:' + (PE.COR[s.sig] || 'var(--accent)') + '">' +
         PE.bolinha(s.sig) + '<span class="pe-grow"><b>' + esc(s.naoDeu ? PE.nomeCurto(s.sig) + ' · Não deu' : cabe ? tx.so : tx.titulo) + '</b>' + det + '</span><span class="pe-cal-t">' + hhmm(x.ini) + ' – ' + hhmm(x.fim) + '</span></div>';
     });
-    if(agora >= 360 + s0 * 30 && agora <= 360 + s1 * 30 && !trechos.some(function(x){ return x.agora; })) h += '<div class="pe-cal-agora" style="top:' + y(agora) + 'px"><span>' + hhmm(agora) + '</span></div>';
+    if(agora >= s0 * 30 && agora <= s1 * 30 && !trechos.some(function(x){ return x.agora; })) h += '<div class="pe-cal-agora" style="top:' + y(agora) + 'px"><span>' + hhmm(agora) + '</span></div>';
     // rolagem interna (ponto 12): abre na sessão de agora; se não há uma agora, na próxima; à noite, no fim
-    const alvo = rolar != null ? rolar : prox != null ? prox : agora > 360 + s1 * 30 ? acc : 0;
+    const alvo = rolar != null ? rolar : prox != null ? prox : agora > s1 * 30 ? acc : 0;
     return '<div class="pe-cal-rola" data-k="' + k + '" data-y="' + Math.max(0, Math.round(alvo) - 24) + '">' + h + '</div></div>';
   }
   function calMes(a, k){

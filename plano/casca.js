@@ -93,7 +93,7 @@
     // os livros escritos à mão pelos alunos: os que a equipe já pôs na Bibliografia viram a obra; os outros aparecem na busca
     const etq = (r.etiquetas || []).map(function(e){ return { t: e[0], mats: e[1] || [], obra: e[2], n: e[3] || 0 }; }), limpo = PE.chaveLivro;
     PE.ADM.livrosEtiqueta = etq.filter(function(e){ return !e.obra; });
-    if(p){ Object.assign(a, clona(p.respostas)); a._epocas = p.epocas && p.epocas.length ? clona(p.epocas) : null; a.mudancas = clona(p.mudancas || []); }
+    if(p){ Object.assign(a, clona(p.respostas)); a._epocas = p.epocas && p.epocas.length ? clona(p.epocas) : null; a.mudancas = clona(p.mudancas || []); PE.juntaSobras(PE.abre24(a)); }
     // o que a diretora ajustou na Sala: o peso das matérias na semana, o modo manutenção e o peso do que cai na leitura
     const aj = (p && p.ajustes) || {}; a.ajusteDir = clona(aj.pesos || {}); a.manutencao = clona(aj.manutencao || {}); a.pesoCai = clona(aj.pesoCai || null);
     if(etq.some(function(e){ return e.obra; })) a.livros = (a.livros || []).map(function(l){ const e = l.livre && etq.find(function(x){ return x.obra && limpo(x.t) === limpo(l.livre); }); return e && PE.livroDe(e.obra) ? { id: e.obra } : l; });

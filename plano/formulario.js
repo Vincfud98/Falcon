@@ -381,7 +381,7 @@
   }
   // a semana: o trabalho primeiro, o estudo por cima; a hora de estudo que foi suposta não entra em cima do trabalho
   function autoGrade(hs){
-    const g = gradeVazia().map(function(x){ return x.split(''); }), slot = function(t){ return (+t.slice(0, 2) * 60 + +t.slice(3) - 360) / 30; };
+    const g = gradeVazia().map(function(x){ return x.split(''); }), slot = function(t){ return (+t.slice(0, 2) * 60 + +t.slice(3)) / 30; };
     const pinta = function(h, c){ h.dias.forEach(function(d){ for(let i = Math.max(0, slot(h.de)); i < Math.min(PE.SLOTS, slot(h.ate)); i++) if(!(c === 'e' && h.suposto && g[d][i] === 'w')) g[d][i] = c; }); };
     hs.filter(function(h){ return h.tipo === 'trabalho'; }).forEach(function(h){ pinta(h, 'w'); }); hs.filter(function(h){ return h.tipo !== 'trabalho'; }).forEach(function(h){ pinta(h, 'e'); });
     return g.map(function(x){ return x.join(''); });
@@ -621,21 +621,25 @@
   function faixa(grades){
     let i0 = PE.SLOTS, i1 = -1;
     grades.forEach(function(g){ for(let i = 0; i < PE.SLOTS; i++) if(g[i] !== '.'){ if(i < i0) i0 = i; if(i > i1) i1 = i; } });
-    if(i1 < 0) return [0, PE.SLOTS - 1];
-    return [Math.max(0, i0 - (i0 % 2) - 2), Math.min(PE.SLOTS - 1, i1 + (i1 % 2 ? 0 : 1) + 2)];
+    if(i1 < 0) return [PE.MADRUGADA, PE.SLOTS - 1];
+    return [Math.max(i0 < PE.MADRUGADA ? 0 : PE.MADRUGADA, i0 - (i0 % 2) - 2), Math.min(PE.SLOTS - 1, i1 + (i1 % 2 ? 0 : 1) + 2)];
   }
   // quem ainda está preenchendo vê o dia inteiro; com o plano pedido, só as horas usadas
   const gradeInteira = function(){ return ST.gradeToda == null ? PE.A().pedido.status === 'rascunho' : ST.gradeToda; };
   function gradeHtml(id, grades, ordem, cor, rodape){
-    const toda = gradeInteira(), f = toda ? [0, PE.SLOTS - 1] : faixa(grades);
+    const toda = gradeInteira(), usaM = grades.some(function(g){ return /[^.]/.test(g.slice(0, PE.MADRUGADA)); }), mad = usaM || !!ST.madrugada, f = toda ? [mad ? 0 : PE.MADRUGADA, PE.SLOTS - 1] : faixa(grades);
     let h = '<div class="pe-grade" id="' + id + '"><div class="hd" style="border-left:0"></div>' + ordem.map(function(d){ const m = PE.gradeMin(grades[d]); return '<div class="hd">' + PE.DIAS[d] + '<b>' + (m ? hm(m) : 'folga') + '</b></div>'; }).join('');
+    // a madrugada (0h às 6h) fica recolhida até alguém precisar dela; pintada, aparece sozinha
+    if(toda && !mad) h += '<div class="hr pe-recolhe"></div><button type="button" class="pe-recolhe-txt pe-madruga" style="grid-column:2/-1" data-acao="madrugada">00:00 a 06:00 · <u>estuda de madrugada? Mostrar essas horas</u></button>';
     if(!toda && f[0] > 0) h += '<div class="hr pe-recolhe"></div><div class="pe-recolhe-txt" style="grid-column:2/-1">' + PE.hora(0) + ' a ' + PE.hora(f[0]) + ' sem nada pintado</div>';
     for(let i = f[0]; i <= f[1]; i++){
       h += '<div class="hr">' + (i % 2 ? '' : PE.hora(i)) + '</div>' + ordem.map(function(d){ const c = grades[d][i]; return '<div class="cel' + (i % 2 ? '' : ' h') + (c !== '.' ? ' ' + c : '') + '" data-d="' + d + '" data-i="' + i + '"' + (cor && c !== '.' ? ' style="background:' + cor(c) + '"' : '') + '></div>'; }).join('');
     }
     if(!toda && f[1] < PE.SLOTS - 1) h += '<div class="hr pe-recolhe"></div><div class="pe-recolhe-txt" style="grid-column:2/-1">' + PE.hora(f[1] + 1) + ' a 24:00 sem nada pintado</div>';
-    return h + (rodape || '') + '</div><div class="pe-row" style="margin-top:.5rem"><button class="btn-ghost pe-sm" data-acao="gradeToda">' + (toda ? 'Mostrar só as horas usadas' : 'Mostrar o dia inteiro (6h às 24h)') + '</button><span class="pe-mini">' + (toda ? '' : 'Para pintar uma hora que está recolhida, mostre o dia inteiro. ') + '<span class="pe-so-toque">Toque para pintar meia hora; segure e arraste para pintar várias.</span></span></div>';
+    return h + (rodape || '') + '</div><div class="pe-row" style="margin-top:.5rem"><button class="btn-ghost pe-sm" data-acao="gradeToda">' + (toda ? 'Mostrar só as horas usadas' : 'Mostrar o dia inteiro') + '</button>' + (toda && mad && !usaM ? '<button class="btn-ghost pe-sm" data-acao="madrugada">Recolher a madrugada</button>' : '') + '<span class="pe-mini">' + (toda ? '' : 'Para pintar uma hora que está recolhida, mostre o dia inteiro. ') + '<span class="pe-so-toque">Toque para pintar meia hora; segure e arraste para pintar várias.</span></span></div>' +
+      (mad && f[0] === 0 ? '<p class="pe-mini" style="margin:.4rem 0 0">Depois da meia-noite já é o dia seguinte: quem estuda de segunda à noite até 1h pinta a segunda das 22h às 24h e a terça da meia-noite à 1h.</p>' : '');
   }
+  PE.ACOES.madrugada = function(){ ST.madrugada = !ST.madrugada; const y = window.scrollY; PE.render(); window.scrollTo(0, y); };
   PE.ACOES.gradeToda = function(){ ST.gradeToda = !gradeInteira(); const y = window.scrollY; PE.render(); window.scrollTo(0, y); };
   // o padrão do começo: o próximo dia de estudo da grade, a partir de amanhã (hoje já está pela metade)
   const proximoDia = PE.proximoDiaEstudo = function(a){
@@ -655,14 +659,14 @@
       '<span class="field-help">' + diaLongo(a.inicio) + '. ' + (emAndamento(PE.A()) ? 'O seu plano começou nesse dia e já está em andamento: o que mudar aqui vale a partir de hoje.' : a.inicio < PE.HOJE ? 'O seu plano começa nesse dia.' : 'O padrão é o seu próximo dia de estudo (' + diaLongo(prox) + '): começar hoje faz você perder o primeiro dia, que já está pela metade.') +
       (a.inicio !== prox && a.inicio >= PE.HOJE ? ' <a class="pe-link" data-acao="inicioProx">Usar o próximo dia de estudo</a>' : '') + '</span></div>' +
       '<div class="field"><label class="label">Em que dia começa a sua semana?</label><div class="seg pe-seg-dias">' + [1, 2, 3, 4, 5, 6, 0].map(function(d){ return '<button class="seg-btn' + (ordem[0] === d ? ' is-active' : '') + '" data-acao="semanaIni" data-v="' + d + '" aria-pressed="' + (ordem[0] === d) + '">' + PE.DIAS[d] + '</button>'; }).join('') + '</div>' +
-      '<span class="field-help">Não precisa ser segunda. A sua semana de estudo, as metas da semana e a revisão (para quem não usa flashcards) seguem esse dia.</span></div></div>';
+      '<span class="field-help">Não precisa ser segunda. A sua semana de estudo, as metas da semana e a revisão da semana seguem esse dia.</span></div></div>';
     const w = a.grade.reduce(function(t, g){ return t + PE.gradeMin(g, 'w'); }, 0), rv = PE.revSemana(a);
     h += '<div class="pe-pinceis"><span class="pe-rot" style="margin:0 .4rem 0 0">Pincel</span><div class="seg">' +
       PINCEIS.map(function(p){ return '<button class="seg-btn' + ((ST.pincel || 'e') === p[0] ? ' is-active' : '') + '" data-acao="pincel" data-v="' + p[0] + '"><span class="sw" style="background:' + p[2] + ';border:1px solid var(--border-strong)"></span>' + p[1] + '</button>'; }).join('') + '</div>' +
       '<span class="pe-mini" style="margin-left:auto">Estudo <b>' + hm(PE.horasSemana(a) * 60) + '</b> por semana' + (w ? ' · trabalho e compromissos ' + hm(w) : '') + '' + (PE.temHoras(a) ? ' · fim do plano: ' + PE.mesAno(fimMostra()) : '') + '</span></div>';
     h += gradeHtml('grade', a.grade, ordem, null, '<div class="hr" style="height:auto;line-height:1.2;padding-top:.5rem;white-space:normal">mat. por dia</div>' + ordem.map(function(d){ return '<div class="pd"><button data-acao="porDia" data-v="' + d + '|-1" aria-label="Menos uma matéria">−</button> <b>' + (a.porDia[d] || 0) + '</b> <button data-acao="porDia" data-v="' + d + '|1" aria-label="Mais uma matéria">+</button></div>'; }).join(''));
     h += '<div class="pe-nota-grade"><p><b>Folga:</b> dia sem estudo pintado é dia de folga. É assim que você marca o descanso de toda semana; as datas especiais ficam no passo Datas suas.</p>' +
-      '<p><b>Revisão:</b> você não precisa pintar. ' + (rv.min ? 'Sem flashcards, a plataforma põe a revisão da semana (' + hm(rv.min) + ') no seu último dia de estudo (' + PE.SEMANA[rv.dia] + ').' : 'Com flashcards, não há revisão da semana: a revisão é todo dia, nos cartões, e já entra dentro das horas pintadas.') +
+      '<p><b>Revisão:</b> você não precisa pintar. ' + (rv.min ? 'A revisão da semana fica ' + (rv.lista.length > 1 ? 'em ' : 'toda semana, ') + esc(PE.revTexto(a)) + ', dentro das horas pintadas.' : 'Com flashcards, a revisão é todo dia, nos cartões, e já entra dentro das horas pintadas.') + ' No passo ' + esc(PASSOS[IDS.indexOf('jeito')][0]) + ', você ' + (PE.revLigada(a) ? 'muda o dia e o tempo dela' : 'pode adicionar uma revisão no fim da semana') + '.' +
       ' Para todo mundo, no fim de cada bloco de matéria, o plano reserva de 1 a 3 dias para revisar e testar os flashcards, e depois o tempo de resolver todas as questões de prova do bloco, também as que você já fez.</p>' +
       '<p><b>Pinte só o tempo líquido</b>, sem as pausas longas. O idioma também entra dentro dessas horas; o resto vai para as matérias do ciclo.</p></div>';
     const pr = a.periodo || 'varia';
@@ -972,8 +976,9 @@
         op('flashQ', 'auto', q === 'auto', ROT.flashQuando.auto, 'até 5 h no dia: uma vez, no começo; com 6 h ou mais: também 15 min no fim') +
         op('flashQ', 'cab', q === 'cab', ROT.flashQuando.cab, 'os que vencem hoje e os novos de ontem') + op('flashQ', 'fim', q === 'fim', ROT.flashQuando.fim, 'no fim do dia') + op('flashQ', 'duas', q === 'duas', ROT.flashQuando.duas, 'no começo e 15 min no fim, todo dia') + '</div>' +
         '<span class="field-help">Nenhum estudo compara manhã, noite ou duas vezes. Escolha a hora em que você consegue fazer todo dia.</span></div>';
-    } else fc += '<p class="pe-mini" style="margin-top:.6rem">Sem flashcards, o plano põe 30 min de folha em branco (evocação) no começo de cada dia e uma revisão da semana de 4 h no seu último dia de estudo. No fim de cada bloco de matéria, todo mundo tem de 1 a 3 dias de revisão e, em seguida, todas as questões de prova do bloco.</p>';
+    } else fc += '<p class="pe-mini" style="margin-top:.6rem">Sem flashcards, o plano põe 30 min de folha em branco (evocação) no começo de cada dia e uma revisão da semana. No fim de cada bloco de matéria, todo mundo tem de 1 a 3 dias de revisão e, em seguida, todas as questões de prova do bloco.</p>';
     h += bloco('Flashcards', '', fc);
+    h += bloco(a.flash === 'nao' ? 'Revisão da semana' : 'Revisão extra', '', PE.revisaoHtml(a, 'form'));
     // discursivas, correção e questões antes
     const dm = a.discModo || 'brainstorm', co = a.correcao;
     h += bloco('Discursivas no estudo', 'No fim de cada unidade com discursiva de prova.', '<div class="pe-duas">' +
@@ -1070,6 +1075,43 @@
   PE.ACOES.cicloMat = function(b){ const v = b.dataset.v.split('|'), c = A().ciclosMeus[+v[0]], i = c.mats.indexOf(v[1]); if(i >= 0) c.mats.splice(i, 1); else c.mats.push(v[1]); refaz(); };
   PE.ACOES.flash = function(b){ A().flash = b.dataset.v; refaz(); };
   PE.ACOES.flashQ = function(b){ A().flashQuando = b.dataset.v; refaz(); };
+  // ── a revisão da semana (pedido 31): quem usa flashcards escolhe se quer, e todo mundo pode mudar o dia e o tempo. O tempo quem
+  // recomenda é o plano, pelas horas de estudo; a pessoa só aumenta ou diminui. A mesma pergunta em Ajustar o plano (ajustar.js) ──
+  const limpaRev = function(a){ const rv = PE.revSemana(a); return rv.lista.map(function(x){ return { d: x.dia === rv.ult ? null : x.dia, min: x.rec ? null : x.min, ini: x.ini }; }); };
+  PE.revisaoHtml = function(a, onde){
+    const sem = a.flash === 'nao', liga = PE.revLigada(a), rv = PE.revSemana(a), h = PE.horasDia(a), est = PE.ordemSemana(a).filter(function(d){ return h[d] > 0; }), bt = function(ac, i, v, t, rot, des){ return '<button type="button" class="btn-ghost pe-sm" data-acao="' + ac + '" data-o="' + onde + '" data-v="' + i + '|' + v + '" aria-label="' + rot + '"' + (des ? ' disabled' : '') + '>' + t + '</button>'; }, lk = function(ac, i, t){ return '<a class="pe-link" role="button" tabindex="0" data-acao="' + ac + '" data-o="' + onde + '" data-v="' + i + '">' + t + '</a>'; };
+    let x = sem ? '<p class="pe-mini" style="margin:0">Sem flashcards, toda semana tem um tempo para tirar dúvidas, rever os pontos fracos e pôr em dia o que ficou pendente.</p>'
+      : '<label class="toggle pe-rv-liga"><input type="checkbox" data-muda="rvLiga" data-o="' + onde + '"' + (liga ? ' checked' : '') + '><span class="toggle-track"><span class="toggle-thumb"></span></span><span><b>Adicionar revisão extra?</b><small>No fim da semana, um tempo para o fiado pedagógico: tirar dúvidas, rever os pontos fracos e pôr em dia o que ficou pendente.</small></span></label>';
+    if(!PE.temHoras(a)) return x + '<p class="pe-mini" style="margin-top:.8rem">O plano recomenda o tempo quando você pintar a sua semana.</p>';
+    if(liga) x += '<div class="pe-rv">' + rv.lista.map(function(r, i){
+      const livres = est.filter(function(d){ return d === r.dia || !rv.lista.some(function(y){ return y.dia === d; }); });
+      return '<div class="pe-rv-l"><select class="pe-in" data-muda="rvDia" data-o="' + onde + '" data-v="' + i + '" aria-label="Dia da revisão">' + livres.map(function(d){ return '<option value="' + d + '"' + (d === r.dia ? ' selected' : '') + '>' + PE.SEMANA[d].charAt(0).toUpperCase() + PE.SEMANA[d].slice(1) + (d === rv.ult ? ' (último dia)' : '') + '</option>'; }).join('') + '</select>' +
+        '<span class="pe-rv-t">' + bt('rvTempo', i, -30, '−', 'Meia hora a menos', r.min <= 30) + '<b>' + PE.hm(r.min) + '</b>' + bt('rvTempo', i, 30, '+', 'Meia hora a mais') + '</span>' +
+        '<span class="pe-rv-r">' + (r.rec ? '<span class="pe-tag ok">recomendado</span>' : lk('rvRec', i, 'voltar ao recomendado')) + (rv.lista.length > 1 ? lk('rvTira', i, 'tirar') : '') + '</span></div>';
+    }).join('') + (rv.lista.length < est.length ? '<div class="pe-rv-mais">' + lk('rvMais', 0, 'dividir em mais um dia') + '</div>' : '') + '</div>';
+    x += '<p class="pe-mini" style="margin-top:.8rem">' + PE.porqueRevisao(a) + (liga ? ' Você pode aumentar ou diminuir.' : '') + '</p>';
+    // a semana de agora foi arrumada bloco a bloco: ela fica como está, e a revisão entra nela pela janela do bloco novo
+    const s = PE.P && PE.P._de === PE.A() && PE.temHoras(PE.A()) ? PE.BLOCOS.semanaDe(PE.P, PE.HOJE < PE.A().inicio ? PE.A().inicio : PE.HOJE) : null;
+    if(s && PE.BLOCOS.mexida(PE.A(), s)) x += '<div class="pe-aviso" style="margin-top:.8rem"><div>Você arrumou a semana de agora bloco a bloco, e ela fica como está. O que escolher aqui vale para as próximas fases do plano. Para pôr uma revisão já nesta semana, use <a class="pe-link pe-rv-bl" role="button" tabindex="0" data-acao="rvBloco">Novo bloco</a>.</div></div>';
+    else if(liga) x += '<p class="pe-efeito"><b>No seu plano:</b> a revisão fica ' + 'toda semana: ' + esc(PE.revTexto(a)) + '. Ela entra dentro das horas que você pintou, no lugar de um pouco do tempo das matérias.</p>';
+    return x;
+  };
+  // onde: 'form' (o rascunho do formulário) ou 'aj' (a gaveta Ajustar o plano, que grava na hora e continua aberta)
+  function mexeRev(b, f){
+    const onde = b.dataset.o, a = onde === 'form' ? A() : PE.A(), l = limpaRev(a), i = parseInt(b.dataset.v, 10) || 0, antes = JSON.stringify(PE.revSemana(a).lista);
+    const liga = f(l, i, a); a.revisao = { on: liga == null ? PE.revLigada(a) : liga, dias: l };
+    if(b.dataset.acao === 'rvTempo' && JSON.stringify(PE.revSemana(a).lista) === antes){ a.revisao.dias = limpaRev(a); PE.toast('Nesse dia não cabe mais: pinte mais horas nele ou divida a revisão em dois dias.'); }
+    if(onde === 'form') refaz(); else PE.ajusteNaHora();
+  }
+  PE.ACOES.rvLiga = function(b){ mexeRev(b, function(l){ if(b.checked && !l.length) l.push({ d: null, min: null, ini: null }); return b.checked; }); };
+  PE.ACOES.rvDia = function(b){ mexeRev(b, function(l, i){ l[i].d = +b.value; l[i].ini = null; }); };
+  PE.ACOES.rvTempo = function(b){ mexeRev(b, function(l, i, a){ l[i].min = Math.max(30, PE.revSemana(a).lista[i].min + (+b.dataset.v.split('|')[1])); }); };
+  PE.ACOES.rvRec = function(b){ mexeRev(b, function(l, i){ l[i].min = null; }); };
+  PE.ACOES.rvTira = function(b){ mexeRev(b, function(l, i){ l.splice(i, 1); }); };
+  PE.ACOES.rvMais = function(b){
+    mexeRev(b, function(l, i, a){ const h = PE.horasDia(a), tem = l.map(function(x){ return x.d == null ? PE.revSemana(a).ult : x.d; }), d = PE.ordemSemana(a).filter(function(x){ return h[x] > 0 && tem.indexOf(x) < 0; }).sort(function(x, y){ return h[y] - h[x]; })[0]; if(d != null) l.push({ d: d, min: null, ini: null }); });
+  };
+  PE.ACOES.rvBloco = function(){ PE.fecharDrawer(); PE.ir('plano'); PE.ACOES.blNovo({ dataset: { sig: 'REV' } }); };
   PE.ACOES.discModo = function(b){ A().discModo = b.dataset.v; refaz(); };
   PE.ACOES.correcao = function(b){ A().correcao = b.dataset.v; refaz(); };
   PE.ACOES.cartoes = function(b){ A().cartoes = Math.max(0, +b.value || 0); refaz(); };
@@ -1514,7 +1556,7 @@
       [['Datas suas', (a.datas || []).length ? esc(a.datas.map(function(d){ return d.nome + ' (' + PE.dataCurta(d.de) + ')'; }).join('; ')) : 'nenhuma'], ['Feriados nacionais', a.feriadosModo ? esc(ROT.feriadosModo[a.feriadosModo]) + (a.feriadosModo === 'alguns' ? ': estuda em ' + esc((a.feriadosEstuda || []).join(', ') || 'nenhum') : '') : nada]],
       [['Na Falcon', PE.MATS.filter(function(s){ return a.falcon[s]; }).join(', ') || 'nenhuma matéria'], ['Banco de questões', a.banco ? 'sim' : 'não'], ['Cursos de fora', (a.cursos || []).length ? esc(a.cursos.map(nomeCurso).join('; ')) : 'nenhum'],
         ['Livros', (a.livros || []).length ? esc(a.livros.map(nomeLivro).join('; ')) : 'nenhum'], ['Como consegue os livros', (a.aquisicao || []).length ? esc(a.aquisicao.map(function(k){ return ROT.aquisicao[k] || k; }).join('; ')) : nada], ['Para o resto', esc(a.material || '')]],
-      [['Jeito', esc(cic)], durs.length ? ['Duração escolhida', esc(durs.join('; '))] : null, ['Flashcards', a.flash === 'nao' ? 'não usa' : esc(NOME_FLASH[a.flash]) + (a.flash !== 'falcon' ? ', ' + a.cartoes + ' cartões por dia' : '')], ['Discursivas', (a.discModo || 'brainstorm') === 'redigir' ? 'brainstorm e texto inteiro' : 'só o brainstorm agora'],
+      [['Jeito', esc(cic)], durs.length ? ['Duração escolhida', esc(durs.join('; '))] : null, ['Flashcards', a.flash === 'nao' ? 'não usa' : esc(NOME_FLASH[a.flash]) + (a.flash !== 'falcon' ? ', ' + a.cartoes + ' cartões por dia' : '')], ['Revisão da semana', PE.revLigada(a) ? esc(PE.revTexto(a)) : 'sem revisão extra'], ['Discursivas', (a.discModo || 'brainstorm') === 'redigir' ? 'brainstorm e texto inteiro' : 'só o brainstorm agora'],
         ['Correção profissional', a.correcao ? esc(ROT.correcao[a.correcao]) : nada], ['Questões', a.questoesPrep ? esc(ROT.questoesPrep[a.questoesPrep]) + (a.questoesPrep === 'nao' ? ' <span class="pe-mini">(nas unidades, só os itens de provas anteriores)</span>' : '') : nada], ['Questões antes de ler', a.qAntes ? 'quer o lembrete' : 'sem lembrete'], ['Técnicas', tecs.length ? esc(tecs.join(', ')) : 'nenhuma']],
       [['Teste de ritmo', a.teste ? 'feito, com ' + a.teste.acertos + ' de ' + TESTE().itens.length + ' itens certos' : 'pulou por enquanto: dá para fazer a qualquer hora'], ['Uma unidade média', 'cerca de ' + unidadeTxt(a)]],
       [['Terceiro idioma', (a.idiomaProva ? esc(ROT.idiomaProva[a.idiomaProva]) : nada) + (a.idiomaProva === 'nsei' ? (r.estrategia ? '; estratégia: ' + esc(PE.ESTRAT_IDIOMA[r.estrategia].toLowerCase()) : '; sem estratégia') : '')], ['Nível', niv], ['Exercícios', feitos.length ? esc(feitos.map(function(e){ const n = notaDe(a, e.k); return e.t + ': ' + pts(n.total) + ' de ' + pts(n.max); }).join('; ')) : 'nenhum (é opcional)']]

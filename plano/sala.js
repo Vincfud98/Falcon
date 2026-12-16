@@ -267,6 +267,7 @@
     h += passo(num('jeito'), esc(tit('jeito')), dl([['Jeito', esc(PE.jeitoRot(a, PE.P)) + (a.modo === 'sequencia' && !a.porVez ? ' <span class="pe-mini">(sugestão do plano)</span>' : '')], cic, durR,
       ['Flashcards', a.flash === 'nao' ? 'Não uso' : esc(PE.NOME_FLASH[a.flash]) + (a.flash !== 'falcon' ? ', ' + a.cartoes + ' cartões por dia, ' + a.segCarta + ' s cada' : '')],
       a.flash === 'nao' ? null : ['Quando a revisão por flashcards acontece', rot('flashQuando', a.flashQuando || 'auto')],
+      ['Revisão da semana', PE.revLigada(a) ? esc(PE.revTexto(a)) : 'Sem revisão extra'],
       ['Discursivas', (a.discModo || 'brainstorm') === 'redigir' ? 'Brainstorm e texto inteiro' : 'Só o brainstorm agora'], ['Correção profissional', rot('correcao', a.correcao)], ['Faz questões durante a preparação?', rot('questoesPrep', a.questoesPrep)], ['Questões antes de ler', a.qAntes ? 'Quero o lembrete' : 'Sem lembrete'],
       ['Técnicas', tecs.length ? esc(tecs.join(', ')) + (a.nivel === 'nunca' && !a._tecEscolheu ? ' <span class="pe-mini">(escolhidas pela plataforma)</span>' : '') : 'nenhuma']]) + aberto('jeito'));
     const P = PE.P, t = a.teste, vs = t ? t.videoSeg || 0 : 0;

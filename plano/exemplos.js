@@ -108,7 +108,7 @@
     const R = GENTE[k], anda = Math.floor(PE.difDias(ANCORA, PE.HOJE) / 7) * 7, hoje = PE.HOJE;
     const ini = R.revisao ? soma(hoje, -R.revisao) : soma(R.ini, anda), de = function(n){ return soma(ini, n); };
     const em = R.revisao ? ini : de(R.pedido), ate = PE.diasUteis(em, 7), lib = R.revisao ? null : R.liberado != null ? de(R.liberado) : soma(ate, 1);
-    const resp = Object.assign(clona(RESPOSTAS[k]), { inicio: ini, comecou: ini });
+    const resp = PE.abre24(Object.assign(clona(RESPOSTAS[k]), { inicio: ini, comecou: ini }));
     if(R.antes) resp.temporadasAnteriores = R.antes.map(function(t){ const x = Object.assign({}, t, { ini: de(t.de), fim: de(t.ate), exemplo: true }); delete x.de; delete x.ate; return x; });
     const ajustes = Object.assign({}, clona(R.ajustes)); if(R.nota) ajustes.textos = [{ em: lib, por: R.por, t: R.nota }];
     const aj = ajustes.pesos || {};
