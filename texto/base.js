@@ -124,7 +124,7 @@ export const BASE = `
 .tx-capa .sub{font-size:10.5pt;color:rgba(26,26,26,.66)}
 :where(.pg) .tx-ind{list-style:none;margin:auto 0 0;padding:0;border-top:1px solid #9a7548}:where(.pg) .tx-ind li{display:flex;gap:5mm;padding:2.1mm 0;border-bottom:1px solid rgba(154,117,72,.22);margin:0;font-size:9.5pt}:where(.pg) .tx-ind b{font:400 9pt 'JetBrains Mono',monospace;color:#9a7548;min-width:6mm;flex:none}
 .tx-lic{font:400 6.4pt/1.5 'JetBrains Mono',monospace;color:rgba(26,26,26,.5);margin-top:8mm}
-[data-lista].duas{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:9mm;align-content:start}[data-lista].uma>*:not(h1){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}[data-lista].uma>*>span{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.tx-nb{white-space:nowrap}[data-lista].duas{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:9mm;align-content:start}[data-lista].uma>*:not(h1){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}[data-lista].uma>*>span{overflow:hidden;text-overflow:ellipsis;min-width:0}
 /* seção */
 .tx-h{border-top:1px solid #9a7548;border-bottom:1px solid rgba(154,117,72,.25);padding:3.4mm 0 3.6mm;margin:0 0 5mm}.tx-h span{font-size:7pt;letter-spacing:.24em;text-transform:uppercase;color:#9a7548}.tx-h h2{font:400 21pt/1.16 'Cormorant Garamond',Georgia,serif;margin:.6mm 0 0}
 .tx-sub{font:500 16pt/1.2 'Cormorant Garamond',Georgia,serif;margin:8mm 0 3.6mm 0}.tx-sub span{color:#9a7548;margin-right:1.2mm}.pg-corpo>.tx-s>.tx-fluxo>.tx-sub:first-child{margin-top:0}

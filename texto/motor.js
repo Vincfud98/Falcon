@@ -142,6 +142,11 @@ export function datas(unit){
   const vis = new Set(), L = E.filter(([a, t]) => { const ano = (a.match(/\d{3,4}/) || [])[0]; if(!ano || !t || a.length > 26 || vis.has(a)) return false; vis.add(a); return true; });
   if(L.length < 4) return []; if(L.length <= 8) return L; return Array.from({ length: 8 }, (_, i) => L[Math.round(i * (L.length - 1) / 7)]); }
 
+// a fórmula não se separa do parêntese nem da vírgula que encosta nela
+function colaFormulas(raiz, doc){ raiz.querySelectorAll('.katex').forEach(k => { if(k.closest('.katex-display')) return; let e = k; while(e.parentElement && e.parentElement.matches('.ubq-math') && e.parentElement.children.length === 1) e = e.parentElement;
+  const a = e.previousSibling, b = e.nextSibling, p = a && a.nodeType === 3 && /[([“"]$/.exec(a.data), s = b && b.nodeType === 3 && /^[)\]”",.;:!?]+/.exec(b.data); if((!p && !s) || e.getBoundingClientRect().width > 170) return;
+  const j = doc.createElement('span'); j.className = 'tx-nb'; e.before(j); if(p){ a.data = a.data.slice(0, -1); j.append(p[0]); } j.append(e); if(s){ b.data = b.data.slice(s[0].length); j.append(s[0]); } }); }
+
 // ── tabelas no tamanho certo: a largura de cada coluna sai da palavra mais comprida, medida na letra da folha
 function tabelas(raiz, w){
   const doc = w.document, ctx = doc.createElement('canvas').getContext('2d'), mm = 96 / 25.4;
@@ -151,15 +156,17 @@ function tabelas(raiz, w){
     if(!nc) return t.remove(); ['class', 'border', 'width', 'cellpadding', 'cellspacing'].forEach(a => t.removeAttribute(a)); t.querySelectorAll('colgroup').forEach(x => x.remove()); R.forEach(r => { r.removeAttribute('class'); [...r.cells].forEach(q => ['width', 'height', 'class', 'bgcolor', 'align', 'valign'].forEach(a => q.removeAttribute(a))); });
     // cabeçalho: o que a tabela já diz ou a primeira linha toda de títulos
     let th = t.tHead; if(!th && R.length > 1 && [...R[0].cells].every(q => q.tagName === 'TH')){ th = t.createTHead(); th.appendChild(R[0]); } if(!t.tBodies.length) t.createTBody(); const tb = t.tBodies[0]; [...t.tBodies].slice(1).forEach(x => { tb.append(...x.rows); x.remove(); }); if(t.tFoot){ tb.append(...t.tFoot.rows); t.tFoot.remove(); }
-    const nh = th ? th.rows.length : 0, larga = nc >= 6; t.className = 'tx-t' + (larga ? ' larga' : '');
-    const num = [], min = [], pede = [];
+    const nh = th ? th.rows.length : 0, larga = nc >= 6 || (nc === 5 && limpa(t.textContent).length > 700); t.className = 'tx-t' + (larga ? ' larga' : '');
+    const num = [], min = [], pede = [], linha = R.map(() => []), borda = (larga ? 4.4 : 6) * mm;
     for(let c = 0; c < nc; c++){ const v = grade.map((l, i) => l[c] && l[c].dono && l[c].so ? [l[c].q, i] : null).filter(Boolean), tx = q => limpa(q.querySelector('.katex') ? q.textContent.slice(0, 12) : q.textContent), cor = v.filter(x => x[1] >= nh);
       num[c] = cor.length > 0 && cor.filter(([q]) => /^[-–−+]?[\d.,%R$ ]*( ?\(\S+\))?$|^[–-]$/.test(tx(q)) || (q.querySelector('.katex') && tx(q).length < 10)).length >= cor.length * .8;
       cor.forEach(([q]) => { if(num[c]) q.classList.add('n'); else if(c === 0) q.classList.add('r'); });
-      let m = 0, p = 1; v.forEach(([q]) => { const cs = w.getComputedStyle(q); ctx.font = (q.tagName === 'TH' ? '600 ' : '500 ') + cs.fontSize + ' ' + cs.fontFamily; const k = [...q.querySelectorAll('.katex')].reduce((a, x) => Math.max(a, x.getBoundingClientRect().width), 0);
-        limpaKatex(q).split(/[\s-]+/).forEach(x => { m = Math.max(m, ctx.measureText(x).width); }); m = Math.max(m, k) ; p = Math.max(p, Math.sqrt(limpaKatex(q).length)); }); min[c] = m + (larga ? 4.4 : 6) * mm; pede[c] = p; }
+      let m = 0, p = 1; v.forEach(([q, i]) => { const cs = w.getComputedStyle(q); ctx.font = (q.tagName === 'TH' ? '600 ' : '500 ') + cs.fontSize + ' ' + cs.fontFamily; const fo = [...q.querySelectorAll('.katex')].map(x => (x.closest('.tx-nb') || x).getBoundingClientRect().width), k = Math.max(0, ...fo), tt = limpaKatex(q);
+        if(q.rowSpan === 1) linha[i][c] = ctx.measureText(tt).width + fo.reduce((a, x) => a + x, 0); tt.split(/[\s-]+/).forEach(x => { m = Math.max(m, ctx.measureText(x).width); }); m = Math.max(m, k) ; p = Math.max(p, Math.sqrt(tt.length)); }); min[c] = m + borda; pede[c] = p; }
     const pai = t.parentElement, L = pai.clientWidth - parseFloat(w.getComputedStyle(pai).paddingLeft) - parseFloat(w.getComputedStyle(pai).paddingRight) + (larga && t.closest('.tx-c') && !t.closest('.tx-cx') ? 31 * mm : 0), soma = min.reduce((a, b) => a + b, 0), sp = pede.reduce((a, b) => a + b, 0) || 1;
-    if(soma > L) t.classList.add('aperta'); const peso = min.map((m, c) => m + Math.max(0, L - soma) * pede[c] / sp), tot = peso.reduce((a, b) => a + b, 0), cg = doc.createElement('colgroup'); peso.forEach(p => { const x = doc.createElement('col'); x.style.width = (p / tot * 100).toFixed(2) + '%'; cg.appendChild(x); }); t.insertBefore(cg, t.firstChild);
+    if(soma > L) t.classList.add('aperta'); let sobra = Math.max(0, L - soma); const W = min.slice(), passo = sobra / 48, altura = () => linha.reduce((s, l) => { let h = 1, z = 0; l.forEach((x, c) => { const n = x / Math.max(8, W[c] - borda); h = Math.max(h, n); z += n; }); return s + h + z * .02; }, 0);
+    for(let k = 0, h = altura(); k < 48 && passo > .5; k++){ let boa = -1, melhor = h - 1e-4; for(let c = 0; c < nc; c++){ W[c] += passo; const x = altura(); W[c] -= passo; if(x < melhor){ melhor = x; boa = c; } } if(boa < 0 || linha.every(l => l.every((x, c) => x <= W[c] - borda))) break; W[boa] += passo; sobra -= passo; h = melhor; }
+    const peso = W.map((x, c) => x + sobra * pede[c] / sp), tot = peso.reduce((a, b) => a + b, 0), cg = doc.createElement('colgroup'); peso.forEach(p => { const x = doc.createElement('col'); x.style.width = (p / tot * 100).toFixed(2) + '%'; cg.appendChild(x); }); t.insertBefore(cg, t.firstChild);
     [...tb.rows].forEach((r, i) => r.classList.add(i % 2 ? 'p' : 'i'));
     const fora = []; if(cap){ const l = doc.createElement('div'); l.className = 'tx-leg'; l.append(...cap.childNodes); cap.remove(); if(limpa(l.textContent)) fora.push(l); }
     if(larga && t.closest('.tx-c') && !t.closest('.tx-cx')){ const d = doc.createElement('div'); d.className = 'tx-larga'; t.replaceWith(d); d.append(...fora, t); if(R.length < 10) d.setAttribute('data-junto', ''); } else { t.before(...fora); if(R.length < 10) t.setAttribute('data-junto', ''); } }); }
@@ -232,7 +239,7 @@ export async function baixar(op){
   // o número da folha assenta na mesma linha do rodapé, seja qual for a letra do tema
   const base = el => { const x = doc.createElement('span'); x.style.cssText = 'display:inline-block;width:0;height:0'; el.appendChild(x); const y = x.getBoundingClientRect().bottom; x.remove(); return y; }, ny = base(prova.pg.querySelector('.tx-pe>span')) - base(prova.pg.querySelector('.pg-n'));
   if(Math.abs(ny) > .3 && Math.abs(ny) < 14) casa.style.setProperty('--ny', ny.toFixed(1) + 'px');
-  prova.pg.remove(); ajustaCapa(capa, w); cabeTitulo(molde, w); tabelas(molde, w); arruma(molde);
+  prova.pg.remove(); ajustaCapa(capa, w); cabeTitulo(molde, w); if(mat) colaFormulas(molde, doc); tabelas(molde, w); arruma(molde);
   // a medida das imagens fica escrita, para a folha não depender de elas carregarem de novo
   molde.querySelectorAll('img').forEach(im => { const r = im.getBoundingClientRect(); if(r.width > 2 && r.height > 2){ im.style.width = r.width.toFixed(1) + 'px'; im.style.height = r.height.toFixed(1) + 'px'; } });
   const P = paginador({ doc, faz }); P.comeca(1); const secs = [...molde.children], total = molde.textContent.length || 1; let feito = 0, t0 = performance.now();
