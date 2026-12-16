@@ -137,6 +137,7 @@
     '.nvt-mb-bl{display:flex;flex-wrap:wrap;gap:1.3cqw 1cqw}',
     '.nvt-mb-g{flex:var(--n) 1 calc((100% - 5cqw) / 6 * var(--n) + (var(--n) - 1) * 1cqw - 1px);min-width:0;display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:.7cqw 1cqw}',
     '.nvt-mb-g.g-praticar{order:1}.nvt-mb-g.g-notas{order:2}.nvt-mb-g.g-estudar{order:3}.nvt-mb-g.g-caminho{order:4}.nvt-mb-g.g-turma{order:5}',
+    '.nvt-mb-bl.fim .g-caminho{order:1}.nvt-mb-bl.fim .g-praticar{order:4}.nvt-mb-bl.fim .g-loja{order:6}',
     '.nvt-mb-g small{grid-column:1/-1;display:flex;align-items:center;gap:.8cqw;font-size:1.3cqw;color:rgba(240,236,228,.62);white-space:nowrap}',
     '.nvt-mb-g small::after{content:"";flex:1;height:1px;background:rgba(200,169,126,.18)}',
     '.nvt-mb-c{position:relative;height:11.6cqw;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.9cqw;padding:0 .4cqw;border:1px solid rgba(200,169,126,.16);border-radius:.5cqw;background:#15171c;text-align:center;font-size:1.5cqw;line-height:1.15;color:#f0ece4;transition:border-color .25s,transform .25s,background .25s}',
@@ -628,12 +629,12 @@
       html: function(){
         const M = window._tbMural, vale = function(id){ return M.vale(id); };
         return '<div class="nvt-mb"><div class="nvt-mb-top"><span class="nvt-mb-lg">Ubique</span><div class="nvt-mb-tr"><div class="nvt-mb-fi">'
-          + CURTOS.filter(function(x){ return vale(x[0]); }).map(function(x){ return '<span data-l="' + x[0] + '"' + (x[0] === 'navInicio' ? ' class="on"' : '') + '>' + x[1] + '</span>'; }).join('') + '</div></div>'
+          + CURTOS.filter(function(x){ return vale(x[0]) && (x[0] !== 'navConcursos' || M.lojaNaFrente()); }).concat(M.lojaNaFrente() ? [] : [['navConcursos', 'Loja']]).map(function(x){ return '<span data-l="' + x[0] + '"' + (x[0] === 'navInicio' ? ' class="on"' : '') + '>' + x[1] + '</span>'; }).join('') + '</div></div>'
           + '<span class="nvt-mb-ib" data-alvo="seta"><svg viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6"/></svg></span><span class="nvt-mb-ib qd" data-alvo="quatro">' + QUADRADINHOS + '</span><span class="nvt-mb-av">A</span></div>'
           + '<div class="nvt-mb-pg on" data-p="1"><span class="nvt-k">Início</span><h4>Bom dia, Ana.</h4><div class="nvt-mb-ln"><div><b>Continue de onde parou</b><u></u><u style="width:62%"></u></div><div><b>Hoje</b><u></u><u style="width:48%"></u></div></div><div class="nvt-mb-ln" style="margin-top:1.8cqw;grid-template-columns:1fr 1.5fr"><div><b>Estatísticas</b><u></u><u style="width:56%"></u></div><div><b>Esta semana</b><u></u><u style="width:70%"></u></div></div></div>'
           + '<div class="nvt-mb-pg" data-p="2"><span class="nvt-k">12 para revisar hoje</span><h4>Flashcards</h4><div class="nvt-mb-fc"><span class="nvt-k">Política Internacional</span><p>Que princípio da Convenção do Clima separa as obrigações dos países?</p><span class="nvt-bt">Mostrar a resposta</span></div></div>'
-          + '<div class="nvt-mb-mu"><div class="nvt-mb-co"><div class="nvt-mb-in"><div class="nvt-mb-bl">'
-          + M.grupos.map(function(g){ const ids = g[2].filter(vale); return ids.length ? '<div class="nvt-mb-g g-' + g[0] + '" style="--n:' + ids.length + '"><small>' + g[1] + '</small>' + ids.map(function(id){ return '<div class="nvt-mb-c" data-alvo="' + id + '"><svg viewBox="0 0 24 24"><path d="' + M.paginas[id].d + '"/></svg>' + M.paginas[id].n + (id === 'navFlashcards' ? '<i>12</i>' : '') + '</div>'; }).join('') + '</div>' : ''; }).join('')
+          + '<div class="nvt-mb-mu"><div class="nvt-mb-co"><div class="nvt-mb-in"><div class="nvt-mb-bl' + (M.lojaNaFrente() ? '' : ' fim') + '">'
+          + M.grupos().map(function(g){ const ids = g[2].filter(vale); return ids.length ? '<div class="nvt-mb-g g-' + g[0] + '" style="--n:' + ids.length + '"><small>' + g[1] + '</small>' + ids.map(function(id){ return '<div class="nvt-mb-c" data-alvo="' + id + '"><svg viewBox="0 0 24 24"><path d="' + M.paginas[id].d + '"/></svg>' + M.paginas[id].n + (id === 'navFlashcards' ? '<i>12</i>' : '') + '</div>'; }).join('') + '</div>' : ''; }).join('')
           + '</div><div class="nvt-mb-pe"></div></div></div></div></div>';
       },
       passos: 5,
@@ -643,7 +644,7 @@
         function(e, c){ return clicar(c, function(){ $('[data-alvo="seta"]', e).classList.add('on'); trilhoVai(e); leg(e, 2, 'Ela rola para o lado: com as setas no computador, com o dedo no tablet.', 0); }); },
         function(){ return dorme(2600); },
         function(e, c){ $('[data-alvo="seta"]', e).classList.remove('on'); return ir(e, c, 'quatro'); },
-        function(e, c){ return clicar(c, function(){ $('[data-alvo="quatro"]', e).classList.add('on'); $('.nvt-mb-mu', e).classList.add('on'); leg(e, 3, 'Os quatro quadradinhos abrem todas as páginas, em grupos e com o nome completo.', 0); }); },
+        function(e, c){ return clicar(c, function(){ $('[data-alvo="quatro"]', e).classList.add('on'); $('.nvt-mb-mu', e).classList.add('on'); leg(e, 3, 'Os quatro quadradinhos abrem todas as páginas, separadas em grupos.', 0); }); },
         function(){ return dorme(3000); },
         async function(e, c){
           leg(e, 4, 'Passe o mouse em uma página para saber o que há nela.', 0);

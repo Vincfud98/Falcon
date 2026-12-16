@@ -1288,6 +1288,7 @@ html[data-theme="light"] .mur-veu{background:rgba(60,50,35,.28)}
 @media (max-width:1180px){
   .mur-blocos{--cols:6}
   .mur-g.g-praticar{order:1}.mur-g.g-notas{order:2}.mur-g.g-estudar{order:3}.mur-g.g-caminho{order:4}.mur-g.g-turma{order:5}
+  .loja-fim .mur-g.g-caminho{order:1}.loja-fim .mur-g.g-praticar{order:4}.loja-fim .mur-g.g-loja{order:6}
 }
 @media (max-width:640px){
   .tb-mural-btn{width:40px;height:40px}.tb-mural-btn svg{width:18px;height:18px}
@@ -1295,6 +1296,7 @@ html[data-theme="light"] .mur-veu{background:rgba(60,50,35,.28)}
   .mur-blocos{--cols:4;--vao:.5rem;row-gap:.95rem}
   .mur-g{row-gap:.45rem}
   .mur-g.g-caminho{order:2}.mur-g.g-estudar{order:3;flex-basis:100%;grid-template-columns:repeat(4,minmax(0,1fr))}.mur-g.g-notas{order:4}
+  .loja-fim .mur-g.g-estudar{order:2}.loja-fim .mur-g.g-notas{order:3}.loja-fim .mur-g.g-turma{order:4}.loja-fim .mur-g.g-praticar{order:5}
   .mur-c{min-height:80px;gap:.45rem;padding:.6rem .2rem .5rem}
   .mur-n,.mur-t{font-size:.76rem}
   .mur-pe{display:none}
@@ -13988,7 +13990,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <a class="tb-navlink tb-navlink-icon" id="navSearch" href="#/search" title="Buscar" aria-label="Buscar">
       <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
     </a>
-    <!-- A ordem dos links é a que o dono definiu em 16/12/2026 (Provas ficou ao lado do Banco). O trilho rola para o
+    <!-- A ordem dos links é a que o dono definiu em 16/12/2026 (Provas ficou ao lado do Banco; a Loja vai para o fim de
+         quem já tem matéria, _lugarDaLoja). O trilho rola para o
          lado; o mural (#tbMural) mostra as mesmas páginas em grupos. O Tour fica na cortina do usuário (tbTour). -->
     <div class="tb-trilho" id="tbTrilho">
     <button class="tb-seta tb-seta-e" id="tbSetaE" type="button" tabindex="-1" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="14.5 6 8.5 12 14.5 18"/></svg></button>
@@ -18409,8 +18412,21 @@ const Commerce = (function(){
     const sit = unitMentoria(unit, courseId);
     return !!(sit && sit.estado === 'liberada');
   }
+  // A pessoa tem alguma matéria (compra, cortesia, turma da mentoria ou só o banco)? null = o acesso ainda não chegou.
+  // A barra do alto usa: a Loja só fica na frente para quem não tem nenhuma.
+  function temAlguma(){
+    if(!window.Auth || !Auth.getUser || !Auth.getUser()) return false;
+    if(Auth.isAdmin && Auth.isAdmin()) return true;
+    if((Auth.getUser() || {}).role === 'professor') return true;
+    const a = Auth.loadAccessData ? Auth.loadAccessData() : null;
+    if(!a) return null;
+    if(!a.allowed) return false;
+    if((a.banco_ids || []).length || ((a.mentoria || {}).materias || []).length) return true;
+    if(a.access_type === 'free' || a.access_type === 'visitante') return false;
+    return a.access_type === 'custom' ? (a.subject_ids || []).length > 0 : true;
+  }
   load();
-  return { isOwned, temAcesso, temBanco, temMateria, unitMentoria, unitUnlocked, purchase, load };
+  return { isOwned, temAcesso, temBanco, temMateria, temAlguma, unitMentoria, unitUnlocked, purchase, load };
 })();
 window.Commerce = Commerce;
 
@@ -34083,10 +34099,23 @@ window.Notifications = Notifications;
     const primeiro = Array.from(ctr.children).find(function(x){ return x.getClientRects().length && x.getBoundingClientRect().width; });
     return !!primeiro && primeiro.getBoundingClientRect().left < b.right + 8;   // 8px de respiro
   }
+  /* A Loja vem logo depois do Início para quem não tem conta ou não tem matéria nenhuma. Quem já tem matéria (ou
+     enquanto o acesso não chega) a encontra no fim da barra e do mural: a Loja não fica na frente do estudo. */
+  function _lojaNaFrente(){
+    const nav = el('tbNav'); if(nav && nav.__visitante) return true;
+    try{ return Commerce.temAlguma() === false; }catch(_){ return false; }
+  }
+  function _lugarDaLoja(nav){
+    if(nav.__visitante) return;   // a ordem do visitante é dele
+    const loja = el('navConcursos'), ini = el('navInicio'); if(!loja || loja.parentNode !== nav) return;
+    if(_lojaNaFrente()){ if(ini && ini.parentNode === nav && ini.nextElementSibling !== loja) nav.insertBefore(loja, ini.nextElementSibling); }
+    else if(nav.lastElementChild !== loja) nav.appendChild(loja);
+  }
   function reflow(){
     const nav = el('tbNav'), trilho = el('tbTrilho'), topo = document.querySelector('header.topbar');
     if(!nav || !trilho || !topo) return;
     _init(nav);
+    _lugarDaLoja(nav);
     const actions = document.querySelector('.tb-actions'), tray = el('tbOvTray');
     if(actions && !_actionsCanon) _actionsCanon = Array.from(actions.children);
     // 1) devolve os ícones dobrados, na ordem original
@@ -34201,13 +34230,13 @@ window.Notifications = Notifications;
       d: 'M12 6.6C10 5.2 7 4.6 3.5 4.8v13.4c3.5-.2 6.5.4 8.5 1.8 2-1.4 5-2 8.5-1.8V4.8C17 4.6 14 5.2 12 6.6zM12 6.6V20' },
     navPlano: { n: 'Plano de Estudos', t: 'O edital inteiro, nas horas que você tem.',
       d: 'M4 6h16v14H4zM4 10h16M8.5 3.5V7M15.5 3.5V7M8.7 15l2.3 2.3 4.3-4.5' },
-    navTutor: { n: 'Tutor de IA', t: 'Pergunte e tire dúvidas a qualquer hora.',
+    navTutor: { n: 'Tutor', t: 'Pergunte e tire dúvidas a qualquer hora.',
       d: 'M12 3.5l2 6.5 6.5 2-6.5 2-2 6.5-2-6.5-6.5-2 6.5-2z' },
-    navNews: { n: 'The Peregrine Herald', t: 'A News da Falcon: a semana do mundo, lida para o CACD.',
+    navNews: { n: 'News', t: 'O jornal da Falcon, The Peregrine Herald: a semana do mundo, lida para o CACD.',
       d: 'M4 5h13v15H6a2 2 0 0 1-2-2zM17 9h3.5v9a2 2 0 0 1-2 2H15M7 9h7M7 12.7h7M7 16.4h4' },
     navBiblioteca: { n: 'Biblioteca do CACD', t: 'Os livros recomendados para cada parte do edital.',
       d: 'M4 4.5h3.6v15.5H4zM9.8 4.5h3.6v15.5H9.8zM15.4 5.9l3.3-.9 3.5 14-3.3.9zM4 8.5h3.6M9.8 8.5h3.6' },
-    navEdital: { n: 'Edital do Concurso', t: 'Os tópicos do edital e o que você já viu de cada um.',
+    navEdital: { n: 'Edital', t: 'Os tópicos do edital e o que você já viu de cada um.',
       d: 'M6 3h9l4 4v14H6zM14.5 3v4.5H19M9 12.5h7M9 16.5h7' },
     navBanco: { n: 'Banco de Questões', t: 'As questões das provas, com filtros.',
       d: 'M4 6.3 5.6 8 8.4 4.8M11.5 6.5H20M4 12.3 5.6 14l2.8-3.2M11.5 12.5H20M4 18.3 5.6 20l2.8-3.2M11.5 18.5H20' },
@@ -34230,18 +34259,20 @@ window.Notifications = Notifications;
     navGlossario: { n: 'Glossário', t: 'As palavras explicadas nas aulas.',
       d: 'M3 18.5 7.8 5.5l4.8 13M4.7 14h6.2M17.6 11.6a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM21 11.4v7.1' }
   };
+  const LOJA = ['loja', 'Assinar', ['navConcursos']];
   const GRUPOS = [
-    ['loja', 'Assinar', ['navConcursos']],
     ['caminho', 'O seu caminho', ['navInicio', 'navPlano', 'navEdital', 'navPerformance']],
     ['notas', 'Anotar', ['navCadernos', 'navNotes']],
     ['turma', 'Com a turma', ['navForum', 'navSalas']],
     ['estudar', 'Estudar', ['navMinhas', 'navTutor', 'navNews', 'navBiblioteca', 'navReading', 'navGlossario']],
     ['praticar', 'Praticar', ['navBanco', 'navSimulados', 'navFlashcards']]
   ];
+  // Com a Loja no fim, a ordem muda para as duas linhas de nove fecharem: caminho, praticar e anotar; estudar, turma e assinar
+  function _grupos(){ return _lojaNaFrente() ? [LOJA].concat(GRUPOS) : [0, 4, 1, 3, 2].map(function(i){ return GRUPOS[i]; }).concat([LOJA]); }
   const TRANCA = '<span class="mur-sel" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="1.5"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg></span>';
   let _aberto = false, _desenhado = '', _padrao = ['', ''];
   const _vale = function(id){ const a = el(id); return !!a && a.style.display !== 'none'; };
-  function _assinatura(){ return Object.keys(PAGINAS).concat(['navAdmin', 'navSala']).filter(_vale).join(); }
+  function _assinatura(){ return Object.keys(PAGINAS).concat(['navAdmin', 'navSala']).filter(_vale).join() + (_lojaNaFrente() ? '' : '|fim'); }
   // quantos flashcards vencem hoje (a mesma conta do Início)
   function _paraHoje(){ try{ return window.FlashcardsPage && Auth.getUser() ? (FlashcardsPage.kpis(FlashcardsPage.linhas()).hoje || 0) : 0; }catch(_){ return 0; } }
   function _cartao(id, sigla){
@@ -34264,7 +34295,7 @@ window.Notifications = Notifications;
       : visitante ? ['As páginas com cadeado pedem uma conta.', 'As outras já estão abertas.']
       : ['Todas as páginas, num lugar só.', 'Passe o mouse para ver o que há em cada uma.'];
     const equipe = (_vale('navAdmin') ? '<a href="admin.html">Painel de administração</a>' : '') + (_vale('navSala') ? '<a href="admin.html">Sala dos professores</a>' : '');
-    corpo.innerHTML = '<div class="mur-blocos">' + GRUPOS.map(function(g, i){
+    corpo.innerHTML = '<div class="mur-blocos' + (_lojaNaFrente() ? '' : ' loja-fim') + '">' + _grupos().map(function(g, i){
       const ids = g[2].filter(_vale); if(!ids.length) return '';
       return '<section class="mur-g g-' + g[0] + '" style="--n:' + ids.length + ';--i:' + i + '"><h2 class="mur-t">' + g[1] + '</h2>' + ids.map(function(id){ return _cartao(id, sigla); }).join('') + '</section>';
     }).join('') + '</div><div class="mur-pe' + (equipe ? ' tem-equipe' : '') + '"><span id="tbMuralTxt"></span><span class="mur-lado">' + equipe + '<span class="mur-esc"><kbd>Esc</kbd> fecha</span></span></div>';
@@ -34292,7 +34323,7 @@ window.Notifications = Notifications;
     if(porTeclado) setTimeout(function(){ const c = m.querySelector('.mur-c.is-aqui') || m.querySelector('.mur-c'); if(c && _aberto) c.focus(); }, 60);
   }
   function fechar(devolveFoco){ if(!_aberto) return; _estado(false); if(devolveFoco){ const b = el('tbMuralBtn'); if(b) b.focus(); } }
-  window._tbMural = { abrir: abrir, fechar: fechar, aberto: function(){ return _aberto; }, paginas: PAGINAS, grupos: GRUPOS, vale: _vale };   // paginas/grupos/vale: a animação das Novidades desenha a barra de quem está vendo
+  window._tbMural = { abrir: abrir, fechar: fechar, aberto: function(){ return _aberto; }, paginas: PAGINAS, grupos: _grupos, vale: _vale, lojaNaFrente: _lojaNaFrente };   // os quatro últimos: a animação das Novidades desenha a barra de quem está vendo
   // Na janela e na captura: vem antes do convite do visitante, que interrompe o clique nos cartões com cadeado.
   window.addEventListener('click', function(e){
     const t = e.target && e.target.closest ? e.target : null; if(!t) return;
@@ -96709,7 +96740,7 @@ const Novidades = (function(){
   const X_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
   const PROX_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
   const telas = {};        // pacote 3: chave → function(el, { parado, legenda }); vêm de novidades-telas.js
-  const TELAS_JS = 'novidades-telas.js?v=4';
+  const TELAS_JS = 'novidades-telas.js?v=5';
   let telasPromessa = null;
   let dono = null;         // de quem são os dados: o id da conta ou 'v' (visitante)
   let dados = null;        // { quadro, lista, nao_vistas, temAlguma }
