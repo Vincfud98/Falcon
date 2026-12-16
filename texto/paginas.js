@@ -93,7 +93,10 @@ export function paginador({ doc, faz }){
   function tira(cont, H){
     let x = ultimo(cont); if(!x || x.nodeType !== 1) return null; const leva = [];
     if(eh(x, ATOMO + ',table,.tx-cx,[data-junto]') || !temBloco(x)){ let soma = 0;
-      for(; x && x.nodeType === 1 && soma < 60; x = ultimo(cont)){ if(!eh(x, TITULO) && !eh(x, ATOMO + ',table,.tx-cx,[data-junto]') && temBloco(x)) break; const h = x.getBoundingClientRect().height;
+      for(; x && x.nodeType === 1 && soma < 60; x = ultimo(cont)){ 
+        // antes do aviso vem um parágrafo com caixa própria: tira dele o que falta
+        if(!eh(x, TITULO) && !eh(x, ATOMO + ',table,.tx-cx,[data-junto]') && temBloco(x)){ const p = tira(x, H); if(p){ limpaVazio(x); if(!x.firstChild){ x.remove(); p.className = x.className; } leva.unshift(p); } break; }
+         const h = x.getBoundingClientRect().height;
         // parágrafo comprido: vão só as cinco últimas linhas dele
         const L = !eh(x, ATOMO + ',table,.tx-cx,[data-junto]') && h > 150 ? linhas(x) : []; if(L.length > 9){ const k = L[L.length - 5], g = doc.createRange(); if(k.pos < 0) g.setStartBefore(k.no); else g.setStart(k.no, k.pos); g.setEndAfter(x.lastChild);
           const f = x.cloneNode(false); f.classList.add('resto'); f.classList.remove('capit'); f.appendChild(g.extractContents()); x.classList.add('parte'); if(doc.defaultView.getComputedStyle(x).textAlign === 'justify') x.style.textAlignLast = 'justify'; leva.unshift(f); break; }
