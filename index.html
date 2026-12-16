@@ -78181,9 +78181,88 @@ const VisitasUnidade = (function(){
   window.addEventListener('hashchange', function(){ if(!/\/u\//.test(location.hash || '')) sair(); });
   document.addEventListener('visibilitychange', function(){ if(document.visibilityState === 'hidden') enviarSaindo(); });
   window.addEventListener('pagehide', enviarSaindo);
-  return { entrar: entrar, sair: sair };
+  return { entrar: entrar, sair: sair, ativo: ativo, mexeu: function(){ return Date.now() - ultimaAcao < PARADO * 1000 || tocando(); }, cracha: function(){ return cracha; } };
 })();
 window.VisitasUnidade = VisitasUnidade;
+
+/* ══ VISITAS ÀS PÁGINAS DA BARRA (SQL 243, 16/12/2026) ══════════════════
+   Quais páginas os alunos mais abrem, para o painel (Estatísticas › Páginas mais acessadas). Abrir a página grava
+   uma visita; voltar em menos de 30 minutos continua a mesma (quem junta é o servidor, que também ignora equipe e
+   professores). O tempo é só o ATIVO, com as regras das unidades: aba à vista e a pessoa mexendo, ou vídeo/áudio
+   tocando. Vai a cada 2 minutos, ao trocar de página e ao esconder a aba. Marca também quem chegou clicando na
+   barra. As unidades não entram aqui: têm o registro delas (VisitasUnidade). */
+const VisitasPagina = (function(){
+  const TICK = 15, ENVIO = 120;
+  // a página da barra de cada tela do app; tela fora da lista (conta, avisos, suporte, unidade) não conta
+  const PAGINA = {
+    inicio: 'inicio', plano: 'plano', biblioteca: 'biblioteca', tutor: 'tutor', news: 'news', forum: 'forum', edital: 'edital',
+    notes: 'acervo', cadernos: 'cadernos', flashcards: 'flashcards', flashcardsPraticar: 'flashcards',
+    courseBanco: 'banco', courseBancoDetail: 'banco', banco: 'banco', bancoDetail: 'banco',
+    provas: 'provas', provaFolha: 'provas', provaResultado: 'provas', simuladoDetail: 'provas', simuladoRanking: 'provas', simuladoPerformance: 'provas',
+    performance: 'desempenho', reading: 'leitura', glossario: 'glossario', verbetes: 'glossario', salas: 'salas', search: 'busca',
+    courseHome: 'materias', module: 'materias', chapter: 'materias'
+  };
+  let pagina = null, acumulado = 0, marca = Date.now(), ultimoEnvio = Date.now(), cliqueBarra = 0, timer = null, desligado = false;
+  document.addEventListener('click', function(e){
+    if(e.target.closest && e.target.closest('#tbNav a, #tbOverflowMenu a, #subjBar a')) cliqueBarra = Date.now();
+  }, true);
+  function qual(route){
+    if(!route) return null;
+    if(route.view === 'myExams') return (route.params && route.params.root) ? null : 'loja';   // a raiz só leva ao Início
+    if(route.view === 'catalog') return (route.query && route.query.loja) ? 'loja' : 'materias';
+    return PAGINA[route.view] || null;
+  }
+  // soma o tempo desde a última marca; nunca mais que dois passos (o computador pode ter dormido)
+  function somar(vale){
+    const agora = Date.now();
+    if(pagina && vale) acumulado += Math.min((agora - marca) / 1000, TICK * 2);
+    marca = agora;
+  }
+  async function mandar(pag, seg, barra){
+    try{
+      const r = await window._sb.schema('aluno').rpc('pagina_sinal', { p_pagina: pag, p_segundos: seg, p_barra: !!barra });
+      if(r.error && /pagina_sinal|PGRST202|schema cache/i.test(String(r.error.message || '') + ' ' + String(r.error.code || ''))) desligado = true;
+    }catch(_){ }
+  }
+  function enviar(){
+    const seg = Math.round(acumulado);
+    if(!pagina || seg < 1 || desligado) return;
+    acumulado = 0; ultimoEnvio = Date.now();
+    mandar(pagina, seg, false);
+  }
+  function enviarSaindo(){
+    somar(VisitasUnidade.mexeu());
+    const seg = Math.round(acumulado), cracha = VisitasUnidade.cracha();
+    if(!pagina || seg < 1 || desligado || !cracha || !window._sb) return;
+    const base = String(window._sb.supabaseUrl || '').replace(/\/$/, ''), chave = window._sb.supabaseKey;
+    if(!base || !chave) return;
+    acumulado = 0; ultimoEnvio = Date.now();
+    try{
+      fetch(base + '/rest/v1/rpc/pagina_sinal', { method: 'POST', keepalive: true, body: JSON.stringify({ p_pagina: pagina, p_segundos: seg, p_barra: false }),
+        headers: { apikey: chave, Authorization: 'Bearer ' + cracha, 'Content-Type': 'application/json', 'Content-Profile': 'aluno' } })
+        .catch(function(){});
+    }catch(_){}
+  }
+  function tick(){
+    somar(VisitasUnidade.ativo());
+    if(Date.now() - ultimoEnvio >= ENVIO * 1000) enviar();
+  }
+  // chamado pelo App a cada tela desenhada
+  function entrar(route){
+    const u = (window.Auth && Auth.getUser) ? Auth.getUser() : null;
+    const pag = (u && u.role !== 'admin' && u.role !== 'superadmin' && !window.__embedEstudio) ? qual(route) : null;
+    if(desligado || !window._sb || pag === pagina) return;
+    if(pagina){ somar(VisitasUnidade.ativo()); enviar(); }
+    pagina = pag; acumulado = 0; marca = ultimoEnvio = Date.now();
+    if(!pag) return;
+    mandar(pag, 0, Date.now() - cliqueBarra < 4000);
+    if(!timer) timer = setInterval(tick, TICK * 1000);
+  }
+  document.addEventListener('visibilitychange', function(){ if(document.visibilityState === 'hidden') enviarSaindo(); else marca = Date.now(); });
+  window.addEventListener('pagehide', function(){ if(document.visibilityState !== 'hidden') enviarSaindo(); });
+  return { entrar: entrar, qual: qual };
+})();
+window.VisitasPagina = VisitasPagina;
 
 const StudyTimer = (function(){
   const LS_KEY = 'ubq_st_active_v1';
@@ -97709,6 +97788,8 @@ const App = {
     if(window._talvezAbrirTourInicial) window._talvezAbrirTourInicial();
     // Novidades: o botão do alto e, na hora certa, o quadro (mesmas regras de tela livre do tour)
     if(window.Novidades) Novidades.talvez();
+    // Visitas às páginas da barra (SQL 243), para o painel saber o que os alunos mais abrem
+    if(window.VisitasPagina) VisitasPagina.entrar(route);
     // Highlight top-bar nav links
     // ── Homepage fase 1: Início / Concursos / Minhas matérias ──
     const navInicio = document.getElementById('navInicio');
