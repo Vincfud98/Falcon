@@ -968,7 +968,7 @@ const paraPag = i => { const E = OV.E; if (!E) return; const k = E.solo ? i : Ma
 function abrePula(bt) {
   const E = OV.E; if (!E || OV.ocupado) return; cancelaFolha();
   const at = parseInt(bt.textContent, 10);
-  pula.innerHTML = `<form><label for="pulaN">Ir para a página</label><span><input class="input" id="pulaN" type="number" inputmode="numeric" min="1" max="${E.n}" value="${at}" required><em>de ${E.n}</em><button class="btn btn-primary" type="submit">Ir</button></span></form>
+  pula.innerHTML = `<form novalidate><label for="pulaN">Ir para a página</label><span><input class="input" id="pulaN" type="number" inputmode="numeric" min="1" max="${E.n}" value="${at}" required><em>de ${E.n}</em><button class="btn btn-primary" type="submit">Ir</button></span></form>
     ${E.ix.length > 1 ? `<div class="pula-ix">${E.ix.map(([t, i]) => `<button type="button" data-pag="${i}"${i + E.p1 === at ? ' aria-current="page"' : ''}><span>${t}</span><i></i><em>${i + E.p1}</em></button>`).join('')}</div>` : ''}`;
   pula.hidden = false;
   const b = bt.getBoundingClientRect(), w = pula.offsetWidth, h = pula.offsetHeight;
