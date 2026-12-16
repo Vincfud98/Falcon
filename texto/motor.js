@@ -245,7 +245,7 @@ export async function baixar(op){
   const P = paginador({ doc, faz }); P.comeca(1); const secs = [...molde.children], total = molde.textContent.length || 1; let feito = 0, t0 = performance.now();
   for(const s of secs){ P.nova(); P.abre(s); for(const b of [...s.childNodes]){ if(b.nodeType !== 1) continue;
       const anda = async x => { P.poe(x); feito += x.textContent.length; if(performance.now() - t0 > 80){ conta(ini + (1 - ini) * feito / total, 'Folha ' + P.n); await pausa(w); if(w.closed) throw new Error('janela fechada'); t0 = performance.now(); } };
-      if(b.matches('.tx-fluxo')){ P.abre(b); for(const x of [...b.children]){ if(x.matches('.tx-c') && x.textContent.length > 4000){ P.abre(x); for(const y of [...x.children]) await anda(y); P.fecha(); } else await anda(x); } P.fecha(); } else await anda(b); } P.fecha(); }
+      if(b.matches('.tx-fluxo')){ P.abre(b); for(const x of [...b.children]){ if(x.matches('.tx-c') && x.textContent.length > 4000){ P.abre(x); for(const y of [...x.children]) await anda(y); P.fecha(); } else await anda(x); } P.fecha(); } else await anda(b); } P.fecha(); P.arremata(); }
   doc.getElementById('molde').remove(); conta(1, 'Conferindo'); await imagens([...doc.images], w); if(doc.fonts) await ateh(doc.fonts.ready, 6000, w); await quadro(w);
   doc.getElementById('espera').remove(); await quadro(w);
   const res = { folhas: P.n, tema: qual, secoes: S.length }; w.__folhas = res; if(op.imprime !== false) w.setTimeout(() => { try{ w.focus(); w.print(); }catch(_){} }, 250); return res; }

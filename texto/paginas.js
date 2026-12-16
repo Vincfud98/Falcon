@@ -73,11 +73,12 @@ export function paginador({ doc, faz }){
     let p = poeTudo(); if(cabe()) return true; p.forEach(x => x.remove()); if(!vira()) return false; p = poeTudo(); if(cabe()) return true; p.forEach(x => x.remove()); return false; }
   function poe(no){
     if(vazioTxt(no) || eh(no, '[data-senao]')) return; if(no.nodeType === 3){ const d = doc.createElement('div'); d.className = 'tx-solto'; d.textContent = no.data; return poe(d); }
+    // enfeite de fim de seção: só entra se couber junto com o que ainda vem depois dele (as respostas)
+    if(no.hasAttribute('data-se-couber') && no.parentNode){ const depois = []; for(let x = no.nextElementSibling; x; x = x.nextElementSibling) if(!eh(x, '[data-senao],[data-se-couber]')) depois.push(x); const L = [no, ...depois].map(x => dentro().appendChild(x.cloneNode(true))), ok = cabe(); L.slice(ok ? 1 : 0).forEach(x => x.remove()); return; }
     const longo = (no.textContent || '').length > 7000;
     if(!longo){ const c = no.cloneNode(true); dentro().appendChild(c); if(cabe()) return; c.remove(); }
     // o fecho da seção que não coube: antes de abrir uma folha quase vazia, tenta a versão de uma linha (data-senao)
     if(no.hasAttribute('data-ou')){ const s = [...no.parentNode.children].find(x => x.hasAttribute('data-senao')); if(s){ const c = s.cloneNode(true); dentro().appendChild(c); if(cabe()) return; c.remove(); } }
-    if(no.hasAttribute('data-se-couber')) return;   // enfeite de fim de seção: não abre folha só para ele
     if(no.matches(ATOMO)){ if(!inteiro(no)){ const c = no.cloneNode(true); dentro().appendChild(c); encolhe(c); } return; }
     if(no.hasAttribute('data-junto') && inteiro(no)) return;
     if(no.tagName === 'TABLE'){ abre(no); grupos(no).forEach(g => { if(!inteiro(null, g)) g.forEach(l => { const c = l.cloneNode(true); dentro().appendChild(c); if(!cabe() && !soTitulo()){ c.remove(); vira(); dentro().appendChild(c); } if(!cabe()) encolhe(c); }); }); fecha(); return; }
@@ -85,5 +86,30 @@ export function paginador({ doc, faz }){
     abre(no); const z = cadeia[cadeia.length - 1]; let i = 0; for(const f of [...no.childNodes]){ if(vazioTxt(f)) continue; z.i = i; poe(f); if(f.tagName === 'LI') i++; } fecha(); }
   // linhas da tabela; as que dividem uma célula alta andam juntas
   function grupos(t){ const l = [...t.querySelectorAll(':scope>tbody>tr')], g = []; let ate = -1; l.forEach((r, i) => { if(i > ate) g.push([]); g[g.length - 1].push(r); [...r.cells].forEach(c => { ate = Math.max(ate, i + (c.rowSpan || 1) - 1); }); }); return g; }
-  return { poe, nova, abre, fecha, folhas, get n(){ return n; }, comeca(k){ n = k; } };
+  // Acabou a seção e a última folha ficou com quase nada (as respostas, um aviso): ela puxa as últimas linhas da folha anterior.
+  const alto = (c, e) => { const b = c.getBoundingClientRect(); let y = b.top; (e || c).querySelectorAll('*').forEach(x => { const r = x.getBoundingClientRect(); if(r.height && r.width) y = Math.max(y, r.bottom); }); return y - b.top; };
+  const ultimo = c => [...c.childNodes].reverse().find(x => !vazioTxt(x)), limpaVazio = c => [...c.childNodes].forEach(x => { if(vazioTxt(x)) x.remove(); });
+  // tira do fim de uma caixa os últimos blocos (uns 16 mm, no máximo 45% da folha) e devolve a mesma caixa só com eles
+  function tira(cont, H){
+    let x = ultimo(cont); if(!x || x.nodeType !== 1) return null; const leva = [];
+    if(eh(x, ATOMO + ',table,.tx-cx,[data-junto]') || !temBloco(x)){ let soma = 0;
+      for(; x && x.nodeType === 1 && soma < 60; x = ultimo(cont)){ if(!eh(x, TITULO) && !eh(x, ATOMO + ',table,.tx-cx,[data-junto]') && temBloco(x)) break; const h = x.getBoundingClientRect().height;
+        // parágrafo comprido: vão só as cinco últimas linhas dele
+        const L = !eh(x, ATOMO + ',table,.tx-cx,[data-junto]') && h > 150 ? linhas(x) : []; if(L.length > 9){ const k = L[L.length - 5], g = doc.createRange(); if(k.pos < 0) g.setStartBefore(k.no); else g.setStart(k.no, k.pos); g.setEndAfter(x.lastChild);
+          const f = x.cloneNode(false); f.classList.add('resto'); f.classList.remove('capit'); f.appendChild(g.extractContents()); x.classList.add('parte'); if(doc.defaultView.getComputedStyle(x).textAlign === 'justify') x.style.textAlignLast = 'justify'; leva.unshift(f); break; }
+        if(soma + h > H * .45) break; soma += h; leva.unshift(x); x.remove(); }
+      if(!leva.length) return null; }
+    else { const p = tira(x, H); if(!p) return null; limpaVazio(x); if(!x.firstChild){ x.remove(); p.className = x.className; } leva.push(p); }
+    for(let t = ultimo(cont); t && eh(t, TITULO); t = ultimo(cont)){ leva.unshift(t); t.remove(); }
+    const r = rasa(cont, true, [...cont.children].filter(c => c.tagName === 'LI').length); leva.forEach(p => r.dentro.appendChild(p)); return r.copia; }
+  function arremata(){
+    const b = folhas[folhas.length - 1], a = folhas[folhas.length - 2]; if(!a || !b) return; const H = b.corpo.clientHeight, sb = b.corpo.firstElementChild, sa = a.corpo.lastElementChild;
+    if(!sb || !sa || !eh(sb, '.tx-s.cont') || !eh(sa, '.tx-s') || alto(b.corpo) > H * .2) return;
+    const fl = [...sa.children].reverse().find(x => eh(x, '.tx-fluxo')); if(!fl || sa.lastElementChild !== fl || [...fl.querySelectorAll('p,li,table,figure,.tx-va,.tx-solto')].length < 2) return;
+    const antes = a.corpo.innerHTML, antesB = b.corpo.innerHTML, p = tira(fl, H); if(!p) return;
+    // o parágrafo que estava cortado entre as duas folhas volta a ser um só
+    const pa = [...p.querySelectorAll('.parte')].pop(), re = sb.querySelector('.resto'); if(pa && re && pa.tagName === re.tagName && !pa.contains(re)){ let pai = re.parentElement; pa.append(' ', ...re.childNodes); pa.classList.remove('parte'); pa.style.textAlignLast = ''; re.remove(); while(pai && pai !== sb && !pai.textContent.trim()){ const x = pai.parentElement; pai.remove(); pai = x; } }
+    sb.insertBefore(p, sb.firstChild);
+    if(b.corpo.scrollHeight > b.corpo.clientHeight + 1 || alto(a.corpo) < H * .3){ a.corpo.innerHTML = antes; b.corpo.innerHTML = antesB; } }
+  return { poe, nova, abre, fecha, arremata, folhas, get n(){ return n; }, comeca(k){ n = k; } };
 }
