@@ -569,13 +569,13 @@
   };
   PE.ACOES.blQual = function(b){ const op = V.rasc, d = +b.dataset.v, l = op.dias || [], i = l.indexOf(d); if(i < 0) op.dias = l.concat([d]); else if(l.length > 1) op.dias = l.filter(function(x){ return x !== d; }); sugere(op); refresca(); };
   // o botão: a matéria vai para a primeira hora livre, a partir de hoje; a revisão, para o fim da semana (o último dia de estudo em
-  // que ela cabe). op.livre = a pessoa ainda não escolheu a hora: mudou a matéria, o dia ou a repetição, a hora livre é outra
+  // que ela cabe, de preferência terminando até as 22h). op.livre = a pessoa ainda não escolheu a hora: mudou a matéria, o dia ou a repetição, a hora livre é outra
   PE.ACOES.blNovo = function(b){
     const a = PE.A(); if(ocupada()) return;
     const ds = datas(a).filter(function(k){ return !preso(a, k); }), quer = b && b.dataset && b.dataset.d ? ds.find(function(k){ return M.D(k).getDay() === +b.dataset.d; }) : null;
     if(!ds.length){ PE.toast('Nesta semana não há dia livre para mexer. Escolha outra semana nas setas.'); return; }
     const rev = !PE.revLigada(a) || !!(b && b.dataset && b.dataset.sig === 'REV'), dur = rev ? PE.revRecomendada(a) : 60, h = PE.horasDia(a), est = function(k){ return h[M.D(k).getDay()] > 0; };
-    const l = quer ? [quer] : rev ? ds.filter(est).reverse().concat(ds.filter(function(k){ return !est(k); })) : ds, k = l.find(function(x){ return vaga(a, [x], dur) != null; }) || l[0], op = novo(k, 0, dur);
+    const l = quer ? [quer] : rev ? ds.filter(est).reverse().concat(ds.filter(function(k){ return !est(k); })) : ds, cabe = function(ate){ return l.find(function(x){ const v = vaga(a, [x], dur); return v != null && v + dur <= ate; }); }, k = cabe(22 * 60) || cabe(DIA1) || l[0], op = novo(k, 0, dur);
     if(rev) op.bloco.sig = 'REV'; op.dur0 = 60; op.livre = true; sugere(op); V.rasc = op; abreJanela();
   };
   // a hora sugerida: logo depois do último bloco ou do trabalho, se couber; senão, no vão mais tarde em que cabe. Sem vão para o
