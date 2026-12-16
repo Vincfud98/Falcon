@@ -99,7 +99,9 @@ function naPlataforma(b, href, op, conta, t){
     return I.map(i => { conta.fig++; return figura(t, { url: drive(i.url), title: semFim(i.title || i.caption || b.title) || 'Imagem', caption: legenda((i.description || '') + (i.reference ? ' <em>' + esc(i.reference) + '</em>' : '')) }, conta.fig); }).join(''); }
   if(b.type === 'video'){ const pr = (campo(b, 'presenters') || []).map(p => p && p.name).filter(Boolean), com = pr.length ? pr.join(pr.length > 2 ? ', ' : ' e ') : limpa(campo(b, 'presenter'));
     return aviso('video', href, '<u>Videoaula</u><b>' + esc(semFim(b.title) || 'Assista à aula desta parte') + '</b>' + (com ? 'com ' + esc(com) + '. ' : '') + '<i>Assista na plataforma.</i>', href ? qr(href) : ''); }
-  const nome = { artefact: 'Quadro interativo', tables: 'Tabela', table: 'Tabela' }[b.type], ti = semFim(b.title); return ti || b.type === 'artefact' ? aviso('figura', href, '<b>' + nome + '.</b> ' + esc(ti || 'Desta parte do texto') + '. <i>' + (b.type === 'artefact' ? 'Abra' : 'Veja') + ' na plataforma.</i>') : ''; }
+  // o bloco de tabelas vem com o nome de cada uma (o título do bloco costuma ser só "Tabelas")
+  const L = [].concat(campo(b, 'items') || campo(b, 'tables') || []).map(x => semFim(x && x.title)).filter(Boolean), varias = L.length > 1;
+  const nome = { artefact: 'Quadro interativo', tables: varias ? 'Tabelas' : 'Tabela', table: 'Tabela' }[b.type], ti = b.type === 'tables' && L.length ? curta(L.join('; '), 210) : semFim(b.title); return ti || b.type === 'artefact' ? aviso('figura', href, '<b>' + nome + '.</b> ' + esc(ti || 'Desta parte do texto') + '. <i>' + (b.type === 'artefact' ? 'Abra' : 'Veja') + ' na plataforma.</i>') : ''; }
 const legenda = h => { const d = document.createElement('div'); d.innerHTML = String(h || ''); d.querySelectorAll('script,style,img,iframe').forEach(x => x.remove()); d.querySelectorAll('[style]').forEach(x => x.removeAttribute('style')); return d.innerHTML.replace(/<\/p>\s*<p[^>]*>/g, ' ').replace(/<\/?p[^>]*>/g, ''); };
 const figura = (t, x, n) => (t.fig ? t.fig({ ...x, title: esc(x.title) }, n) : '<figure class="tx-f"><img src="' + esc(x.url) + '"><figcaption><b>Figura ' + n + '. ' + esc(x.title) + '</b>' + x.caption + '</figcaption></figure>').replace('<figure', '<figure data-atomo');
 
@@ -187,7 +189,7 @@ async function letras(doc, w){
   for(let n; (n = W.nextNode());){ const p = n.parentElement; if(!p || !n.data.trim() || /^(STYLE|SCRIPT)$/.test(p.tagName)) continue; let k = visto.get(p); if(!k){ const c = w.getComputedStyle(p); k = c.fontStyle + ' ' + c.fontWeight + ' 16px ' + c.fontFamily; visto.set(p, k); }
     let s = usa.get(k); if(!s) usa.set(k, s = new Set('0123456789')); for(const c of n.data) s.add(c); }
   await ateh(Promise.all([...usa].map(([k, s]) => { const t = [...s].join(''); return doc.fonts.load(k, t + t.toUpperCase()).catch(() => null); })), 15000, w); }
-const imagens = (L, w) => Promise.all(L.map(im => im.complete ? null : ateh(new Promise(r => { im.addEventListener('load', r, { once: true }); im.addEventListener('error', r, { once: true }); }), 15000, w)));
+const imagens = (L, w, diz) => { let n = 0; const ok = () => { n++; if(diz) diz(n, L.length); }; return Promise.all(L.map(im => (im.complete ? Promise.resolve() : ateh(new Promise(r => { im.addEventListener('load', r, { once: true }); im.addEventListener('error', r, { once: true }); }), 20000, w)).then(ok))); };
 
 export async function baixar(op){
   const { unit, w } = op; API = op.api || {}; const S = secoes(unit); if(!S.length) return { vazio: true };
@@ -226,7 +228,7 @@ export async function baixar(op){
   // a capa, e a folha-modelo para medir com a letra já carregada
   const capa = doc.createElement('div'); capa.className = 'pg capa'; capa.innerHTML = t.capa(u); casa.appendChild(capa);
   const prova = faz(2); doc.querySelector('#molde .pg').style.width = 'auto'; molde.style.width = prova.corpo.clientWidth + 'px'; doc.getElementById('molde').style.width = prova.corpo.clientWidth + 'px';
-  conta(.02, 'Carregando as letras e as imagens'); await quadro(w); await letras(doc, w); if(doc.fonts) await ateh(doc.fonts.ready, 8000, w); await quadro(w); await imagens([...doc.images], w);
+  conta(.02, 'Carregando as letras e as imagens'); await quadro(w); await letras(doc, w); if(doc.fonts) await ateh(doc.fonts.ready, 8000, w); await quadro(w); let ini = 0; await imagens([...doc.images], w, (n, total) => { if(total > 8){ ini = .02 + .3 * n / total; conta(ini, 'Carregando as imagens: ' + n + ' de ' + total); } });
   // o número da folha assenta na mesma linha do rodapé, seja qual for a letra do tema
   const base = el => { const x = doc.createElement('span'); x.style.cssText = 'display:inline-block;width:0;height:0'; el.appendChild(x); const y = x.getBoundingClientRect().bottom; x.remove(); return y; }, ny = base(prova.pg.querySelector('.tx-pe>span')) - base(prova.pg.querySelector('.pg-n'));
   if(Math.abs(ny) > .3 && Math.abs(ny) < 14) casa.style.setProperty('--ny', ny.toFixed(1) + 'px');
@@ -235,7 +237,7 @@ export async function baixar(op){
   molde.querySelectorAll('img').forEach(im => { const r = im.getBoundingClientRect(); if(r.width > 2 && r.height > 2){ im.style.width = r.width.toFixed(1) + 'px'; im.style.height = r.height.toFixed(1) + 'px'; } });
   const P = paginador({ doc, faz }); P.comeca(1); const secs = [...molde.children], total = molde.textContent.length || 1; let feito = 0, t0 = performance.now();
   for(const s of secs){ P.nova(); P.abre(s); for(const b of [...s.childNodes]){ if(b.nodeType !== 1) continue;
-      const anda = async x => { P.poe(x); feito += x.textContent.length; if(performance.now() - t0 > 80){ conta(feito / total, 'Folha ' + P.n); await pausa(w); if(w.closed) throw new Error('janela fechada'); t0 = performance.now(); } };
+      const anda = async x => { P.poe(x); feito += x.textContent.length; if(performance.now() - t0 > 80){ conta(ini + (1 - ini) * feito / total, 'Folha ' + P.n); await pausa(w); if(w.closed) throw new Error('janela fechada'); t0 = performance.now(); } };
       if(b.matches('.tx-fluxo')){ P.abre(b); for(const x of [...b.children]){ if(x.matches('.tx-c') && x.textContent.length > 4000){ P.abre(x); for(const y of [...x.children]) await anda(y); P.fecha(); } else await anda(x); } P.fecha(); } else await anda(b); } P.fecha(); }
   doc.getElementById('molde').remove(); conta(1, 'Conferindo'); await imagens([...doc.images], w); if(doc.fonts) await ateh(doc.fonts.ready, 6000, w); await quadro(w);
   doc.getElementById('espera').remove(); await quadro(w);
