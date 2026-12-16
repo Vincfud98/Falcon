@@ -6,6 +6,7 @@
    Tordesilhas (20 vezes em 6 unidades de 2 matérias; item do CACD 2017); e um Quadro de exemplo do tutor.
    16/12/2026: a Biblioteca (a estante Brasil República com os títulos, as cores e a capa de verdade; o item 51 do
    CACD 2026, gabarito oficial Errado) e o Plano de estudos (dados de exemplo; os selos são os do PDF, img/plano).
+   16/12/2026: a barra do alto (os links que rolam e o mural), com as páginas de quem está vendo (_tbMural).
    O index.html só carrega este arquivo quando uma novidade usa uma tela (Novidades.registrarTela). As cores são
    fixas, como uma foto da plataforma no tema escuro. Classes com o prefixo nvt- (nada vaza para o resto do app). */
 (function(){
@@ -104,6 +105,46 @@
     '.nvt-vp-q .nvt-n{font-family:var(--serif-stable);font-size:2.6cqw;color:#c8a97e;line-height:1}',
     '.nvt-vp-q .nvt-bd{font-family:var(--mono);font-size:1cqw;letter-spacing:.16em;border:1px solid rgba(200,169,126,.35);padding:.2cqw .6cqw;border-radius:.2cqw;color:#c8a97e}',
     '.nvt-vp-q p{font-family:"Newsreader",Georgia,serif;font-size:1.7cqw;line-height:1.5;margin:.8cqw 0 0}',
+    /* a barra do alto (16/12/2026) */
+    '.nvt-mb{position:absolute;inset:0;background:#0f1013}',
+    '.nvt-mb-top{position:absolute;left:0;right:0;top:0;height:8.4cqw;z-index:5;display:flex;align-items:center;gap:1.6cqw;padding:0 2.4cqw;background:#0e0f13;border-bottom:1px solid rgba(200,169,126,.16)}',
+    '.nvt-mb-lg{flex:none;font-family:var(--serif-stable);font-size:2.7cqw;color:#f0ece4}',
+    '.nvt-mb-tr{position:relative;flex:1 1 auto;min-width:0;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 var(--e,0cqw),#000 calc(100% - var(--d,7cqw)),transparent);mask-image:linear-gradient(90deg,transparent,#000 var(--e,0cqw),#000 calc(100% - var(--d,7cqw)),transparent)}',
+    '.nvt-mb-tr.rolou{--e:7cqw;--d:0cqw}',
+    '.nvt-mb-tr.meio{--d:7cqw}',
+    '.nvt-mb-fi{position:relative;display:flex;gap:.5cqw;width:max-content;transition:transform 1.1s var(--ease)}',
+    '.nvt-mb-fi span{flex:none;font-size:1.38cqw;letter-spacing:.14em;text-transform:uppercase;color:rgba(240,236,228,.62);padding:.75cqw 1.2cqw;border:1px solid transparent;border-radius:3cqw}',
+    '.nvt-mb-fi span.on{color:#c8a97e;border-color:rgba(200,169,126,.55);background:rgba(200,169,126,.12)}',
+    '.nvt-mb-ib{flex:none;width:4.4cqw;height:4.4cqw;border-radius:50%;border:1px solid transparent;display:grid;place-items:center;color:rgba(240,236,228,.66);transition:all .3s}',
+    '.nvt-mb-ib svg{width:2.1cqw;height:2.1cqw;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:transform .5s var(--ease)}',
+    '.nvt-mb-ib.qd svg{width:2.4cqw;height:2.4cqw;fill:currentColor;stroke:none}',
+    '.nvt-mb-ib.on{color:#c8a97e;border-color:rgba(200,169,126,.5);background:rgba(200,169,126,.12)}',
+    '.nvt-mb-ib.qd.on svg{transform:rotate(45deg)}',
+    '.nvt-mb-av{flex:none;width:3.4cqw;height:3.4cqw;border-radius:50%;background:#c8a97e;color:#0f1013;display:grid;place-items:center;font-family:var(--serif-stable);font-size:2cqw}',
+    '.nvt-mb-pg{position:absolute;left:0;right:0;top:8.4cqw;bottom:0;padding:4.4cqw 6cqw;opacity:0;transform:translateY(1cqw);transition:all .5s var(--ease)}',
+    '.nvt-mb-pg.on{opacity:1;transform:none}',
+    '.nvt-mb-pg h4{font-family:var(--serif-stable);font-weight:400;font-size:5.4cqw;line-height:1.05;margin:.8cqw 0 2.4cqw;color:#f0ece4}',
+    '.nvt-mb-ln{display:grid;grid-template-columns:1.5fr 1fr;gap:1.8cqw}',
+    '.nvt-mb-ln div{height:16cqw;border:1px solid rgba(200,169,126,.18);border-radius:.6cqw;background:#15171c;padding:1.8cqw 2cqw}',
+    '.nvt-mb-ln b{display:block;font-family:var(--serif-stable);font-weight:400;font-size:2.3cqw;line-height:1.1;color:#f0ece4;margin-bottom:1.9cqw}',
+    '.nvt-mb-ln u{display:block;height:.9cqw;width:84%;border-radius:1cqw;background:rgba(240,236,228,.09);margin-top:1.2cqw}',
+    '.nvt-mb-fc{border:1px solid rgba(200,169,126,.3);border-radius:.8cqw;background:#15171c;padding:3cqw 3.4cqw;max-width:64cqw}',
+    '.nvt-mb-fc p{font-family:var(--serif-stable);font-size:3cqw;line-height:1.3;margin:1cqw 0 2.2cqw;color:#f0ece4}',
+    '.nvt-mb-mu{position:absolute;left:0;right:0;top:8.4cqw;z-index:4;display:grid;grid-template-rows:0fr;transition:grid-template-rows .55s var(--ease)}',
+    '.nvt-mb-mu.on{grid-template-rows:1fr}',
+    '.nvt-mb-co{min-height:0;overflow:hidden;background:#0e0f13;box-shadow:0 2cqw 4cqw rgba(0,0,0,.5)}',
+    '.nvt-mb-in{padding:1.5cqw 2.4cqw 1.4cqw;border-bottom:1px solid rgba(200,169,126,.35)}',
+    '.nvt-mb-bl{display:flex;flex-wrap:wrap;gap:1.3cqw 1cqw}',
+    '.nvt-mb-g{flex:var(--n) 1 calc((100% - 5cqw) / 6 * var(--n) + (var(--n) - 1) * 1cqw - 1px);min-width:0;display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:.7cqw 1cqw}',
+    '.nvt-mb-g.g-praticar{order:1}.nvt-mb-g.g-notas{order:2}.nvt-mb-g.g-estudar{order:3}.nvt-mb-g.g-caminho{order:4}.nvt-mb-g.g-turma{order:5}',
+    '.nvt-mb-g small{grid-column:1/-1;display:flex;align-items:center;gap:.8cqw;font-size:1.3cqw;color:rgba(240,236,228,.62);white-space:nowrap}',
+    '.nvt-mb-g small::after{content:"";flex:1;height:1px;background:rgba(200,169,126,.18)}',
+    '.nvt-mb-c{position:relative;height:11.6cqw;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.9cqw;padding:0 .4cqw;border:1px solid rgba(200,169,126,.16);border-radius:.5cqw;background:#15171c;text-align:center;font-size:1.5cqw;line-height:1.15;color:#f0ece4;transition:border-color .25s,transform .25s,background .25s}',
+    '.nvt-mb-c svg{width:3cqw;height:3cqw;fill:none;stroke:#c8a97e;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}',
+    '.nvt-mb-c.on{border-color:#c8a97e;transform:translateY(-.3cqw);background:#1c1c1f}',
+    '.nvt-mb-c i{position:absolute;top:.6cqw;right:.6cqw;font:400 1.2cqw/1 var(--mono);background:#c8a97e;color:#0f1013;border-radius:1cqw;padding:.35cqw .6cqw}',
+    '.nvt-mb-pe{margin-top:1.4cqw;padding-top:1.1cqw;border-top:1px solid rgba(200,169,126,.16);font-size:1.6cqw;line-height:1.3;color:rgba(240,236,228,.66);min-height:3.4cqw}',
+    '.nvt-mb-pe b{font-weight:400;color:#f0ece4}',
     /* a Biblioteca (16/12/2026) */
     '.nvt-bi{position:absolute;inset:0;background:radial-gradient(90% 70% at 50% 8%,#1d1812 0,#0f1013 70%)}',
     '.nvt-bi-topo{position:absolute;left:5cqw;right:5cqw;top:2.6cqw;display:flex;align-items:flex-end;justify-content:space-between}',
@@ -403,6 +444,20 @@
     return '<div class="nvt-ce"><span class="nvt-cb"' + (certo ? ' data-alvo="' + alvo + '"' : '') + '>C</span><span class="nvt-cb"' + (certo ? '' : ' data-alvo="' + alvo + '"') + '>E</span><span class="nvt-ver">' + ver + '</span></div>';
   };
 
+  // ── a barra do alto: as páginas, os grupos e os desenhos são os da barra de verdade (_tbMural) ──
+  const CURTOS = [['navInicio', 'Início'], ['navConcursos', 'Loja'], ['navMinhas', 'Matérias'], ['navPlano', 'Plano'], ['navTutor', 'Tutor'], ['navNews', 'News'], ['navBiblioteca', 'Biblioteca'], ['navEdital', 'Edital'], ['navBanco', 'Banco'], ['navSimulados', 'Provas'], ['navPerformance', 'Desempenho'], ['navFlashcards', 'Flashcards'], ['navCadernos', 'Cadernos'], ['navNotes', 'Meu acervo'], ['navForum', 'Fórum'], ['navSalas', 'Salas de Estudo'], ['navReading', 'Lista de leitura'], ['navGlossario', 'Glossário']];
+  const QUADRADINHOS = '<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7.2" height="7.2" rx="1.6"/><rect x="13.3" y="3.5" width="7.2" height="7.2" rx="1.6"/><rect x="3.5" y="13.3" width="7.2" height="7.2" rx="1.6"/><rect x="13.3" y="13.3" width="7.2" height="7.2" rx="1.6"/></svg>';
+  // leva o trilho até o fim ou até uma página (que fica no meio e acesa)
+  function trilhoVai(e, id){
+    const tr = $('.nvt-mb-tr', e), fi = $('.nvt-mb-fi', e), max = Math.max(0, fi.scrollWidth - tr.clientWidth), a = id && $('[data-l="' + id + '"]', e);
+    const x = a ? Math.min(max, Math.max(0, a.offsetLeft - (tr.clientWidth - a.offsetWidth) / 2)) : max;
+    tr.classList.toggle('rolou', x > 2); tr.classList.toggle('meio', x > 2 && x < max - 2); fi.style.transform = 'translateX(' + -x + 'px)';
+    if(a) $$('.nvt-mb-fi span', e).forEach(function(l){ l.classList.toggle('on', l === a); });
+  }
+  function aponta(e, id){
+    $$('.nvt-mb-c', e).forEach(function(c){ c.classList.toggle('on', c.getAttribute('data-alvo') === id); });
+    const p = window._tbMural.paginas[id]; $('.nvt-mb-pe', e).innerHTML = p ? '<b>' + p.n + '.</b> ' + p.t : '<b>Todas as páginas, num lugar só.</b> Passe o mouse para ver o que há em cada uma.';
+  }
   const DEMOS = {
     news: {
       html: function(){
@@ -568,6 +623,43 @@
         }
       ],
       fim: function(e){ cena(e, 2); $('.nvt-pl-gt', e).classList.add('on'); }
+    },
+    barra: {
+      html: function(){
+        const M = window._tbMural, vale = function(id){ return M.vale(id); };
+        return '<div class="nvt-mb"><div class="nvt-mb-top"><span class="nvt-mb-lg">Ubique</span><div class="nvt-mb-tr"><div class="nvt-mb-fi">'
+          + CURTOS.filter(function(x){ return vale(x[0]); }).map(function(x){ return '<span data-l="' + x[0] + '"' + (x[0] === 'navInicio' ? ' class="on"' : '') + '>' + x[1] + '</span>'; }).join('') + '</div></div>'
+          + '<span class="nvt-mb-ib" data-alvo="seta"><svg viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6"/></svg></span><span class="nvt-mb-ib qd" data-alvo="quatro">' + QUADRADINHOS + '</span><span class="nvt-mb-av">A</span></div>'
+          + '<div class="nvt-mb-pg on" data-p="1"><span class="nvt-k">Início</span><h4>Bom dia, Ana.</h4><div class="nvt-mb-ln"><div><b>Continue de onde parou</b><u></u><u style="width:62%"></u></div><div><b>Hoje</b><u></u><u style="width:48%"></u></div></div><div class="nvt-mb-ln" style="margin-top:1.8cqw;grid-template-columns:1fr 1.5fr"><div><b>Estatísticas</b><u></u><u style="width:56%"></u></div><div><b>Esta semana</b><u></u><u style="width:70%"></u></div></div></div>'
+          + '<div class="nvt-mb-pg" data-p="2"><span class="nvt-k">12 para revisar hoje</span><h4>Flashcards</h4><div class="nvt-mb-fc"><span class="nvt-k">Política Internacional</span><p>Que princípio da Convenção do Clima separa as obrigações dos países?</p><span class="nvt-bt">Mostrar a resposta</span></div></div>'
+          + '<div class="nvt-mb-mu"><div class="nvt-mb-co"><div class="nvt-mb-in"><div class="nvt-mb-bl">'
+          + M.grupos.map(function(g){ const ids = g[2].filter(vale); return ids.length ? '<div class="nvt-mb-g g-' + g[0] + '" style="--n:' + ids.length + '"><small>' + g[1] + '</small>' + ids.map(function(id){ return '<div class="nvt-mb-c" data-alvo="' + id + '"><svg viewBox="0 0 24 24"><path d="' + M.paginas[id].d + '"/></svg>' + M.paginas[id].n + (id === 'navFlashcards' ? '<i>12</i>' : '') + '</div>'; }).join('') + '</div>' : ''; }).join('')
+          + '</div><div class="nvt-mb-pe"></div></div></div></div></div>';
+      },
+      passos: 5,
+      roteiro: [
+        function(e){ aponta(e, ''); return leg(e, 1, 'A barra do alto tem uma ordem nova: as páginas principais vêm primeiro.', 2600); },
+        function(e, c){ return ir(e, c, 'seta'); },
+        function(e, c){ return clicar(c, function(){ $('[data-alvo="seta"]', e).classList.add('on'); trilhoVai(e); leg(e, 2, 'Ela rola para o lado: com as setas no computador, com o dedo no tablet.', 0); }); },
+        function(){ return dorme(2600); },
+        function(e, c){ $('[data-alvo="seta"]', e).classList.remove('on'); return ir(e, c, 'quatro'); },
+        function(e, c){ return clicar(c, function(){ $('[data-alvo="quatro"]', e).classList.add('on'); $('.nvt-mb-mu', e).classList.add('on'); leg(e, 3, 'Os quatro quadradinhos abrem todas as páginas, em grupos e com o nome completo.', 0); }); },
+        function(){ return dorme(3000); },
+        async function(e, c){
+          leg(e, 4, 'Passe o mouse em uma página para saber o que há nela.', 0);
+          for(const id of ['navBiblioteca', 'navPerformance', 'navForum']){ await ir(e, c, id, 800); aponta(e, id); await dorme(1500); }
+        },
+        function(e, c){ return ir(e, c, 'navFlashcards', 800); },
+        function(e){ aponta(e, 'navFlashcards'); return leg(e, 5, 'O número avisa quantos flashcards vencem hoje. Um clique, e você já está lá.', 1900); },
+        function(e, c){ return clicar(c, function(){
+          $('.nvt-mb-mu', e).classList.remove('on'); $('[data-alvo="quatro"]', e).classList.remove('on');
+          $$('.nvt-mb-pg', e).forEach(function(p){ p.classList.toggle('on', p.getAttribute('data-p') === '2'); });
+          trilhoVai(e, 'navFlashcards');
+          c.style.left = '88%'; c.style.top = '84%';
+        }); },
+        function(){ return dorme(3400); }
+      ],
+      fim: function(e){ aponta(e, ''); $('[data-alvo="quatro"]', e).classList.add('on'); $('.nvt-mb-mu', e).classList.add('on'); }
     },
     quadro: {
       html: function(){
