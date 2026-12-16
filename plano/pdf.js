@@ -505,7 +505,7 @@
   }
   PE.PDF = { abre: function(){
     PRONTO = null;
-    PE.modal(['Compilar', 'Prévia do PDF'], barra() + '<p class="pe-mini pe-pdf-espera">Montando as folhas…</p><iframe class="pe-pdf-tela" title="Prévia do PDF do plano"></iframe>', true);
+    PE.modal(['Baixar', 'Prévia do PDF'], barra() + '<p class="pe-mini pe-pdf-espera">Montando as folhas…</p><iframe class="pe-pdf-tela" title="Prévia do PDF do plano"></iframe>', true);
     const t = TELA = PE.$('#peModal .pe-pdf-tela');
     t.addEventListener('load', function(){
       const doc = t.contentDocument; if(TELA !== t || !doc || !doc.querySelector('.p4-previa')) return;

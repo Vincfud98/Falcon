@@ -349,7 +349,7 @@
   };
   // os temas do PDF do plano (pdf.js); de fábrica só o Passaporte sai, os outros o admin liga (PE.ADM.pdfTemas, 15/12/2026)
   PE.PDF_TEMAS = [
-    { id: 'classico', nome: 'Falcon clássico', ideia: 'Papel claro e as fontes da plataforma: o mesmo jeito do Compilar texto.' },
+    { id: 'classico', nome: 'Falcon clássico', ideia: 'Papel claro e as fontes da plataforma: o mesmo jeito do Baixar texto para estudo.' },
     { id: 'caderno', nome: 'Caderno', ideia: 'O plano como o caderno que você vai escrever: cada linha em cima da pauta, fotos coladas com fita e bilhetes à mão.' },
     { id: 'passaporte', nome: 'Passaporte', ideia: 'Um passaporte por temporada: cada ciclo é um visto colado, cada matéria tem a página de identificação e o selo dela, cada livro é um selo, e a diretora confere na página de Observações.' }
   ];
