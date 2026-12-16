@@ -97,7 +97,8 @@ function naPlataforma(b, href, op, conta, t){
   if(b.type === 'gallery'){ const I = (campo(b, 'images') || []).filter(i => i && i.url); if(!I.length) return '';
     if(!op.equipe){ const n0 = conta.fig + 1; conta.fig += I.length; const tits = I.map(i => semFim(i.title || i.caption || i.alt)).filter(Boolean); return aviso('figura', href, '<b>Figura' + (I.length > 1 ? 's ' + n0 + ' a ' + conta.fig : ' ' + n0) + '.</b> ' + esc(semFim(b.title) || curta(tits.join('; '), 150) || 'Galeria de imagens') + '. <i>Veja na plataforma.</i>'); }
     return I.map(i => { conta.fig++; return figura(t, { url: drive(i.url), title: semFim(i.title || i.caption || b.title) || 'Imagem', caption: legenda((i.description || '') + (i.reference ? ' <em>' + esc(i.reference) + '</em>' : '')) }, conta.fig); }).join(''); }
-  if(b.type === 'video'){ const pr = (campo(b, 'presenters') || []).map(p => p && p.name).filter(Boolean), com = pr.length ? pr.join(pr.length > 2 ? ', ' : ' e ') : limpa(campo(b, 'presenter'));
+  if(b.type === 'video'){ if(!String(campo(b, 'url') || '').trim()) return '';   // vídeo que ainda não foi posto ("Em breve")
+    const pr = (campo(b, 'presenters') || []).map(p => p && p.name).filter(Boolean), com = pr.length ? pr.join(pr.length > 2 ? ', ' : ' e ') : limpa(campo(b, 'presenter'));
     return aviso('video', href, '<u>Videoaula</u><b>' + esc(semFim(b.title) || 'Assista à aula desta parte') + '</b>' + (com ? 'com ' + esc(com) + '. ' : '') + '<i>Assista na plataforma.</i>', href ? qr(href) : ''); }
   // o bloco de tabelas vem com o nome de cada uma (o título do bloco costuma ser só "Tabelas")
   const L = [].concat(campo(b, 'items') || campo(b, 'tables') || []).map(x => semFim(x && x.title)).filter(Boolean), varias = L.length > 1;
