@@ -179,6 +179,14 @@ function ajustaCapa(capa, w){ cabeTitulo(capa, w); const H = capa.getBoundingCli
 
 const pausa = w => new Promise(r => w.setTimeout(r, 0)), quadro = w => new Promise(r => { let f = 0; const v = () => { if(!f){ f = 1; r(); } }; w.requestAnimationFrame(() => w.requestAnimationFrame(v)); w.setTimeout(v, 300); });
 const ateh = (p, ms, w) => Promise.race([p, new Promise(r => w.setTimeout(r, ms))]);
+// primeiro as listas de letras (os <link>), depois cada letra que o texto usa (família, peso, itálico e os próprios caracteres), pedida
+// pelo nome: só o fonts.ready volta antes de as listas chegarem, e a folha medida com a letra errada passa do pé
+async function letras(doc, w){
+  await ateh(Promise.all([...doc.querySelectorAll('link[rel="stylesheet"]')].map(l => l.sheet ? null : new Promise(r => { l.addEventListener('load', r, { once: true }); l.addEventListener('error', r, { once: true }); }))), 12000, w);
+  if(!doc.fonts || !doc.fonts.load) return; const usa = new Map(), W = doc.createTreeWalker(doc.body, 4), visto = new Map();
+  for(let n; (n = W.nextNode());){ const p = n.parentElement; if(!p || !n.data.trim() || /^(STYLE|SCRIPT)$/.test(p.tagName)) continue; let k = visto.get(p); if(!k){ const c = w.getComputedStyle(p); k = c.fontStyle + ' ' + c.fontWeight + ' 16px ' + c.fontFamily; visto.set(p, k); }
+    let s = usa.get(k); if(!s) usa.set(k, s = new Set('0123456789')); for(const c of n.data) s.add(c); }
+  await ateh(Promise.all([...usa].map(([k, s]) => { const t = [...s].join(''); return doc.fonts.load(k, t + t.toUpperCase()).catch(() => null); })), 15000, w); }
 const imagens = (L, w) => Promise.all(L.map(im => im.complete ? null : ateh(new Promise(r => { im.addEventListener('load', r, { once: true }); im.addEventListener('error', r, { once: true }); }), 15000, w)));
 
 export async function baixar(op){
@@ -218,7 +226,7 @@ export async function baixar(op){
   // a capa, e a folha-modelo para medir com a letra já carregada
   const capa = doc.createElement('div'); capa.className = 'pg capa'; capa.innerHTML = t.capa(u); casa.appendChild(capa);
   const prova = faz(2); doc.querySelector('#molde .pg').style.width = 'auto'; molde.style.width = prova.corpo.clientWidth + 'px'; doc.getElementById('molde').style.width = prova.corpo.clientWidth + 'px';
-  conta(.02, 'Carregando as letras e as imagens'); await quadro(w); if(doc.fonts) await ateh(doc.fonts.ready, 12000, w); await quadro(w); if(doc.fonts) await ateh(doc.fonts.ready, 8000, w); await imagens([...doc.images], w);
+  conta(.02, 'Carregando as letras e as imagens'); await quadro(w); await letras(doc, w); if(doc.fonts) await ateh(doc.fonts.ready, 8000, w); await quadro(w); await imagens([...doc.images], w);
   // o número da folha assenta na mesma linha do rodapé, seja qual for a letra do tema
   const base = el => { const x = doc.createElement('span'); x.style.cssText = 'display:inline-block;width:0;height:0'; el.appendChild(x); const y = x.getBoundingClientRect().bottom; x.remove(); return y; }, ny = base(prova.pg.querySelector('.tx-pe>span')) - base(prova.pg.querySelector('.pg-n'));
   if(Math.abs(ny) > .3 && Math.abs(ny) < 14) casa.style.setProperty('--ny', ny.toFixed(1) + 'px');
