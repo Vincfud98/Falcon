@@ -1,0 +1,89 @@
+// O paginador do "Baixar texto para estudo": distribui o conteúdo em folhas A4 de verdade, uma caixa por folha.
+// Assim cada folha leva o seu papel, o cabeçalho, o rodapé e a licença, e a tela mostra o mesmo que sai no papel.
+// Roda a partir da página da plataforma sobre o documento da janela nova (mesma origem).
+const BLOCOS = new Set(['P', 'DIV', 'UL', 'OL', 'LI', 'TABLE', 'SECTION', 'ASIDE', 'FIGURE', 'HEADER', 'FOOTER', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'PRE', 'DL', 'DT', 'DD', 'HR', 'ARTICLE', 'DETAILS']);
+const ATOMO = '[data-atomo],figure,svg,img,hr,tr,.tx-va,.tx-nota,.ubq-math[data-display="1"]';
+// o que não pode ficar sozinho no pé da folha: títulos e a legenda da tabela
+const TITULO = '[data-titulo],.tx-sub,.tx-kp-t,.tx-kp-i>h4,.tx-leg,.tb-para-title,.tb-section-title,.tx-nota,h1,h2,h3,h4,h5,h6';
+// dentro destes, a linha nunca é cortada
+const INTEIRO = '.ubq-math,.katex,.cz,.cz-g,img,svg';
+const eh = (n, s) => n.nodeType === 1 && n.matches(s), vazioTxt = n => n.nodeType === 8 || (n.nodeType === 3 && !n.data.trim());
+const temBloco = n => [...n.children].some(c => BLOCOS.has(c.tagName) || c.hasAttribute('data-atomo') || (c.children.length && !c.matches(INTEIRO) && temBloco(c)));
+
+// Texto solto ao lado de blocos (ex.: "frase <ul>…") vira uma linha própria, para poder ser dividido como parágrafo.
+export function arruma(raiz){
+  const doc = raiz.ownerDocument;
+  raiz.querySelectorAll('li,div,td,blockquote,section,dd').forEach(n => {
+    if(n.matches(ATOMO) || n.closest('[data-atomo],figure,svg,.tx-nota,.ubq-math')) return; if(!temBloco(n)) return;
+    let cx = null; [...n.childNodes].forEach(c => { const bloco = c.nodeType === 1 && (BLOCOS.has(c.tagName) || temBloco(c) || c.matches('[data-atomo],[data-display="1"]'));
+      if(bloco){ cx = null; return; } if(!cx && vazioTxt(c)) return; if(!cx){ cx = doc.createElement('div'); cx.className = 'tx-solto'; n.insertBefore(cx, c); } cx.appendChild(c); });
+  }); }
+
+export function paginador({ doc, faz }){
+  let atual = null, n = 0; const cadeia = [], folhas = [];
+  const cabe = () => atual.corpo.scrollHeight <= atual.corpo.clientHeight + 1;
+  const dentro = () => cadeia.length ? cadeia[cadeia.length - 1].dentro : atual.corpo;
+  const nova = () => { atual = faz(++n); folhas.push(atual); return atual; };
+  const vazio = c => ![...c.childNodes].some(x => !vazioTxt(x));
+  // cópia só da caixa (sem os filhos); a tabela leva junto o cabeçalho e a largura das colunas
+  function rasa(no, cont, i){ const c = no.cloneNode(false); let d = c; c.removeAttribute('id');
+    if(no.tagName === 'TABLE'){ [...no.children].forEach(x => { if(x.tagName === 'COLGROUP' || x.tagName === 'THEAD') c.appendChild(x.cloneNode(true)); }); d = doc.createElement('tbody'); c.appendChild(d); }
+    if(cont){ c.classList.add('cont'); if(no.tagName === 'OL') c.setAttribute('start', (+no.getAttribute('start') || 1) + (i || 0)); }
+    return { copia: c, dentro: d }; }
+  const abre = no => { const r = rasa(no); dentro().appendChild(r.copia); cadeia.push({ no, ...r, i: 0 }); };
+  const fecha = () => { const z = cadeia.pop(); if(vazio(z.dentro) && !z.no.hasAttribute('data-vazio')) z.copia.remove(); };
+  // só há título, ou nada, nesta folha?
+  function soTitulo(c = atual.corpo){ return [...c.childNodes].every(x => vazioTxt(x) || eh(x, TITULO) || (cadeia.some(z => z.copia === x) && soTitulo(cadeia.find(z => z.copia === x).dentro))); }
+  // passa para a folha seguinte levando os títulos que ficariam sozinhos no pé
+  function vira(){
+    if(soTitulo()) return false;
+    const leva = []; let k = cadeia.length - 1;
+    for(; k >= -1; k--){ const c = k >= 0 ? cadeia[k].dentro : atual.corpo, mv = [];
+      for(let u = c.lastChild; u && (vazioTxt(u) || eh(u, TITULO)); u = c.lastChild){ if(!vazioTxt(u)) mv.unshift(u); u.remove(); }
+      leva[k + 1] = mv; if(k < 0 || !vazio(c)) break; cadeia[k].copia.remove(); cadeia[k].inteira = true; }
+    nova();
+    let alvo = atual.corpo; (leva[0] || []).forEach(x => alvo.appendChild(x));
+    cadeia.forEach((z, j) => { const r = rasa(z.no, !z.inteira, z.i); z.inteira = false; z.copia = r.copia; z.dentro = r.dentro; alvo.appendChild(r.copia); alvo = r.dentro; (leva[j + 1] || []).forEach(x => alvo.appendChild(x)); });
+    return true; }
+  // as palavras do trecho com o lugar de cada uma, agrupadas em linhas
+  function linhas(el){ const L = [], tw = doc.createTreeWalker(el, 5, { acceptNode: x => x.nodeType === 1 ? (x.matches(INTEIRO) ? 1 : x.matches('.tb-para-title,.tx-nota') ? 2 : 3) : 1 });
+    const r = doc.createRange(); let ant = null;
+    const entra = (no, pos, rs) => { for(const q of rs){ if(!q.width && !q.height) continue; const volta = !ant || (q.left < ant.left - .5 && q.top > ant.top - 2); if(volta) L.push({ no, pos, baixo: q.bottom }); else L[L.length - 1].baixo = Math.max(L[L.length - 1].baixo, q.bottom); ant = q; } };
+    for(let x = tw.nextNode(); x; x = tw.nextNode()){
+      if(x.nodeType === 1){ entra(x, -1, [x.getBoundingClientRect()]); let u = x; while(u.lastChild) u = u.lastChild; if(u !== x){ tw.currentNode = u; } continue; }
+      for(const m of x.data.matchAll(/\S+/g)){ r.setStart(x, m.index); r.setEnd(x, m.index + m[0].length); entra(x, m.index, r.getClientRects()); } }
+    return L; }
+  // corta o parágrafo na última linha que cabe; nunca deixa uma linha sozinha de um lado nem do outro
+  function divide(no){ let resto = no.cloneNode(true), volta = 0;
+    for(;;){
+      let c = resto.cloneNode(true); dentro().appendChild(c); if(cabe()) return;
+      const fundo = atual.corpo.getBoundingClientRect().bottom, L = linhas(c); let q = L.findIndex(l => l.baixo > fundo + 1); if(q < 0) q = L.length - 1; if(L.length - q < 2) q = L.length - 2;
+      let feito = false;
+      for(; q >= 2; q--){
+        const s = L[q], g = doc.createRange(); if(s.pos < 0) g.setStartBefore(s.no); else g.setStart(s.no, s.pos); g.setEndAfter(c.lastChild);
+        const seg = resto.cloneNode(false); seg.classList.add('resto'); seg.appendChild(g.extractContents());
+        c.classList.add('parte'); if(doc.defaultView.getComputedStyle(c).textAlign === 'justify') c.style.textAlignLast = 'justify';
+        if(cabe()){ resto = seg; feito = true; break; }
+        c.remove(); c = resto.cloneNode(true); dentro().appendChild(c); const L2 = linhas(c); L.length = 0; L.push(...L2); }
+      if(feito){ vira(); continue; }
+      c.remove(); if(!vira() || ++volta > 400){ c = resto.cloneNode(true); dentro().appendChild(c); if(!cabe()) encolhe(c); return; } } }
+  // não coube nem na folha vazia: diminui até caber
+  function encolhe(c){ for(let z = .96; z > .3 && !cabe(); z -= .04) c.style.zoom = z; }
+  function inteiro(no, filhos){ const c = filhos ? null : no.cloneNode(true), poeTudo = () => filhos ? filhos.map(f => dentro().appendChild(f.cloneNode(true))) : [dentro().appendChild(c)];
+    let p = poeTudo(); if(cabe()) return true; p.forEach(x => x.remove()); if(!vira()) return false; p = poeTudo(); if(cabe()) return true; p.forEach(x => x.remove()); return false; }
+  function poe(no){
+    if(vazioTxt(no) || eh(no, '[data-senao]')) return; if(no.nodeType === 3){ const d = doc.createElement('div'); d.className = 'tx-solto'; d.textContent = no.data; return poe(d); }
+    const longo = (no.textContent || '').length > 7000;
+    if(!longo){ const c = no.cloneNode(true); dentro().appendChild(c); if(cabe()) return; c.remove(); }
+    // o fecho da seção que não coube: antes de abrir uma folha quase vazia, tenta a versão de uma linha (data-senao)
+    if(no.hasAttribute('data-ou')){ const s = [...no.parentNode.children].find(x => x.hasAttribute('data-senao')); if(s){ const c = s.cloneNode(true); dentro().appendChild(c); if(cabe()) return; c.remove(); } }
+    if(no.hasAttribute('data-se-couber')) return;   // enfeite de fim de seção: não abre folha só para ele
+    if(no.matches(ATOMO)){ if(!inteiro(no)){ const c = no.cloneNode(true); dentro().appendChild(c); encolhe(c); } return; }
+    if(no.hasAttribute('data-junto') && inteiro(no)) return;
+    if(no.tagName === 'TABLE'){ abre(no); grupos(no).forEach(g => { if(!inteiro(null, g)) g.forEach(l => { const c = l.cloneNode(true); dentro().appendChild(c); if(!cabe() && !soTitulo()){ c.remove(); vira(); dentro().appendChild(c); } if(!cabe()) encolhe(c); }); }); fecha(); return; }
+    if(!temBloco(no)) return divide(no);
+    abre(no); const z = cadeia[cadeia.length - 1]; let i = 0; for(const f of [...no.childNodes]){ if(vazioTxt(f)) continue; z.i = i; poe(f); if(f.tagName === 'LI') i++; } fecha(); }
+  // linhas da tabela; as que dividem uma célula alta andam juntas
+  function grupos(t){ const l = [...t.querySelectorAll(':scope>tbody>tr')], g = []; let ate = -1; l.forEach((r, i) => { if(i > ate) g.push([]); g[g.length - 1].push(r); [...r.cells].forEach(c => { ate = Math.max(ate, i + (c.rowSpan || 1) - 1); }); }); return g; }
+  return { poe, nova, abre, fecha, folhas, get n(){ return n; }, comeca(k){ n = k; } };
+}
