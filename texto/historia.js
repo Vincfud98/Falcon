@@ -5,7 +5,7 @@ const { IMG, esc, rnd, f1, postal, uri, fonte, agua, marcaFalcon, LOGO, OC, OCF,
 const tt = s => esc(s).replace(/\(?\d{4}-\d{4}\)?/g, m => `<span style="white-space:nowrap">${m}</span>`);
 const ORD = ['Primeira', 'Segunda', 'Terceira', 'Quarta', 'Quinta', 'Sexta', 'Sétima', 'Oitava', 'Nona', 'Décima', 'Décima primeira', 'Décima segunda', 'Décima terceira', 'Décima quarta', 'Décima quinta'];
 // "Segunda carta", "Segundo cartão"; a seção sem número (introdução, caderno) leva só o nome do papel
-const qual = (s, nome) => { const o = ORD[s.num - 1]; return s.caderno ? 'Suas anotações' : o ? (/^cart(ão)$/.test(nome) ? o.replace(/a\b/g, 'o') : o) + ' ' + nome : nome[0].toUpperCase() + nome.slice(1); };
+const qual = (s, nome) => { const o = ORD[s.num - 1]; return s.caderno ? 'Suas anotações' : s.apendice ? 'Material de apoio' : o ? (/^cart(ão)$/.test(nome) ? o.replace(/a\b/g, 'o') : o) + ' ' + nome : nome[0].toUpperCase() + nome.slice(1); };
 // as tiras coladas do telegrama: menos letras por tira em título curto, letra menor em título comprido
 const tiras = t => { for(const [pt, n] of [[29, 17], [26, 22], [22, 27], [18, 34], [15, 42], [12, 54]]){ const o = []; let q = ''; t.split(' ').forEach(w => { if((q + ' ' + w).length > n && q){ o.push(q); q = w; } else q = (q + ' ' + w).trim(); }); o.push(q); if(o.length * pt * .588 < 57 && o.every(x => x.length * pt * .215 < 176)) return [pt, o]; if(pt === 12) return [pt, o]; } };
 const AJUSTE = '.tx-nota.lg{transform:none;width:auto}.et-e{padding-bottom:4.6mm}.et-e .et-r:first-child{margin-top:0;padding-top:0;border-top:0}.et-e .et-k:first-child{margin-top:0}';

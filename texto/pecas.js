@@ -1,9 +1,9 @@
 // Peças que mais de um tema usa: o sumário, quem ensina, o número romano, o verso virado das respostas e a cera derretida.
 const { LOGO, rnd, f1, esc, curta } = await import('./base.js' + new URL(import.meta.url).search);
 export { curta };
-export const secs = u => u.secoes.map(s => [0, s.num, s.nome]);
+export const secs = u => u.secoes.map(s => [0, s.num, s.nome, s.apendice]);
 export const com = (u, so) => u.com ? (so ? '' : 'com ') + esc(u.com) : '';
-export const rotulo = (s, nome) => s.num ? nome + ' ' + s.num : s.caderno ? 'Suas anotações' : 'Introdução';
+export const rotulo = (s, nome) => s.num ? nome + ' ' + s.num : s.caderno ? 'Suas anotações' : s.apendice ? 'Material de apoio' : 'Introdução';
 export const romano = n => ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI', 'XVII', 'XVIII', 'XIX', 'XX'][n] || String(n);
 export const vira = v => v.map((x, i) => (i + 1) + '. ' + x).join(' &nbsp;&nbsp; ');
 const SIMB = [...LOGO.matchAll(/<path d=['"]([^'"]+)['"]/g)].map(m => m[1]).join('');   // os losangos e o globo do meio

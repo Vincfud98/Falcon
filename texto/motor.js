@@ -23,7 +23,7 @@ export function moduloHistoria(materia, modulo){ const d = modulo || ''; if(/Bra
   return /Expans|1848\s*[-–]/i.test(d) ? 'expansao' : /Cataclism|1914\s*[-–]/i.test(d) ? 'cataclismo' : /Bipolar|Descoloniz|1945\s*[-–]/i.test(d) ? 'bipolaridade' : /Trajet/i.test(d) ? 'trajetorias' : 'revolucoes'; }
 
 // ── leitura do conteúdo
-const TX = new Set(['text', 'keypoints']), NAP = new Set(['image', 'video', 'gallery', 'artefact', 'tables', 'table']);
+const TX = new Set(['text', 'keypoints']), TB = new Set(['tables', 'table']), NAP = new Set(['image', 'video', 'gallery', 'artefact']);
 const campo = (b, k) => b[k] != null ? b[k] : (b.content && b.content[k]);
 const semFim = s => limpa(s).replace(/[.\s]+$/, '');
 let API = {}; const drive = u => API.imagem ? API.imagem(u) : (u || '');
@@ -32,16 +32,21 @@ const porExtenso = ts => { const d = new Date(ts); return isNaN(d) ? '' : (d.get
 const dataHora = ts => { try{ const d = new Date(ts); return isNaN(d) ? ['', ''] : [d.toLocaleDateString('pt-BR'), d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })]; }catch(_){ return ['', '']; } };
 const temTexto = b => b.type === 'keypoints' ? (b.items || []).some(i => limpa(i.body || i.title)) : (b.paragraphs || []).some(p => limpa(p.content)) || !!limpa(b.html);
 
+// as tabelas de referência de um bloco; o Apêndice leva só elas (e o texto que houver): sem galeria, mapas nem quadros
+const quadros = b => [].concat(campo(b, 'items') || campo(b, 'tables') || []).filter(t => t && (t.rows || []).some(r => Array.isArray(r) && r.length));
+const ehApendice = t => /^[\d\s.)–-]*ap[êe]ndice\b/i.test(limpa(t));
 // as seções que têm o que ler; a videoaula de uma seção só de vídeo entra no começo da seção seguinte
 function secoes(unit){
   const S = []; let solto = [];
-  (unit.groups || []).forEach(g => { const bl = (g.blocks || []).filter(b => b && (TX.has(b.type) ? temTexto(b) : NAP.has(b.type)));
-    if(!bl.length) return; if(!bl.some(b => TX.has(b.type))){ solto.push(...bl.filter(b => b.type === 'video')); return; }
-    S.push({ titulo: limpa(g.title) || 'Seção', blocos: solto.concat(bl) }); solto = []; });
-  if(solto.length && S.length) S[S.length - 1].blocos.push(...solto);
+  (unit.groups || []).forEach(g => { const ap = ehApendice(g.title), bl = (g.blocks || []).filter(b => b && (TX.has(b.type) ? temTexto(b) : TB.has(b.type) ? quadros(b).length : NAP.has(b.type) && (!ap || b.type === 'video')));
+    if(!bl.length) return; if(!bl.some(b => TX.has(b.type) || TB.has(b.type))){ solto.push(...bl.filter(b => b.type === 'video')); return; }
+    if(ap && solto.length && S.length){ S[S.length - 1].blocos.push(...solto); solto = []; }
+    S.push({ titulo: limpa(g.title) || 'Seção', apendice: ap, blocos: solto.concat(bl) }); solto = []; });
+  if(!S.some(s => s.blocos.some(b => TX.has(b.type)))) return [];
+  if(solto.length) S[S.length - 1].blocos.push(...solto);
   // "1. Título", "1) Título" ou "Título": o número sai do texto; sem número em nenhuma, conta
-  const tem = S.some(s => /^\d+\s*[.)–-]/.test(s.titulo)); let k = 0;
-  S.forEach((s, i) => { const m = s.titulo.match(/^(\d+)\s*[.)–-]\s*(.+)$/); s.num = m ? String(+m[1]) : tem ? '' : String(++k); s.nome = m ? m[2] : s.titulo; s.n = i + 1; s.ultima = i === S.length - 1; });
+  const tem = S.some(s => !s.apendice && /^\d+\s*[.)–-]/.test(s.titulo)), corpo = S.filter(s => !s.apendice), fim = corpo[corpo.length - 1]; let k = 0;
+  S.forEach((s, i) => { const m = s.titulo.match(/^(\d+)\s*[.)–-]\s*(.+)$/); s.num = s.apendice ? '' : m ? String(+m[1]) : tem ? '' : String(++k); s.nome = m ? m[2] : s.titulo; s.n = i + 1; s.ultima = s === fim; });
   return S; }
 
 // ── o texto no formato da folha: tira o que é só da tela e troca grifo, oculto e caixas pelo desenho do papel
@@ -102,9 +107,12 @@ function naPlataforma(b, href, op, conta, t){
   if(b.type === 'video'){ if(!String(campo(b, 'url') || '').trim()) return '';   // vídeo que ainda não foi posto ("Em breve")
     const pr = (campo(b, 'presenters') || []).map(p => p && p.name).filter(Boolean), com = pr.length ? pr.join(pr.length > 2 ? ', ' : ' e ') : limpa(campo(b, 'presenter'));
     return aviso('video', href, '<u>Videoaula</u><b>' + esc(semFim(b.title) || 'Assista à aula desta parte') + '</b>' + (com ? 'com ' + esc(com) + '. ' : '') + '<i>Assista na plataforma.</i>', href ? qr(href) : ''); }
-  // o bloco de tabelas vem com o nome de cada uma (o título do bloco costuma ser só "Tabelas")
-  const L = [].concat(campo(b, 'items') || campo(b, 'tables') || []).map(x => semFim(x && x.title)).filter(Boolean), varias = L.length > 1;
-  const nome = { artefact: 'Quadro interativo', tables: varias ? 'Tabelas' : 'Tabela', table: 'Tabela' }[b.type], ti = b.type === 'tables' && L.length ? curta(L.join('; '), 210) : semFim(b.title); return ti || b.type === 'artefact' ? aviso('figura', href, '<b>' + nome + '.</b> ' + esc(ti || 'Desta parte do texto') + '. <i>' + (b.type === 'artefact' ? 'Abra' : 'Veja') + ' na plataforma.</i>') : ''; }
+  return aviso('figura', href, '<b>Quadro interativo.</b> ' + esc(semFim(b.title) || 'Desta parte do texto') + '. <i>Abra na plataforma.</i>'); }
+// o bloco de tabelas sai inteiro: o nome de cada uma, o cabeçalho, as linhas e a observação
+function tabelaHtml(t){ const san = (window.LearningBlocks && LearningBlocks.sanitizeRichHTML) || esc, n = (c, k) => Math.max(1, parseInt(c && c[k], 10) || 1), cab = t.columns || [];
+  const cel = c => c && c.hidden ? '' : '<td' + (n(c, 'rowspan') > 1 ? ' rowspan="' + n(c, 'rowspan') + '"' : '') + (n(c, 'colspan') > 1 ? ' colspan="' + n(c, 'colspan') + '"' : '') + '>' + san(c == null ? '' : typeof c === 'object' ? c.html || '' : String(c)) + '</td>';
+  const L = t.rows.filter(Array.isArray), nota = limpa(t.notes) ? '<div class="tx-tn">' + san(t.notes) + '</div>' : '';
+  return '<div class="tx-tab' + (nota ? ' com' : '') + '"' + (L.length < 10 ? ' data-junto' : '') + '><table>' + (limpa(t.title) ? '<caption>' + esc(limpa(t.title)) + '</caption>' : '') + (cab.some(c => limpa(c)) ? '<thead><tr>' + cab.map(c => '<th>' + san(c) + '</th>').join('') + '</tr></thead>' : '') + '<tbody>' + L.map(r => '<tr>' + r.map(cel).join('') + '</tr>').join('') + '</tbody></table>' + nota + '</div>'; }
 const legenda = h => { const d = document.createElement('div'); d.innerHTML = String(h || ''); d.querySelectorAll('script,style,img,iframe').forEach(x => x.remove()); d.querySelectorAll('[style]').forEach(x => x.removeAttribute('style')); return d.innerHTML.replace(/<\/p>\s*<p[^>]*>/g, ' ').replace(/<\/?p[^>]*>/g, ''); };
 const figura = (t, x, n) => (t.fig ? t.fig({ ...x, title: esc(x.title) }, n) : '<figure class="tx-f"><img src="' + esc(x.url) + '"><figcaption><b>Figura ' + n + '. ' + esc(x.title) + '</b>' + x.caption + '</figcaption></figure>').replace('<figure', '<figure data-atomo');
 
@@ -112,20 +120,21 @@ const figura = (t, x, n) => (t.fig ? t.fig({ ...x, title: esc(x.title) }, n) : '
 async function conteudo(unit, S, op, t){
   const todos = S.flatMap(s => s.blocos), lang = b => (API.lingua ? API.lingua(b) : '') || '';
   const cx = document.createElement('div'); cx.style.cssText = 'position:fixed;left:-99999px;top:0;width:680px'; cx.setAttribute('aria-hidden', 'true');
-  cx.innerHTML = todos.map(b => b.type === 'text' ? '<div id="block-' + esc(b.id) + '"><div class="tb-body"' + lang(b) + '>' + (b.paragraphs ? API.paragrafos(b.paragraphs, b.topics, b.tags) : (b.html || '')) + '</div></div>' : b.type === 'keypoints' ? '<div id="block-' + esc(b.id) + '"><div class="tb-kp">' + (b.items || []).filter(i => limpa(i.body || i.title || i.label)).map(i => '<div class="tx-kp-i"><h4>' + esc(limpa(i.label || i.title)) + '</h4>' + (i.label && i.title ? '<p><strong>' + esc(i.title) + '</strong></p>' : '') + (i.body || '') + '</div>').join('') + '</div></div>' : '').join('');
+  cx.innerHTML = todos.map(b => b.type === 'text' ? '<div id="block-' + esc(b.id) + '"><div class="tb-body"' + lang(b) + '>' + (b.paragraphs ? API.paragrafos(b.paragraphs, b.topics, b.tags) : (b.html || '')) + '</div></div>' : b.type === 'keypoints' ? '<div id="block-' + esc(b.id) + '"><div class="tb-kp">' + (b.items || []).filter(i => limpa(i.body || i.title || i.label)).map(i => '<div class="tx-kp-i"><h4>' + esc(limpa(i.label || i.title)) + '</h4>' + (i.label && i.title ? '<p><strong>' + esc(i.title) + '</strong></p>' : '') + (i.body || '') + '</div>').join('') + '</div></div>' : TB.has(b.type) ? '<div id="block-' + esc(b.id) + '">' + quadros(b).map(tabelaHtml).join('') + '</div>' : '').join('');
   document.body.appendChild(cx);
   try{
     const mat = !!(window.UbqMath && UbqMath.tem(cx.textContent)); if(mat){ try{ await UbqMath.carregar(); UbqMath.renderEm(cx); }catch(e){ console.warn('[baixar texto] fórmulas:', e); } }
     try{ if(window._restoreHighlightsForUnit) window._restoreHighlightsForUnit(unit.id, cx, todos); }catch(e){ console.warn('[baixar texto] grifos:', e); }
     if(mat) try{ UbqMath.achatar(cx); }catch(e){ console.warn('[baixar texto] fórmulas:', e); }
     const conta = { fig: 0 }, doBloco = b => cx.querySelector('#block-' + CSS.escape(String(b.id)));
-    S.forEach(s => { s.veus = []; s.blocos.forEach(b => { const r = TX.has(b.type) && doBloco(b); if(r) trataTexto(r, op, s.veus); }); });
+    S.forEach(s => { s.veus = []; s.blocos.forEach(b => { const r = (TX.has(b.type) || TB.has(b.type)) && doBloco(b); if(r) trataTexto(r, op, s.veus); }); });
     try{ notas(cx, unit, op); }catch(e){ console.warn('[baixar texto] comentários:', e); }
     const origem = location.origin + location.pathname.replace(/[^/]*$/, ''), link = b => { try{ const h = window._blocoHref ? window._blocoHref(unit.id, null, b.id) : ''; return h ? origem + h : ''; }catch(_){ return ''; } };
-    S.forEach(s => { let h = ''; s.blocos.forEach(b => { const r = TX.has(b.type) && doBloco(b);
-        if(b.type === 'keypoints' && r) h += '<section class="tx-kp"><h3 class="tx-kp-t">' + (t.kpt || 'UbiResumo') + '</h3>' + (b.intro ? '<p>' + esc(limpa(b.intro)) + '</p>' : '') + r.firstElementChild.innerHTML + '</section>';
+    S.forEach(s => { let h = ''; s.blocos.forEach(b => { const r = (TX.has(b.type) || TB.has(b.type)) && doBloco(b);
+        if(b.type === 'keypoints' && r) h += '<section class="tx-kp"><h3 class="tx-kp-t">' + (s.apendice && limpa(b.title) ? esc(limpa(b.title)) : t.kpt || 'UbiResumo') + '</h3>' + (b.intro ? '<p>' + esc(limpa(b.intro)) + '</p>' : '') + r.firstElementChild.innerHTML + '</section>';
         else if(b.type === 'text' && r){ const ti = limpa(b.title), igual = !ti || ti === s.titulo || ti === s.nome, corpo = r.firstElementChild; intertitulos(corpo); if(t.capit){ const p = corpo.querySelector(':scope>.tb-paragraph:first-child>p,:scope>.tx-int:first-child+.tb-paragraph>p'); if(p && p.textContent.length > 170 && /^[\s“"'(]*[A-Za-zÀ-ú]/.test(p.textContent)) p.classList.add('capit'); }
           h += (igual ? '' : '<h3 class="tx-sub">' + esc(ti).replace(/^([\d.]+)\s/, '<span>$1</span> ') + '</h3>') + '<div class="tx-c"' + (corpo.lang ? ' lang="' + esc(corpo.lang) + '"' : '') + '>' + corpo.innerHTML + '</div>'; }
+        else if(TB.has(b.type)){ if(r) h += '<h3 class="tx-sub">' + esc(limpa(b.title) || 'Tabelas') + '</h3>' + r.innerHTML; }
         else h += naPlataforma(b, link(b), op, conta, t); });
       s.html = h; });
     return { mat }; }
@@ -230,7 +239,7 @@ export async function baixar(op){
   const respostas = v => v.length ? '<div class="tx-res" data-atomo><b>O que você ocultou</b>' + v.map((x, i) => '<span>' + (i + 1) + '. ' + x + '</span> ').join('') + '</div>' : '';
   // o fecho do tema; se ele não couber no pé da folha, entra só a linha com as respostas (o paginador escolhe)
   const fecho = s => { const f = t.fim ? t.fim(s.veus, s) : respostas(s.veus); return f + (/ data-ou/.test(f) ? '<div class="tx-rs" data-atomo data-senao><b>O que você ocultou:</b><span>' + s.veus.map((x, i) => (i + 1) + '. ' + x).join(' &nbsp;&nbsp; ') + '</span></div>' : ''); };
-  const secHtml = S.map(s => '<section class="tx-s">' + marcaTitulo(t.abre ? t.abre({ num: s.num, titulo: s.nome, n: s.n }) : '<header class="tx-h"><span>' + (s.num ? 'Seção ' + s.num : 'Seção') + '</span><h2>' + esc(s.nome) + '</h2></header>') + '<div class="tx-fluxo">' + s.html + '</div>' + fecho(s) + '</section>').join('') +
+  const secHtml = S.map(s => '<section class="tx-s">' + marcaTitulo(t.abre ? t.abre({ num: s.num, titulo: s.nome, n: s.n, apendice: s.apendice }) : '<header class="tx-h"><span>' + (s.num ? 'Seção ' + s.num : s.apendice ? 'Material de apoio' : 'Seção') + '</span><h2>' + esc(s.nome) + '</h2></header>') + '<div class="tx-fluxo">' + s.html + '</div>' + (s.apendice && !s.veus.length ? '' : fecho(s)) + '</section>').join('') +
     (cad ? '<section class="tx-s">' + marcaTitulo(t.abre ? t.abre({ num: '', titulo: 'Meu caderno', n: S.length + 1, caderno: true }) : '<header class="tx-h"><span>Suas anotações</span><h2>Meu caderno</h2></header>') + '<div class="tx-fluxo">' + cad + '</div></section>' : '');
   if(w.closed) return { fechou: true };
   const doc = w.document, nomeArq = 'Unidade ' + num + ' · ' + titulo + (equipe ? ' (cópia da equipe)' : '');
