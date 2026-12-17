@@ -22,6 +22,45 @@
     return arquivos;
   }
 
+  // ── o plano do aluno em PDF, baixado pela equipe (plano/pdf.js; 17/12/2026, pedido da Andrea) ──
+  // faz aqui o papel que o CompileLicenca faz no app, com outra licença: o arquivo pode ir para o aluno, então sai como "cópia da
+  // equipe", sem o CPF nem o e-mail de quem baixou. Quem baixou fica no código (compile-token grava a conta e o plano)
+  const ARQUIVO = {
+    exigeCpf: function(){ return true; },
+    abrirJanela: function(oQue){
+      const w = window.open('', '_blank');
+      if(!w){ window.PlanoPE.toast('O navegador bloqueou a janela d' + oQue + '. Permita janelas (pop-ups) deste site e clique de novo.'); return null; }
+      w.document.write('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Preparando ' + oQue + '</title></head><body style="margin:0;font:300 15px/1.6 Arial,sans-serif;color:#666;background:#fff"><p style="padding:64px 24px;text-align:center">Preparando ' + oQue + ' para imprimir…</p></body></html>');
+      return w;
+    },
+    // sem resposta do servidor não há código, e sem código o arquivo não sai (pdf.js avisa)
+    async identidade(tipo, ref, conteudo){
+      try{
+        const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(conteudo)), soma = Array.from(new Uint8Array(h)).map(function(b){ return b.toString(16).padStart(2, '0'); }).join('');
+        const r = await Promise.race([sb().functions.invoke('compile-token', { body: { kind: tipo, ref: ref, content_hash: soma } }), new Promise(function(_, nao){ setTimeout(function(){ nao(new Error('demorou')); }, 8000); })]);
+        return r.data && r.data.ok && r.data.code ? { ok: true, code: r.data.code, issuedAt: r.data.issued_at } : null;
+      }catch(e){ console.warn('[sala] código do arquivo', e && e.message); return null; }
+    },
+    montar: function(ident){
+      const em = new Date(ident.issuedAt || Date.now()).toLocaleDateString('pt-BR');
+      return { linha: 'Grupo Ubique  ·  cópia da equipe  ·  emitida em ' + em + '  ·  Verificação ' + ident.code, forense: 'cópia da equipe | codigo=' + ident.code + ' | emitido-em=' + (ident.issuedAt || ''), metaTags: '<meta name="x-codigo" content="' + esc(ident.code) + '">' };
+    },
+    // escreve o documento na janela e imprime quando as letras e as imagens chegarem (ou no fim da espera)
+    imprimir: function(w, html, espera){
+      if(!w || w.closed) return false;
+      const doc = w.document; doc.open(); doc.write(html); doc.close();
+      const chegou = function(alvo, evs){ return new Promise(function(r){ evs.forEach(function(ev){ alvo.addEventListener(ev, r, { once: true }); }); }); };
+      const pronto = (doc.readyState === 'complete' ? Promise.resolve() : chegou(w, ['load']))
+        .then(function(){ return Promise.all(Array.from(doc.images, function(im){ return im.complete ? null : chegou(im, ['load', 'error']); })); })
+        .then(function(){ return doc.fonts ? doc.fonts.ready : null; });
+      let foi = false;
+      const vai = function(){ if(foi || w.closed) return; foi = true; setTimeout(function(){ if(w.closed) return; if(w.__ajustar) w.__ajustar(); w.focus(); w.print(); }, 120); };
+      pronto.then(vai, vai); setTimeout(vai, espera);
+      return true;
+    },
+    fechar: function(w){ if(w && !w.closed) w.close(); }
+  };
+
   // ── a Sala: o que as telas pedem (plano/sala.js) ──
   const S = {
     lista: [], registros: [], visita: false, sou: false, diretora: ANDREA, chat: {}, profs: null, erroProfs: '', erro: '', aberto: null, versao: 0, conta: null, indo: false, pensa: {}, rasc: {}, lidas: {}, ajustes: {}, em: 0,
@@ -57,6 +96,7 @@
     // os e-mails da fila saem agora; se não der, a tarefa diária manda
     emails(){ try{ sb().functions.invoke('plano-avisos', { body: {} }).then(function(r){ if(r && r.error) console.warn('[sala] e-mail', r.error.message); }, function(){}); }catch(_){ } },
     visitar(id){ app.visitar(id); },
+    arquivo: ARQUIVO,
     // "Ver como o aluno vê": a faixa e as três abas dele; de volta, só a Sala
     modo(m, nome){
       if(!casa) return; const f = casa.el.querySelector('#peFaixa'), a = casa.el.querySelector('#peAbas');

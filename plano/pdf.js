@@ -7,6 +7,8 @@
    d'água (pedido do dono, 12/12/2026: o plano já é da pessoa, com o nome dela): quem responde pelo arquivo é o código, único
    em cada um e gravado no servidor. No Passaporte ele também abre a segunda linha da faixa de máquina, na capa e em todas as
    folhas. De quem é um código: Admin › Plano de estudos › De quem é o PDF (admin-plano.js).
+   Na Sala da diretora (17/12/2026, pedido da Andrea) a equipe também baixa: o mesmo arquivo, como "cópia da equipe", sem o CPF
+   de ninguém. A janela, o código e a licença dela vêm de plano-equipe.js (S.arquivo).
    Carregado só no clique (plano-telas.js, PlanoEstudos.mais). A cara é a da maquete aprovada (v7). */
 (function(){
   'use strict';
@@ -485,9 +487,9 @@
   const caixa = function(){ return PE.$('#peModal .modal-body'); };
   const barra = function(){
     const tema = temaAtual(), equipe = !!(D.ctx || {}).sala, lig = temasLigados(), varios = lig.length > 1;
-    return '<p class="pe-lead">' + (varios ? 'Escolha o tema: o conteúdo é o mesmo ' + (lig.length === 2 ? 'nos dois' : 'nos três') + '. ' : '') + (equipe ? 'É a prévia que o aluno vê; só ele baixa o arquivo, que sai com a identificação dele.' : 'O arquivo sai com o seu nome, o seu e-mail, o seu CPF e um código que é só dele: é pelo código que a equipe sabe quem salvou. Na janela de impressão, escolha "Salvar como PDF".') + '</p>' +
+    return '<p class="pe-lead">' + (varios ? 'Escolha o tema: o conteúdo é o mesmo ' + (lig.length === 2 ? 'nos dois' : 'nos três') + '. ' : '') + (equipe ? 'É o arquivo que o aluno baixa. O da equipe sai como "cópia da equipe", sem CPF, com um código que guarda quem salvou. Na janela de impressão, escolha "Salvar como PDF".' : 'O arquivo sai com o seu nome, o seu e-mail, o seu CPF e um código que é só dele: é pelo código que a equipe sabe quem salvou. Na janela de impressão, escolha "Salvar como PDF".') + '</p>' +
       '<div class="pe-pdf-barra">' + (varios ? '<div><span class="pe-pdf-rot">Tema do PDF</span><div class="seg" role="tablist">' + lig.map(function(t){ return '<button class="seg-btn' + (t.id === tema ? ' is-active' : '') + '" data-acao="pdfTema" data-v="' + t.id + '" role="tab" aria-selected="' + (t.id === tema) + '">' + esc(t.nome) + '</button>'; }).join('') + '</div></div>' : '') +
-      (equipe ? '' : '<button class="btn-ghost pe-sm" data-acao="pdfImprimir" disabled>' + ico.imprimir + 'Imprimir ou salvar</button>') +
+      '<button class="btn-ghost pe-sm" data-acao="pdfImprimir" disabled>' + ico.imprimir + 'Imprimir ou salvar</button>' +
       '<p class="pe-pdf-ideia">' + esc(TEMAS.find(function(t){ return t.id === tema; }).ideia) + '</p></div>';
   };
   function acertaTela(){
@@ -540,13 +542,13 @@
   // o arquivo: a mesma página da prévia, numa janela de impressão, pela rota do Compilar (a janela abre ainda no clique)
   const AJUSTE = 'window.__ajustar=' + alinha.toString().replace(/^function alinha/, 'function') + ';';
   PE.ACOES.pdfImprimir = function(){
-    const L = window.CompileLicenca, r = PRONTO; if(!L || !r || !L.exigeCpf()) return;
+    const eq = (D.ctx || {}).sala, L = eq ? eq.arquivo : window.CompileLicenca, r = PRONTO; if(!L || !r || !L.exigeCpf()) return;
     const w = L.abrirJanela('o plano'); if(!w) return;
     const tema = TEMAS.find(function(t){ return t.id === r.tema; }).nome, ref = 'plano-' + (PE.planoId() || 'exemplo') + '-' + r.tema;
-    window._compileIdentity('plano', ref, r.html).then(function(ident){
+    (eq ? L.identidade('plano-equipe', ref, r.html) : window._compileIdentity('plano', ref, r.html)).then(function(ident){
       // sem o código não há como saber de quem é o arquivo: ele não sai
       if(!ident || !ident.ok || !ident.code){ L.fechar(w); PE.toast('Não consegui registrar o seu arquivo agora. Confira a internet e clique em Imprimir ou salvar de novo.'); return; }
-      const lic = L.montar(ident), nome = 'Plano de estudos · ' + r.nome + ' · ' + tema;
+      const lic = L.montar(ident), nome = 'Plano de estudos · ' + r.nome + (eq ? ' (cópia da equipe)' : ' · ' + tema);
       const html = cabecaDoc(nome, lic.metaTags) + '<script>' + AJUSTE + '<\/script></head><body class="p4-papel"><!-- ' + esc(lic.forense) + ' -->' +
         '<div class="p4-imprime"><button type="button" onclick="window.print()">Imprimir ou salvar em PDF</button><p>A janela de impressão abre sozinha. Se ela ficar em "Carregando visualização", espere alguns segundos: são ' + (r.html.match(/class="p4-folha[ "]/g) || []).length + ' folhas.</p></div>' + r.html.split(LIC).join('<div class="p4-lic">' + esc(lic.linha) + '</div>').split(COD_VAZIO).join(codMaq(ident.code)) + '</body></html>';
       if(!L.imprimir(w, html, 20000)) PE.toast('A janela do plano foi fechada antes de ficar pronta. Clique em Imprimir ou salvar de novo.');

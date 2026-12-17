@@ -210,7 +210,7 @@
   }
 
   // ── de quem é o PDF ──
-  var ARQUIVOS = { plano: 'Plano de estudos', texto: 'Texto de uma unidade', news: 'The Peregrine Herald', raiox: 'Raio-X', caderno: 'Caderno', cadernos: 'Cadernos', destaques: 'Destaques', 'dossie-notas': 'Notas', 'prova-objetiva': 'Prova objetiva', 'prova-discursiva': 'Prova discursiva' };
+  var ARQUIVOS = { plano: 'Plano de estudos', 'plano-equipe': 'Plano de estudos, cópia da equipe', texto: 'Texto de uma unidade', news: 'The Peregrine Herald', raiox: 'Raio-X', caderno: 'Caderno', cadernos: 'Cadernos', destaques: 'Destaques', 'dossie-notas': 'Notas', 'prova-objetiva': 'Prova objetiva', 'prova-discursiva': 'Prova discursiva' };
   var TEMAS = { classico: 'Falcon clássico', caderno: 'Caderno', passaporte: 'Passaporte' };
   // aceita o código sozinho, a linha inteira da faixa do passaporte ou a linha do pé da folha. O código não usa as letras
   // I, L, O e U: quem as lê no papel viu 1, 1 e 0
@@ -222,6 +222,12 @@
   async function recorte(d){
     var r = String(d.recorte || ''), m;
     if(d.tipo === 'plano' && (m = /^plano-(.*)-([a-z]+)$/.exec(r))) return 'tema ' + (TEMAS[m[2]] || m[2]) + (/^exemplo/.test(m[1]) ? ' · plano de exemplo' : '');
+    // a cópia da equipe (Sala da diretora): quem salvou é da equipe; aqui vai de quem é o plano
+    if(d.tipo === 'plano-equipe' && (m = /^plano-(.*)-([a-z]+)$/.exec(r))){
+      if(/^exemplo/.test(m[1])) return 'plano de exemplo';
+      var pl = await sb().schema('aluno').from('planos').select('user_id').eq('id', m[1]).maybeSingle(), al = pl.data ? await sb().schema('crm').from('app_users').select('email, full_name').eq('id', pl.data.user_id).maybeSingle() : {};
+      return al.data ? 'o plano de ' + (al.data.full_name || al.data.email) : '';
+    }
     if(d.tipo === 'texto' && (m = /^unidade:u?(\d+)$/.exec(r))){ var u = await cont().from('units').select('title').eq('id', Number(m[1])).maybeSingle(); return (u.data && u.data.title) || 'unidade ' + m[1]; }
     if(d.tipo === 'news') return r.replace(/^news-/, 'nº ');
     if(/^prova-/.test(d.tipo) && r.indexOf('|') > 0) return r.replace(/^cacd/, 'CACD').split('|').join(' · ').replace(/,(?=\S)/g, ', ');
