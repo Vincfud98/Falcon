@@ -28851,7 +28851,7 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
       // Cache vazio (admin abriu direto no banco, sem passar pelo Conteúdo):
       // busca no servidor em vez de mentir "não está em nenhuma unidade".
       if(!blocks.length){
-        const r = await conteudo().from('unit_blocks').select('unit_id, content');
+        const r = await _fetchAllRowsAdm(() => conteudo().from('unit_blocks').select('unit_id, content').in('type', ['objective_questions', 'quiz', 'essay']), 'id', 'onde a questão está');
         if(r.error){ return; } // sem dado confiável → seção fica oculta, não mente
         blocks = r.data || [];
       }
@@ -29059,7 +29059,7 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
     if(!window._sb) return false;
     try{
       const args = (itemIds && itemIds.length) ? { p_item_ids: itemIds.map(String) } : {};
-      const { data, error } = await window._sb.schema('aluno').rpc('question_stats', args);
+      const { data, error } = await _fetchAllRowsAdm(() => window._sb.schema('aluno').rpc('question_stats', args), 'item_id', 'question_stats');
       if(error){ console.warn('[admin question_stats]', error); return false; }
       (data || []).forEach(r => {
         if(r && r.item_id != null){
@@ -32396,7 +32396,7 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
 
     // "Onde aparece" — varre todos os blocos (referências citam livros; galeria/imagem usam pinturas).
     try{
-      const { data, error } = await conteudo().from('unit_blocks').select('id,unit_id,type,content');
+      const { data, error } = await _fetchAllRowsAdm(() => conteudo().from('unit_blocks').select('id,unit_id,type,content'), 'id', 'onde aparece');
       const whereBox = document.getElementById('authorCompileWhere');
       if(!whereBox) return;
       if(error || !Array.isArray(data)){ whereBox.querySelector('p').textContent = 'Não foi possível carregar as unidades.'; return; }
@@ -32961,7 +32961,7 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
       authorSecs +
       '<div id="profCompileWhere">' + sec('Onde aparece (vídeos)', '<p class="s-body" style="font-style:italic;color:var(--text-mute);margin:0">Procurando…</p>') + '</div>';
     try{
-      const { data, error } = await conteudo().from('unit_blocks').select('id,unit_id,type,content');
+      const { data, error } = await _fetchAllRowsAdm(() => conteudo().from('unit_blocks').select('id,unit_id,type,content'), 'id', 'onde aparece');
       const whereBox = document.getElementById('profCompileWhere');
       if(!whereBox) return;
       if(error || !Array.isArray(data)){ whereBox.innerHTML = sec('Onde aparece (vídeos)', '<p class="s-body" style="color:var(--text-mute);margin:0">Não foi possível carregar.</p>'); return; }
@@ -34268,8 +34268,8 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
   // devolve só as próprias linhas pros demais).
   async function loadAppUsers(){
     if(!currentIsSuperadmin){ appUsersCache = []; return; }
-    const { data, error } = await crm()
-      .from('app_users').select('id, email, full_name, nickname, role, status, created_at').order('email');
+    const { data, error } = await _fetchAllRowsAdm(() => crm()
+      .from('app_users').select('id, email, full_name, nickname, role, status, created_at'), ['email', 'id'], 'app_users');
     if(error){ console.warn('app_users:', error); appUsersCache = []; return; }
     appUsersCache = data || [];
   }
@@ -34534,7 +34534,7 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
   async function loadEnrollmentEvents(){
     if(window._demoActive) return;
     try {
-      const { data, error } = await vendas().from('enrollment_events').select('*').order('created_at', { ascending: false }).limit(5000);
+      const { data, error } = await _fetchAllRowsAdm(() => vendas().from('enrollment_events').select('*').order('created_at', { ascending: false }), 'id', 'enrollment_events');
       if(error){ enrollmentEventsCache = []; return; }   // tabela pode não existir ainda
       enrollmentEventsCache = data || [];
     } catch(_){ enrollmentEventsCache = []; }
@@ -47029,41 +47029,46 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
   // (banco + inline + avulsas). Usado pra IGNORAR respostas órfãs (a questões
   // que mudaram de id / foram removidas) — assim o acerto do admin bate com o
   // Desempenho do aluno, que só conta questões atuais. Carregado uma vez.
+  const BLOCOS_COM_QUESTAO = ['objective_questions', 'quiz', 'essay'];
   let _falconValidItems = null;        // Set de item_id (string)
   let _falconItemSubject = null;       // item_id → subject_id (da questão atual)
-  async function ensureFalconValidItems(){
-    if(_falconValidItems) return _falconValidItems;
-    _falconValidItems = new Set();
-    _falconItemSubject = {};
-    try{
-      const { data, error } = await conteudo().from('unit_blocks').select('unit_id, content');
-      if(error){ console.warn('[valid items]', error.message); return _falconValidItems; }
-      (data || []).forEach(b => {
-        const c = b.content || {};
-        const addBank = (g) => {
-          const q = (questionsCache || []).find(x => String(x.id) === String(g.bank_question_id));
-          if(!q) return;
-          if(q.type === 'multiple_choice' || q.type === 'essay'){
-            _falconValidItems.add(String(q.id)); _falconItemSubject[String(q.id)] = q.subject_id;
-          } else {
-            let tf = (tfItemsCache || []).filter(t => String(t.question_id) === String(q.id));
-            const subset = Array.isArray(g.bank_item_ids) && g.bank_item_ids.length ? g.bank_item_ids.map(String) : null;
-            if(subset) tf = tf.filter(t => subset.indexOf(String(t.id)) >= 0);
-            tf.forEach(t => { _falconValidItems.add(String(t.id)); _falconItemSubject[String(t.id)] = q.subject_id; });
-          }
-        };
-        const bSubj = _falconUnitInfo(b.unit_id).subjectId;
-        const addInline = (q) => { if(q && q.id != null){ _falconValidItems.add(String(q.id)); if(_falconItemSubject[String(q.id)] == null && bSubj != null) _falconItemSubject[String(q.id)] = bSubj; } };
-        (Array.isArray(c.groups) ? c.groups : []).forEach(g => {
-          if(g.bank_question_id) addBank(g);
-          else if(Array.isArray(g.questions)) g.questions.forEach(addInline);
-          else if(Array.isArray(g.items)) g.items.forEach(addInline);
-        });
-        (Array.isArray(c.ungrouped) ? c.ungrouped : []).forEach(addInline);
+  let _falconValidPedido = null;       // ranking e ficha abertos ao mesmo tempo esperam o mesmo pedido
+  function ensureFalconValidItems(){
+    if(!_falconValidPedido) _falconValidPedido = _falconMontaValidItems().catch(e => { _falconValidPedido = null; throw e; });
+    return _falconValidPedido;
+  }
+  async function _falconMontaValidItems(){
+    const validos = new Set(), materia = {};
+    const { data, error } = await _fetchAllRowsAdm(() => conteudo().from('unit_blocks').select('unit_id, content').in('type', BLOCOS_COM_QUESTAO), 'id', 'questões das unidades');
+    if(error) throw error;
+    const qPorId = new Map((questionsCache || []).map(q => [String(q.id), q])), tfPorQ = new Map();
+    (tfItemsCache || []).forEach(t => { const k = String(t.question_id); if(tfPorQ.has(k)) tfPorQ.get(k).push(t); else tfPorQ.set(k, [t]); });
+    (data || []).forEach(b => {
+      const c = b.content || {};
+      const addBank = (g) => {
+        const q = qPorId.get(String(g.bank_question_id));
+        if(!q) return;
+        if(q.type === 'multiple_choice' || q.type === 'essay'){
+          validos.add(String(q.id)); materia[String(q.id)] = q.subject_id;
+        } else {
+          let tf = tfPorQ.get(String(q.id)) || [];
+          const subset = Array.isArray(g.bank_item_ids) && g.bank_item_ids.length ? g.bank_item_ids.map(String) : null;
+          if(subset) tf = tf.filter(t => subset.indexOf(String(t.id)) >= 0);
+          tf.forEach(t => { validos.add(String(t.id)); materia[String(t.id)] = q.subject_id; });
+        }
+      };
+      const bSubj = _falconUnitInfo(b.unit_id).subjectId;
+      const addInline = (q) => { if(q && q.id != null){ validos.add(String(q.id)); if(materia[String(q.id)] == null && bSubj != null) materia[String(q.id)] = bSubj; } };
+      (Array.isArray(c.groups) ? c.groups : []).forEach(g => {
+        if(g.bank_question_id) addBank(g);
+        else if(Array.isArray(g.questions)) g.questions.forEach(addInline);
+        else if(Array.isArray(g.items)) g.items.forEach(addInline);
       });
-    }catch(e){ console.warn('[valid items ex]', e); }
-    console.log('[falcon valid items] questões atuais:', _falconValidItems.size);
-    return _falconValidItems;
+      (Array.isArray(c.ungrouped) ? c.ungrouped : []).forEach(addInline);
+    });
+    _falconValidItems = validos; _falconItemSubject = materia;
+    console.log('[falcon valid items] questões atuais:', validos.size);
+    return validos;
   }
 
   // Estatísticas pedagógicas (Falcon) — inicialização PRÓPRIA, independente
@@ -47232,13 +47237,8 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
     _falconStudentRankFillSubjects();
     loadFalconStudentRanking();
     _falconStartPresencePoll(); // bolinhas "online" ao vivo no ranking
-    // Carrega as respostas reais (uma vez) e então desenha os gráficos
-    ensureFalconResponses().then(() => {
-      renderFalconQuestionsChart();
-      renderFalconAccessChart(); // desenha já com o que houver
-    });
-    // Presença real (entrou/abriu unidade) — quando chegar, redesenha os acessos
-    ensureFalconAccessDaily().then(() => renderFalconAccessChart());
+    renderFalconQuestionsChart();
+    renderFalconAccessChart();
     _falconPicoLigar();
     renderFalconPico();
     _fpagLigar();
@@ -47758,22 +47758,6 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
     });
   }
 
-  // Busca paginada e SEGURA: ordena pelas colunas da chave única (ordem total →
-  // nenhuma linha pula ou duplica entre páginas). PAGE alto pois o projeto aceita lotes grandes.
-  async function _falconPaginate(queryFn, applyFn, orderCols){
-    const PAGE = 5000; let from = 0, guard = 0;
-    while(guard++ < 400){
-      let q = queryFn();
-      (orderCols || []).forEach(c => { q = q.order(c, { ascending: true }); });
-      const { data, error } = await q.range(from, from + PAGE - 1);
-      if(error){ console.warn('[falcon paginate]', error.message); break; }
-      const rows = data || [];
-      rows.forEach(applyFn);
-      if(rows.length < PAGE) break;
-      from += PAGE;
-    }
-  }
-
   function _falconStudentRankFillSubjects(){
     const sel = document.getElementById('ral-subj');
     if(!sel) return;
@@ -47797,9 +47781,10 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
 
       // 1) Todos os alunos cadastrados (exclui contas admin) + foto de perfil
       const [auRes, upRes] = await Promise.all([
-        window._sb.schema('crm').from('app_users').select('id, full_name, nickname, email, role'),
-        window._sb.schema('crm').from('user_profiles').select('user_id, display_name, nickname, photo_url, photo_transform'),
+        _fetchAllRowsAdm(() => window._sb.schema('crm').from('app_users').select('id, full_name, nickname, email, role'), 'id', 'ranking: contas'),
+        _fetchAllRowsAdm(() => window._sb.schema('crm').from('user_profiles').select('user_id, display_name, nickname, photo_url, photo_transform'), 'user_id', 'ranking: perfis'),
       ]);
+      if(auRes.error) throw auRes.error;
       const profById = {};
       (upRes.data || []).forEach(p => { profById[String(p.user_id)] = p; });
       const students = {};
@@ -47821,21 +47806,20 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
       const bucket = (s, k) => (s.subj[k] || (s.subj[k] = { ans:0, corr:0, units:new Set(), done:new Set() }));
 
       // 2) Progresso de unidades → estudadas / concluídas por matéria
-      await _falconPaginate(
-        () => window._sb.schema('aluno').from('unit_progress').select('user_id, unit_id, completed'),
-        row => {
+      const progR = await _fetchAllRowsAdm(() => window._sb.schema('aluno').from('unit_progress').select('user_id, unit_id, completed'), 'id', 'ranking: unidades');
+      if(progR.error) throw progR.error;
+      (progR.data || []).forEach(row => {
           const s = students[String(row.user_id)]; if(!s) return;
           const uid = String(row.unit_id); if(uid.indexOf('__') === 0) return;
           const sid = _falconUnitInfo(uid).subjectId;
           const keys = ['__all']; if(sid != null) keys.push(String(sid));
           keys.forEach(k => { const b = bucket(s, k); b.units.add(uid); if(row.completed === true) b.done.add(uid); });
-        }, ['user_id', 'unit_id']
-      );
+      });
 
       // 3) Respostas (só objetivas) → questões resolvidas + acertos + unidades estudadas
-      await _falconPaginate(
-        () => window._sb.schema('aluno').from('student_responses').select('user_id, is_correct, metadata').eq('question_type', 'quiz'),
-        row => {
+      const respR = await _fetchAllRowsAdm(() => window._sb.schema('aluno').from('student_responses').select('user_id, is_correct, metadata').eq('question_type', 'quiz'), 'id', 'ranking: respostas');
+      if(respR.error) throw respR.error;
+      (respR.data || []).forEach(row => {
           const s = students[String(row.user_id)]; if(!s) return;
           const m = row.metadata || {}; const iid = m.item_id;
           if(iid == null || !_falconValidItems.has(String(iid))) return; // ignora questões removidas/órfãs
@@ -47851,8 +47835,7 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
           const keys = ['__all']; if(sid != null) keys.push(String(sid));
           // b.units conta UNIDADES estudadas: só entra unidade de verdade.
           keys.forEach(k => { const b = bucket(s, k); b.ans++; if(row.is_correct === true) b.corr++; if(_unidadeReal) b.units.add(uid); });
-        }, ['user_id', 'question_ref']
-      );
+      });
 
       _falconStudentRankData = Object.values(students);
     }catch(e){
@@ -47998,73 +47981,36 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
     }
   }
 
-  // Falcon — fonte REAL dos gráficos: aluno.student_responses (respostas de
-  // unidade). response_sessions só registra "sessões/tentativas" (simulado e
-  // alguns fluxos), então ficava vazio. Aqui cada linha = 1 questão respondida,
-  // com user_id e updated_at (carimbo da atividade). Simulado fica de fora.
-  let falconResponsesLite = null; // null = ainda não carregado
   const _falconWhen = (r) => r && (r.updated_at || r.created_at || r.answered_at || null);
-  async function ensureFalconResponses(){
-    if(falconResponsesLite) return falconResponsesLite;
-    const sr = () => window._sb.schema('aluno').from('student_responses');
-    let res = await sr().select('user_id, updated_at, created_at').order('updated_at', { ascending: false }).limit(20000);
-    if(res.error){
-      // created_at pode não existir nesta tabela — tenta só com updated_at
-      console.warn('[falcon responses] tentativa 1 falhou:', res.error.message);
-      res = await sr().select('user_id, updated_at').order('updated_at', { ascending: false }).limit(20000);
+
+  // Os dois gráficos de linha (questões resolvidas e acessos únicos): quem conta é o BANCO (SQL 251), em horário de
+  // Brasília. Antes o painel baixava resposta por resposta, e o banco entrega no máximo 1.000 linhas por pedido, sem
+  // avisar: com mais de 5 mil respostas, os dias mais antigos apareciam zerados (pedido do dono, 17/12/2026).
+  // "Acesso" = entrou na plataforma, abriu unidade ou respondeu questão.
+  const _fAtivCache = {};   // período → { quando, pedido }: os dois gráficos no mesmo período fazem um pedido só
+  async function _falconAtividade(range, custom, campo){
+    const w = _falconBuckets(range, custom), fim = w.buckets[w.buckets.length - 1];
+    const chave = [w.mode, w.startTs, fim ? fim.key : ''].join('|');
+    let c = _fAtivCache[chave];
+    if(!c || Date.now() - c.quando > 60000){
+      c = _fAtivCache[chave] = { quando: Date.now(), pedido: window._sb.schema('aluno').rpc('adm_atividade', {
+        p_de: new Date(w.startTs).toISOString(), p_ate: new Date(w.endTs + 1000).toISOString(), p_passo: w.mode === 'day' ? 'dia' : 'mes' }) };
     }
-    falconResponsesLite = (!res.error && Array.isArray(res.data)) ? res.data : [];
-    if(res.error) console.warn('[falcon responses] erro:', res.error.message);
-    console.log('[falcon responses] carregadas:', falconResponsesLite.length,
-      'exemplo:', falconResponsesLite[0]);
-    return falconResponsesLite;
+    const { data, error } = await c.pedido;
+    if(error){ delete _fAtivCache[chave]; throw error; }
+    const n = (data && data[campo]) || {};
+    w.buckets.forEach(b => { b.count = Number(n[b.key]) || 0; });
+    return w.buckets;
   }
-
-  // Presença REAL: entrou na plataforma (aluno.platform_access) ou abriu unidade
-  // (aluno.unit_progress.last_seen_at). Isso captura quem só LÊ, sem responder.
-  let falconAccessLite = null; // null = ainda não carregado
-  async function ensureFalconAccessDaily(){
-    if(falconAccessLite) return falconAccessLite;
-    falconAccessLite = [];
-    try{
-      const pa = await window._sb.schema('aluno').from('platform_access')
-        .select('user_id, access_date, last_at').limit(50000);
-      if(!pa.error && Array.isArray(pa.data)){
-        pa.data.forEach(r => {
-          if(!r.user_id) return;
-          let d = null;
-          if(r.access_date){ const p = String(r.access_date).split('-').map(Number); if(p[0]) d = new Date(p[0], (p[1]||1)-1, p[2]||1, 12); }
-          else if(r.last_at){ d = new Date(r.last_at); }
-          if(d && !isNaN(d.getTime())) falconAccessLite.push({ user_id: r.user_id, d });
-        });
-      } else if(pa.error){ console.warn('[platform_access read]', pa.error.message); }
-    }catch(e){ console.warn('[platform_access ex]', e); }
-    try{
-      const up = await window._sb.schema('aluno').from('unit_progress')
-        .select('user_id, last_seen_at').limit(50000);
-      if(!up.error && Array.isArray(up.data)){
-        up.data.forEach(r => {
-          if(!r.user_id || !r.last_seen_at) return;
-          const d = new Date(r.last_seen_at);
-          if(!isNaN(d.getTime())) falconAccessLite.push({ user_id: r.user_id, d });
-        });
-      }
-    }catch(e){ console.warn('[unit_progress read ex]', e); }
-    console.log('[falcon access] eventos de presença:', falconAccessLite.length);
-    return falconAccessLite;
-  }
-
-  // União de TODOS os sinais de "esteve ativo no dia": entrou (platform_access),
-  // abriu unidade (unit_progress) OU respondeu questão (student_responses).
-  // Cada item já vem com a data (d) pronta pra bucketizar.
-  function _falconActivityEvents(){
-    const out = [];
-    (falconResponsesLite || []).forEach(r => {
-      const w = _falconWhen(r);
-      if(w && r.user_id){ const d = new Date(w); if(!isNaN(d.getTime())) out.push({ user_id: r.user_id, d }); }
-    });
-    (falconAccessLite || []).forEach(e => out.push(e));
-    return out;
+  // Falha na leitura vira aviso no lugar do gráfico: zero só quando o número é mesmo zero.
+  function _falconGrafAviso(canvas, erro){
+    const card = canvas.parentElement; let p = card.querySelector('.falcon-graf-aviso');
+    if(erro){
+      console.warn('[falcon atividade]', erro.message || erro);
+      if(!p){ p = document.createElement('p'); p.className = 'dash-ped-empty falcon-graf-aviso'; card.appendChild(p); }
+      p.textContent = 'Não foi possível carregar os números agora. Troque o período ou recarregue a página.';
+    } else if(p) p.remove();
+    canvas.style.visibility = erro ? 'hidden' : '';
   }
 
   // Falcon — esqueleto de buckets compartilhado pelos gráficos de linha.
@@ -48134,42 +48080,8 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
     return { buckets, mode, startTs: rangeStart.getTime(), endTs: rangeEnd.getTime() };
   }
 
-  // Questões resolvidas por bucket — cada resposta de unidade conta 1.
-  function getFalconQuestionsBuckets(range, custom){
-    const { buckets, mode, startTs, endTs } = _falconBuckets(range, custom);
-    const idx = Object.fromEntries(buckets.map((b,i) => [b.key, i]));
-    buckets.forEach(b => b.count = 0);
-    (falconResponsesLite || []).forEach(r => {
-      const w = _falconWhen(r);
-      if(!w) return;
-      const d = new Date(w); const ts = d.getTime();
-      if(isNaN(ts) || ts < startTs || ts > endTs) return;
-      const key = mode === 'day' ? _falconDayKey(d) : _falconMonthKey(d);
-      const i = idx[key];
-      if(i == null) return;
-      buckets[i].count += 1;
-    });
-    return buckets;
-  }
-
-  // Acessos únicos por bucket — alunos distintos com atividade no dia.
-  function getFalconAccessBuckets(range, custom){
-    const { buckets, mode, startTs, endTs } = _falconBuckets(range, custom);
-    const idx = Object.fromEntries(buckets.map((b,i) => [b.key, i]));
-    const sets = buckets.map(() => new Set());
-    _falconActivityEvents().forEach(e => {
-      const ts = e.d.getTime();
-      if(isNaN(ts) || ts < startTs || ts > endTs) return;
-      const key = mode === 'day' ? _falconDayKey(e.d) : _falconMonthKey(e.d);
-      const i = idx[key];
-      if(i == null) return;
-      sets[i].add(e.user_id);
-    });
-    buckets.forEach((b,i) => { b.count = sets[i].size; b.mode = mode; });
-    return buckets;
-  }
-
-  function renderFalconQuestionsChart(){
+  let _falconQVez = 0, _falconAVez = 0;   // troca rápida de período: só o último pedido desenha
+  async function renderFalconQuestionsChart(){
     const canvas = document.getElementById('falcon-questions-chart');
     if(!canvas) return;
     if(typeof Chart === 'undefined'){
@@ -48177,7 +48089,12 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
       return;
     }
 
-    const buckets = getFalconQuestionsBuckets(falconQuestionsRange, falconQuestionsCustom);
+    const vez = ++_falconQVez;
+    let buckets;
+    try{ buckets = await _falconAtividade(falconQuestionsRange, falconQuestionsCustom, 'questoes'); }
+    catch(e){ if(vez === _falconQVez) _falconGrafAviso(canvas, e); return; }
+    if(vez !== _falconQVez) return;
+    _falconGrafAviso(canvas, null);
     const labels = buckets.map(b => b.label);
     const data = buckets.map(b => b.count);
 
@@ -48250,11 +48167,16 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
   }
 
   // ─── Acessos únicos por dia ──────────────────────────────────
-  function renderFalconAccessChart(){
+  async function renderFalconAccessChart(){
     const canvas = document.getElementById('falcon-access-chart');
     if(!canvas || typeof Chart === 'undefined') return;
 
-    const buckets = getFalconAccessBuckets(falconAccessRange, falconAccessCustom);
+    const vez = ++_falconAVez;
+    let buckets;
+    try{ buckets = await _falconAtividade(falconAccessRange, falconAccessCustom, 'alunos'); }
+    catch(e){ if(vez === _falconAVez) _falconGrafAviso(canvas, e); return; }
+    if(vez !== _falconAVez) return;
+    _falconGrafAviso(canvas, null);
     const labels = buckets.map(b => b.key);       // chave (dia/mês) — usada no clique
     const labelsFmt = buckets.map(b => b.label);
     const data = buckets.map(b => b.count);
@@ -48599,13 +48521,14 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
     listEarly.innerHTML = '<div class="card" style="text-align:center;padding:2rem 1rem"><p class="card-body" style="font-style:italic;margin:0">Carregando…</p></div>';
     modal.classList.add('active');
 
-    // Alunos distintos que estiveram ATIVOS nesse dia/mês — entrou, abriu unidade
-    // ou respondeu questão (mesma união do gráfico).
-    await Promise.all([ensureFalconResponses(), ensureFalconAccessDaily()]);
-    const userIds = [...new Set(_falconActivityEvents().filter(e => {
-      const key = isMonth ? _falconMonthKey(e.d) : _falconDayKey(e.d);
-      return key === dateKey && e.user_id;
-    }).map(e => e.user_id))];
+    // Quem esteve ativo nesse dia ou mês: a mesma conta do gráfico, feita no banco.
+    const { data: quem, error: quemErro } = await window._sb.schema('aluno').rpc('adm_atividade_quem', { p_chave: dateKey });
+    if(quemErro){
+      console.warn('[falcon atividade quem]', quemErro.message);
+      listEarly.innerHTML = '<div class="card" style="text-align:center;padding:2rem 1rem"><p class="card-body" style="font-style:italic;margin:0">Não foi possível carregar agora. Feche e tente de novo.</p></div>';
+      return;
+    }
+    const userIds = quem || [];
     await _falconModalPessoasLista(modal, userIds, 'Nenhum acesso registrado neste dia.');
   }
 
@@ -48625,12 +48548,16 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
     // Resolve perfil (foto/apelido/nome) + e-mail de cada aluno
     let people = [];
     if(userIds.length){
-      const [profRes, usrRes] = await Promise.all([
-        window._sb.schema('crm').from('user_profiles').select('user_id, display_name, nickname, photo_url, photo_transform').in('user_id', userIds),
-        window._sb.schema('crm').from('app_users').select('id, full_name, nickname, email').in('id', userIds),
-      ]);
-      const profById = {}; (profRes.data || []).forEach(p => profById[p.user_id] = p);
-      const usrById = {};  (usrRes.data || []).forEach(u => usrById[u.id] = u);
+      const profById = {}, usrById = {}, lotes = [];
+      for(let i = 0; i < userIds.length; i += 150) lotes.push(userIds.slice(i, i + 150));   // um mês cheio não cabe num endereço só
+      await Promise.all(lotes.map(async ids => {
+        const [profRes, usrRes] = await Promise.all([
+          window._sb.schema('crm').from('user_profiles').select('user_id, display_name, nickname, photo_url, photo_transform').in('user_id', ids),
+          window._sb.schema('crm').from('app_users').select('id, full_name, nickname, email').in('id', ids),
+        ]);
+        (profRes.data || []).forEach(p => profById[p.user_id] = p);
+        (usrRes.data || []).forEach(u => usrById[u.id] = u);
+      }));
       people = userIds.map(uid => {
         const p = profById[uid] || {}, u = usrById[uid] || {};
         return {
@@ -48946,12 +48873,19 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
 
     const statsEl = document.getElementById('falconUserStats');
     statsEl.innerHTML = '<p class="dash-ped-empty" style="grid-column:1/-1">Carregando...</p>';
-    const { data: rows, error } = await window._sb.schema('aluno').from('student_responses')
-      .select('is_correct, flagged, answer_value, question_type, updated_at, created_at, metadata').eq('user_id', userId).limit(20000);
+    const { data: rows, error } = await _fetchAllRowsAdm(() => window._sb.schema('aluno').from('student_responses')
+      .select('is_correct, flagged, answer_value, question_type, updated_at, created_at, metadata').eq('user_id', userId), 'id', 'respostas do aluno');
     const resp = (!error && Array.isArray(rows)) ? rows : [];
     // Conjunto de questões atuais — ignora respostas órfãs (questões que
     // mudaram de id / foram removidas), igual ao Desempenho do aluno.
-    await ensureFalconValidItems();
+    try{
+      if(error) throw error;
+      await ensureFalconValidItems();
+    }catch(e){
+      console.warn('[ficha do aluno]', e.message || e);
+      statsEl.innerHTML = '<p class="dash-ped-empty" style="grid-column:1/-1">Não foi possível carregar os números agora. Feche e abra de novo.</p>';
+      return;
+    }
     // Mapa item_id → resposta do aluno (pro "Desempenho por questão")
     _fuActiveUserId = userId;
     _fuRespByItem = {};
@@ -49096,7 +49030,7 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
         });
         // Média via question_stats — preenche cada barra "Média"
         const fillMedia = (items, key) => {
-          window._sb.schema('aluno').rpc('question_stats', { p_item_ids: items }).then(({ data }) => {
+          _fetchAllRowsAdm(() => window._sb.schema('aluno').rpc('question_stats', { p_item_ids: items }), 'item_id', 'question_stats').then(({ data }) => {
             let tot = 0, cor = 0;
             (data || []).forEach(r => { if(r){ tot += Number(r.total)||0; cor += Number(r.correct)||0; } });
             const pct = tot ? Math.round(cor / tot * 100) : null;
@@ -49302,7 +49236,7 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
 
       // 2) Média dos usuários (RPC) — preenche as células quando chegar, sem
       //    travar a exibição da tabela.
-      window._sb.schema('aluno').rpc('question_stats', { p_item_ids: items.map(i => i.itemId) })
+      _fetchAllRowsAdm(() => window._sb.schema('aluno').rpc('question_stats', { p_item_ids: items.map(i => i.itemId) }), 'item_id', 'question_stats')
         .then(({ data, error }) => {
           if(error){ console.warn('[fuq question_stats]', error.message); }
           const byId = {};
@@ -51897,9 +51831,9 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
     if(window._demoActive) return;   // demo: envios ficam só na memória
     if(!window._sb) return;
     try {
-      const { data, error } = await crm().from('automacao_envios')
+      const { data, error } = await _fetchAllRowsAdm(() => crm().from('automacao_envios')
         .select('id, automacao_id, client_id, canal, status, enviado_em')
-        .order('enviado_em', { ascending: false }).limit(5000);
+        .order('enviado_em', { ascending: false }), 'id', 'automacao_envios');
       automacaoEnviosCache = error ? [] : (data || []);
     } catch(_){ automacaoEnviosCache = []; }
   }
@@ -57630,8 +57564,8 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
   }
 
   async function loadMockExamQuestions(){
-    const { data, error } = await conteudo()
-      .from('mock_exam_questions').select('*').order('ordem');
+    const { data, error } = await _fetchAllRowsAdm(() => conteudo()
+      .from('mock_exam_questions').select('*').order('ordem'), ['mock_exam_id', 'question_id'], 'mock_exam_questions');
     if(error){
       console.error('loadMockExamQuestions:', error);
       mockExamQuestionsCache = [];
@@ -60037,10 +59971,10 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
           const keyBool = tf && tf.key === true;
           const correctValue = keyBool ? 'Certo' : 'Errado';
           // Busca todas as respostas dessa questão pra recompor correct uma por uma
-          const respR = await aSb.from('simulado_responses')
+          const respR = await _fetchAllRowsAdm(() => aSb.from('simulado_responses')
             .select('id, answer_value, selected')
             .eq('simulado_id', simId)
-            .eq('item_id', itemIdStr);
+            .eq('item_id', itemIdStr), 'id', 'simulado: respostas do item');
           if(respR.error) throw respR.error;
           const responses = respR.data || [];
           // UPDATE em lote: agrupa por correct/incorrect
@@ -60066,9 +60000,9 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
       // que têm tentativas neste simulado. Mais simples = re-agrega tudo.
       // (Otimização: só recompute users afetados; mas pra escala atual <100,
       // recompute total é mais simples e robusto.)
-      const allRespR = await aSb.from('simulado_responses')
+      const allRespR = await _fetchAllRowsAdm(() => aSb.from('simulado_responses')
         .select('user_id, attempt_number, correct')
-        .eq('simulado_id', simId);
+        .eq('simulado_id', simId), 'id', 'simulado: todas as respostas');
       if(allRespR.error) throw allRespR.error;
       const byUserAttempt = {};
       (allRespR.data || []).forEach(x => {
@@ -60098,10 +60032,10 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
         const tf = (tfItemsCache || []).find(t => String(t.id) === String(r.item_id));
         const keyBool = tf && tf.key === true;
         const correctValue = keyBool ? 'Certo' : 'Errado';
-        const respR2 = await aSb.from('simulado_responses')
+        const respR2 = await _fetchAllRowsAdm(() => aSb.from('simulado_responses')
           .select('answer_value, selected, correct')
           .eq('simulado_id', simId)
-          .eq('item_id', String(r.item_id));
+          .eq('item_id', String(r.item_id)), 'id', 'simulado: respostas do item');
         if(!respR2.error){
           const arr = respR2.data || [];
           r.total = arr.length;
@@ -60142,12 +60076,12 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
     try{
       const aSb = window._sb.schema('aluno');
       const [attemptsR, responsesR] = await Promise.all([
-        aSb.from('simulado_attempts')
+        _fetchAllRowsAdm(() => aSb.from('simulado_attempts')
           .select('user_id, score, total, pct, attempt_number, submitted_at')
-          .eq('simulado_id', simuladoId),
-        aSb.from('simulado_responses')
+          .eq('simulado_id', simuladoId), 'id', 'simulado: tentativas'),
+        _fetchAllRowsAdm(() => aSb.from('simulado_responses')
           .select('user_id, item_id, correct, attempt_number')
-          .eq('simulado_id', simuladoId)
+          .eq('simulado_id', simuladoId), 'id', 'simulado: respostas')
       ]);
       if(attemptsR.error){ throw attemptsR.error; }
       if(responsesR.error){ throw responsesR.error; }
@@ -63203,8 +63137,8 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
     _visFunilPedido = true;
     try{
       const desde = new Date(Date.now() - 30 * 86400 * 1000).toISOString();
-      const { data, error } = await crm().from('web_events').select('visitor_id, event_type, meta, created_at')
-        .like('event_type', 'vis_%').gte('created_at', desde).order('created_at', { ascending: false }).limit(20000);
+      const { data, error } = await _fetchAllRowsAdm(() => crm().from('web_events').select('visitor_id, event_type, meta, created_at')
+        .like('event_type', 'vis_%').gte('created_at', desde).order('created_at', { ascending: false }), 'id', 'visitantes');
       if(error) throw error;
       const evs = data || [];
       const quem = e => String((e.meta && e.meta.visitante) || e.visitor_id || '');
@@ -75338,8 +75272,8 @@ No primeiro acesso, a plataforma vai pedir para você criar a sua senha nova.`;
     if(!currentItemIds || !currentItemIds.length) return 0;
     let blocks = [];
     try{
-      const { data, error } = await conteudo().from('unit_blocks')
-        .select('id, type, content').in('type', ['objective_questions','quiz']);
+      const { data, error } = await _fetchAllRowsAdm(() => conteudo().from('unit_blocks')
+        .select('id, type, content').in('type', ['objective_questions','quiz']), 'id', 'grupos iguais noutros blocos');
       if(error){ console.warn('[freeze] load', error.message); return 0; }
       blocks = data || [];
     }catch(e){ console.warn('[freeze] ex', e); return 0; }
