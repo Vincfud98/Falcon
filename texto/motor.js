@@ -27,6 +27,8 @@ const TX = new Set(['text', 'keypoints']), NAP = new Set(['image', 'video', 'gal
 const campo = (b, k) => b[k] != null ? b[k] : (b.content && b.content[k]);
 const semFim = s => limpa(s).replace(/[.\s]+$/, '');
 let API = {}; const drive = u => API.imagem ? API.imagem(u) : (u || '');
+// "11 de dezembro de 2026", para o comentário que traz a data por extenso
+const porExtenso = ts => { const d = new Date(ts); return isNaN(d) ? '' : (d.getDate() === 1 ? '1º' : d.getDate()) + ' de ' + d.toLocaleDateString('pt-BR', { month: 'long' }) + ' de ' + d.getFullYear(); };
 const dataHora = ts => { try{ const d = new Date(ts); return isNaN(d) ? ['', ''] : [d.toLocaleDateString('pt-BR'), d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })]; }catch(_){ return ['', '']; } };
 const temTexto = b => b.type === 'keypoints' ? (b.items || []).some(i => limpa(i.body || i.title)) : (b.paragraphs || []).some(p => limpa(p.content)) || !!limpa(b.html);
 
@@ -77,7 +79,7 @@ function notas(raiz, unit, op){
     const cit = n.quote ? grifaCitacao(par, n.quote) : null, [data, hora] = dataHora(n.createdAt); k++;
     let alvo = cit ? cit : par.querySelector('p,ul,ol,table'); while(alvo && alvo.parentElement !== par) alvo = alvo.parentElement; if(!alvo) alvo = par.lastElementChild || par;
     const txt = String(n.body).trim(), usado = soma.get(alvo) || 0, largo = par.matches('.tx-kp-i') || alvo.matches('table,.tx-cx,.tx-larga') || txt.length > 320 || usado + txt.length > 420; soma.set(alvo, usado + (largo ? 0 : txt.length + 60));
-    const cx = raiz.ownerDocument.createElement('div'); cx.innerHTML = op.nota({ data, hora, dia: data, autor: op.autor, texto: txt, n: k, largo }); const el = cx.firstElementChild; if(largo) el.classList.add('lg');
+    const cx = raiz.ownerDocument.createElement('div'); cx.innerHTML = op.nota({ data, hora, dia: data, extenso: porExtenso(n.createdAt), autor: op.autor, texto: txt, n: k, largo }); const el = cx.firstElementChild; if(largo) el.classList.add('lg');
     if(largo) alvo.after(el); else alvo.before(el); }); }
 function grifaCitacao(par, citacao){
   const q = String(citacao).replace(/\s+/g, ' ').trim(); if(q.length < 2) return null; const w = document.createTreeWalker(par, 4, { acceptNode: x => x.parentElement.closest('.tx-nota,.katex') ? 2 : 1 }), nos = []; let full = '', mapa = [];

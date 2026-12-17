@@ -1,10 +1,9 @@
 // Direito Internacional Público: o tratado (moldura, fita, lacre de cera, artigos numerados).
 const V = new URL(import.meta.url).search;
 const { IMG, esc, fonte, f1, LOGO, marcaFalcon, OC, OCF, endereco } = await import('./base.js' + V), { secs, com, romano, vira, lacre } = await import('./pecas.js' + V);
-// o comentário é uma declaração interpretativa anexa ao tratado, com a obreia (o selo de papel recortado)
-const OB = (() => { let d = ''; for(let i = 0; i < 28; i++){ const a = i * Math.PI / 14, R = i % 2 ? 4 : 4.7; d += (i ? 'L' : 'M') + f1(R * 10 * Math.cos(a)) / 10 + ' ' + f1(R * 10 * Math.sin(a)) / 10; } return `<svg class="ob" viewBox="-5 -5 10 10"><path d="${d}Z" fill="#8e1f1b"/><circle r="3.1" fill="none" stroke="#e7b3a8" stroke-width=".22"/><g transform="scale(.0092) translate(-300 -300)" fill="#f3d9d1">${LOGO.replace(/<\/?svg[^>]*>/g, '')}</g></svg>`; })();
-const nota = n => `<aside class="tx-nota">${OB}<b>Declaração</b><i>${esc(n.data)}</i><span>${esc(n.texto)}</span></aside>`;
-const CSS_NOTA = `.tx-nota{width:46mm;border:0;border-top:.3mm solid #1f3350;border-bottom:.3mm solid #1f3350;padding:2mm 0 2mm;font:italic 400 10.4pt/1.32 'EB Garamond',serif;color:#1c2330;text-align:center}.tx-nota b{display:block;font:500 10.4pt/1.1 'Cormorant SC',serif;letter-spacing:.1em;color:#1f3350}.tx-nota i{font:italic 400 8.4pt/1.3 'EB Garamond';color:#7d5a2c;margin:0 0 1mm}.tx-nota .ob{display:block;width:9mm;height:9mm;margin:-6.4mm auto .8mm}.tx-nota{margin-top:5mm}.tx-nota.lg{width:auto;margin:7mm 12mm 5mm}.tx-mk{border-color:#1f3350}`;
+// o comentário é uma reserva ao tratado: o número à esquerda, a data por extenso no canto direito
+const nota = n => `<aside class="tx-nota"><b>Reserva nº ${n.n}</b><i>Em ${esc(n.extenso)}:</i><span>${esc(n.texto)}</span></aside>`;
+const CSS_NOTA = `.tx-nota{width:62.4mm;border:0;padding:1.6mm 0 0;font:400 9.8pt/1.34 'EB Garamond',serif;color:#1c2330;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;column-gap:2mm}.tx-nota::before{content:'';position:absolute;left:0;top:0;width:16mm;border-top:.3mm solid #1f3350}.tx-nota b{font:500 10.6pt/1.2 'Cormorant SC',serif;letter-spacing:.06em;color:#1f3350;white-space:nowrap}.tx-nota i{font:italic 400 8.8pt/1.2 'EB Garamond',serif;color:${OC};margin:0;white-space:nowrap}.tx-nota span{flex:0 0 100%;margin-top:.6mm}.tx-nota.lg{width:auto}.tx-mk{border-color:#1f3350}`;
 const FI = '#1f3350', BO = '#1f3350';
 export default u => ({ fontes: [fonte('family=Cormorant+SC:wght@400;500&family=Cedarville+Cursive')], nota, css: `
 .pg-n{font:400 11pt 'Cormorant Garamond',serif;color:#1f3350;top:281.4mm;right:24mm;}

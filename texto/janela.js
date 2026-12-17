@@ -31,10 +31,10 @@ export function abrir(op){
     '<div class="tbx-pe"><p data-diz></p><button type="button" class="btn-primary" data-vai>Baixar</button></div></div></div>';
   document.body.appendChild(el); const $ = s => el.querySelector(s), diz = t => { $('[data-diz]').textContent = t; };
   const padrao = 'Seus grifos, comentários e o Caderno vão junto. Na janela que abrir, escolha "Salvar como PDF".' + (op.admin ? ' Por enquanto, só os administradores veem esta escolha.' : '');
-  import('./motor.js' + V).then(M => { const n = M.miniatura(op.materia, op.modulo); $('[data-mini="capa"]').src = RAIZ + 'img/mini-' + n + '-capa.jpg'; $('[data-mini="folha"]').src = RAIZ + 'img/mini-' + n + '-folha.jpg'; }).catch(() => {});
+  import('./motor.js' + V).then(M => { const n = M.miniatura(op.materia, op.modulo); $('[data-mini="capa"]').src = RAIZ + 'img/mini-' + n + '-capa.jpg' + V; $('[data-mini="folha"]').src = RAIZ + 'img/mini-' + n + '-folha.jpg' + V; }).catch(() => {});
   const pinta = () => { el.querySelectorAll('[data-modo]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.modo === escolha.modo))); $('[data-so-limpo]').hidden = escolha.modo !== 'limpo';
     const marca = (n, v) => el.querySelectorAll('[data-' + n + ']').forEach(b => { const s = b.dataset[n] === v; b.classList.toggle('is-active', s); b.setAttribute('aria-checked', String(s)); }); marca('capa', escolha.capa); marca('versao', escolha.equipe ? 'equipe' : 'aluno');
-    $('[data-mini="limpo"]').src = RAIZ + 'img/mini-limpo-' + escolha.capa + '.jpg'; $('[data-mini="limpo-folha"]').src = RAIZ + 'img/mini-limpo-folha.jpg';
+    $('[data-mini="limpo"]').src = RAIZ + 'img/mini-limpo-' + escolha.capa + '.jpg' + V; $('[data-mini="limpo-folha"]').src = RAIZ + 'img/mini-limpo-folha.jpg' + V;
     const dv = $('[data-diz-versao]'); if(dv) dv.textContent = escolha.equipe ? 'Com as imagens e "Grupo Ubique · cópia da equipe" no lugar do CPF.' : 'Como o aluno vai receber: com o CPF, e as figuras viram uma linha que leva à plataforma.'; };
   const fecha = () => { document.removeEventListener('keydown', tecla); el.classList.remove('active'); setTimeout(() => el.remove(), 250); }, tecla = e => { if(e.key === 'Escape') fecha(); };
   document.addEventListener('keydown', tecla); pinta(); diz(padrao); requestAnimationFrame(() => el.classList.add('active')); $('[data-modo="' + escolha.modo + '"]').focus({ preventScroll: true });
