@@ -131,6 +131,7 @@ export const BASE = `
 /* o texto: o título do parágrafo na margem esquerda; à direita, vai até o fim da folha */
 .tx-c{padding:0 .3mm 0 31mm}.tb-paragraph{position:relative;margin:0 0 3.4mm}.tb-section-title{font:500 13pt/1.25 'Cormorant Garamond',serif;margin:4mm 0 2mm}
 .tb-para-title{position:absolute;left:-31mm;top:.5mm;width:27mm;margin:0;text-align:right;font:500 7.6pt/1.36 Outfit,Arial,sans-serif;color:#9a7548;-webkit-hyphens:none;hyphens:none}
+.tb-para-title.tx-int{position:static;width:auto;margin:5mm 0 2mm;text-align:left;font-size:12.4pt;line-height:1.28}.tb-para-title.tx-int::before{content:none}.tx-sub+.tx-c>.tx-int:first-child{margin-top:0}
 .tb-para-desc{display:none}
 .just .tx-c p,.just .tx-c li,.just .tx-c .tx-solto{text-align:justify;-webkit-hyphens:auto;hyphens:auto;hyphenate-limit-chars:6 3 3}
 /* resumo */

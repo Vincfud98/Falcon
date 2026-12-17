@@ -122,12 +122,17 @@ async function conteudo(unit, S, op, t){
     const origem = location.origin + location.pathname.replace(/[^/]*$/, ''), link = b => { try{ const h = window._blocoHref ? window._blocoHref(unit.id, null, b.id) : ''; return h ? origem + h : ''; }catch(_){ return ''; } };
     S.forEach(s => { let h = ''; s.blocos.forEach(b => { const r = TX.has(b.type) && doBloco(b);
         if(b.type === 'keypoints' && r) h += '<section class="tx-kp"><h3 class="tx-kp-t">' + (t.kpt || 'UbiResumo') + '</h3>' + (b.intro ? '<p>' + esc(limpa(b.intro)) + '</p>' : '') + r.firstElementChild.innerHTML + '</section>';
-        else if(b.type === 'text' && r){ const ti = limpa(b.title), igual = !ti || ti === s.titulo || ti === s.nome, corpo = r.firstElementChild; if(t.capit){ const p = corpo.querySelector(':scope>.tb-paragraph:first-child>p'); if(p && p.textContent.length > 170 && /^[\s“"'(]*[A-Za-zÀ-ú]/.test(p.textContent)) p.classList.add('capit'); }
+        else if(b.type === 'text' && r){ const ti = limpa(b.title), igual = !ti || ti === s.titulo || ti === s.nome, corpo = r.firstElementChild; intertitulos(corpo); if(t.capit){ const p = corpo.querySelector(':scope>.tb-paragraph:first-child>p,:scope>.tx-int:first-child+.tb-paragraph>p'); if(p && p.textContent.length > 170 && /^[\s“"'(]*[A-Za-zÀ-ú]/.test(p.textContent)) p.classList.add('capit'); }
           h += (igual ? '' : '<h3 class="tx-sub">' + esc(ti).replace(/^([\d.]+)\s/, '<span>$1</span> ') + '</h3>') + '<div class="tx-c"' + (corpo.lang ? ' lang="' + esc(corpo.lang) + '"' : '') + '>' + corpo.innerHTML + '</div>'; }
         else h += naPlataforma(b, link(b), op, conta, t); });
       s.html = h; });
     return { mat }; }
   finally{ cx.remove(); } }
+
+// parágrafo que só tem título ("1.1. A crise financeira…") é o subtítulo dos seguintes: vai na coluna do texto, não na margem, onde ficaria por cima do título do parágrafo de baixo
+function intertitulos(corpo){ corpo.querySelectorAll(':scope>.tb-paragraph').forEach(p => { const h = p.querySelector(':scope>.tb-para-title'); if(!h) return; const resto = [...p.childNodes].filter(x => x !== h);
+  if(resto.some(x => (x.nodeType !== 1 || !x.matches('.tx-nota')) && (limpa(x.textContent) || (x.nodeType === 1 && (x.matches('img,table,hr') || x.querySelector('img,table,svg')))))) return;
+  h.classList.add('tx-int'); h.innerHTML = h.innerHTML.replace(/^\s*(\d[\d.]*)\s/, '<span>$1</span> '); p.replaceWith(h, ...resto.filter(x => x.nodeType === 1 && x.matches('.tx-nota'))); }); }
 
 // o caderno do aluno nesta unidade, como foi escrito
 function caderno(unit){
