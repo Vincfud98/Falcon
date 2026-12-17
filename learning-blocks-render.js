@@ -1863,12 +1863,16 @@
       return m ? { bloco: m[1], paragrafo: m[2] } : null;
     },
     // Tópicos de um bloco de gramática, na ordem do bloco: os parágrafos com título, menos o resumo
-    // (marcado pela explicação gerada). Bloco escrito só com subtítulos: os subtítulos.
-    topicosGramatica: function(content){
+    // (marcado pela explicação gerada). Bloco escrito só com subtítulos: os subtítulos. Bloco de um
+    // tópico só (o título do bloco é o tópico, como "1.1. A palavra e suas partes", e os parágrafos
+    // não têm título): o próprio bloco, com o título dele.
+    topicosGramatica: function(content, tituloBloco){
       const pars = (content && Array.isArray(content.paragraphs)) ? content.paragraphs : [];
       const comTitulo = function(p){ return p && p.id != null && String(p.title || '').trim(); };
       let lista = pars.filter(function(p){ return comTitulo(p) && p.kind !== 'subtitle' && !p.resumo; });
       if(!lista.length) lista = pars.filter(function(p){ return comTitulo(p) && p.kind === 'subtitle'; });
+      const tb = String(tituloBloco == null ? '' : tituloBloco).trim();
+      if(!lista.length && tb && pars.length && pars[0] && pars[0].id != null) return [{ pid: String(pars[0].id), titulo: tb }];
       return lista.map(function(p){ return { pid: String(p.id), titulo: String(p.title).trim() }; });
     },
     // Texto da atividade (o texto da questão, como na prova): content.texto = { titulo, paragrafos,
