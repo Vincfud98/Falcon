@@ -74443,6 +74443,24 @@ No primeiro acesso, a plataforma vai pedir para você criar a sua senha nova.`;
     const hex = b.map(function(x){ return x.toString(16).padStart(2, '0'); }).join('');
     return hex.slice(0,8)+'-'+hex.slice(8,12)+'-'+hex.slice(12,16)+'-'+hex.slice(16,20)+'-'+hex.slice(20,32);
   }
+  // a matéria da unidade direto do banco (unidade → capítulo → módulo), para a unidade que a página ainda não carregou
+  async function _ueSubjectIdOfUnitDb(unitId){
+    try{
+      const C = window._sb && window._sb.schema('conteudo'); if(!C) return null;
+      const u = await C.from('units').select('course_chapter_id,chapter_id,module_id').eq('id', unitId).maybeSingle();
+      if(u.error || !u.data) return null;
+      let modId = u.data.module_id;
+      const chId = u.data.course_chapter_id != null ? u.data.course_chapter_id : u.data.chapter_id;
+      if(modId == null && chId != null){
+        const ch = await C.from('course_chapters').select('module_id').eq('id', chId).maybeSingle();
+        if(ch.error || !ch.data) return null;
+        modId = ch.data.module_id;
+      }
+      if(modId == null) return null;
+      const m = await C.from('modules').select('subject_id').eq('id', modId).maybeSingle();
+      return (!m.error && m.data && m.data.subject_id != null) ? m.data.subject_id : null;
+    }catch(_){ return null; }
+  }
   function _ueSubjectIdOfUnit(unitId){
     try{
       const u = (UbiqueStore.units.list() || []).find(function(x){ return String(x.id) === String(unitId); });
@@ -75869,8 +75887,19 @@ No primeiro acesso, a plataforma vai pedir para você criar a sua senha nova.`;
 
     // subjectId: derivado do contexto (unidade ou seleção do modal de questão).
     let subjectId = null;
-    if(target === 'unit' && ret){ const blk = _ueGetBlock(ret.bid); if(blk) subjectId = _ueSubjectIdOfUnit(blk.unit_id); }
+    if(target === 'unit' && ret){
+      const blk = _ueGetBlock(ret.bid);
+      if(blk) subjectId = _ueSubjectIdOfUnit(blk.unit_id);
+      // A unidade criada há pouco (por script ou em outra aba) ainda não está na memória da página: pergunta ao banco.
+      // Sem isto, 482 itens Ubique de Português entraram SEM matéria (18/12/2026) e não apareciam no Banco por matéria.
+      if(blk && subjectId == null) subjectId = await _ueSubjectIdOfUnitDb(blk.unit_id);
+    }
     if(subjectId == null) subjectId = modalSelectedSubjectId || _qPrimarySubjectId();
+    // Questão sem matéria não aparece no filtro do Banco nem nas estatísticas: para ANTES de gravar
+    if(subjectId == null){
+      show('<span style="color:var(--red)">Não achei a matéria destas questões. Abra a importação de dentro de uma unidade (ou escolha a matéria no modal de questão) e tente de novo. Nada foi gravado.</span>', false);
+      return;
+    }
 
     // Concurso de cada grupo (e de cada discursiva com concurso próprio), resolvido
     // ANTES de gravar qualquer coisa: um erro aqui não deixa importação pela metade.
