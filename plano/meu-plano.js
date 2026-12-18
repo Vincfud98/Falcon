@@ -368,7 +368,11 @@
     const res = PE.diagSoma(a, ts);
     let h = '<div class="ini-card pe-diag"><div class="ini-card-h">Diagnóstico<span class="ini-hint">' + ok + ' de ' + ts.length + ' temas feitos</span></div>' +
       '<p class="pe-lead" style="margin:0 0 .7rem;font-size:.86rem">As primeiras tarefas de cada matéria: ' + itens + ' itens de provas passadas, até 35 por tema, sem estudar antes. ' + (a.banco ? 'As questões que você já respondeu na Falcon contam e não se repetem. ' : '') + 'O resultado mostra onde você já está bem e onde o plano deve pôr mais tempo.</p>' +
-      '<div class="pe-diag-m">' + mats.map(function(s){ const r = res[PE.SIG[s] || s]; return '<span class="pe-chip"><span class="sw" style="background:' + PE.COR[s] + '"></span>' + s + (r ? ' · ' + Math.round(r.a / r.n * 100) + '%' : '') + '</span>'; }).join('') + '</div>';
+      // cada matéria diz quantos temas já fez; o % é de acerto, não de quanto falta (a turma lia "GEO · 100%" como "GEO terminada")
+      '<div class="pe-diag-m">' + mats.map(function(s){
+        const r = res[PE.SIG[s] || s], doS = ts.filter(function(t){ return t.sig === s; }), okS = doS.filter(function(t){ return PE.diagFeito(a, t); }).length;
+        return '<span class="pe-chip"><span class="sw" style="background:' + PE.COR[s] + '"></span>' + s + ' · ' + okS + ' de ' + doS.length + (doS.length === 1 ? ' tema' : ' temas') + (r ? ' · ' + Math.round(r.a / r.n * 100) + '% de acerto' : '') + '</span>';
+      }).join('') + '</div>';
     if(pm) return h + diagMaterias(a, pm) + '</div>';
     if(a.diagAplicado) h += '<p class="pe-mini" style="margin:.8rem 0 0">Plano atualizado com os seus acertos em ' + PE.dataCurta(a.diagAplicado) + '. Os pesos das matérias já usam o diagnóstico.</p>';
     else h += '<div class="pe-acts" style="margin-top:.9rem"><button class="btn-primary pe-sm" data-acao="diagAplica"' + (pronto ? '' : ' disabled') + '>Atualizar o plano com os meus dados</button>' + (pronto ? '' : '<span class="pe-mini" style="align-self:center">O botão acende quando todos os temas estiverem feitos. Contam as questões que você responde no Banco e nas unidades.</span>') + '</div>';
@@ -380,7 +384,9 @@
   function diagMaterias(a, pm){
     const c = (PE.ADM.t2Limites || {}).calma || 60;
     return (pm.prontas.length ? '<div class="pe-acts" style="margin-top:.9rem"><button class="btn-primary pe-sm" data-acao="diagMaterias">Atualizar o plano com o meu resultado</button><span class="pe-mini" style="align-self:center">Teste pronto em ' + esc(nomesMat(pm.prontas)) + '.</span></div>' : '') +
-      '<p class="pe-mini" style="margin:.8rem 0 0">' + (pm.aplicadas.length ? 'O resultado de ' + esc(nomesMat(pm.aplicadas)) + ' já está no plano. ' : '') + (pm.faltam.length ? 'Quando você terminar os temas de uma matéria, o botão aparece: o tema com menos de ' + c + '% de acerto volta para a leitura, e os outros ficam na revisão.' : '') + '</p>';
+      '<p class="pe-mini" style="margin:.8rem 0 0">' + (pm.aplicadas.length ? 'O resultado de ' + esc(nomesMat(pm.aplicadas)) + ' já está no plano. ' : '') + (pm.faltam.length ? (pm.porPeso
+        ? 'Quando você terminar os temas de uma matéria, o botão aparece para ela, sem esperar as outras: os seus acertos entram no peso que a matéria tem no plano. Contam as questões que você responde no Banco e nas unidades.'
+        : 'Quando você terminar os temas de uma matéria, o botão aparece: o tema com menos de ' + c + '% de acerto volta para a leitura, e os outros ficam na revisão.') : '') + '</p>';
   }
   // o aviso na Rotina, no dia em que o teste de uma matéria fica pronto
   PE.diagAviso = function(a, P){
@@ -389,6 +395,14 @@
   };
   PE.ACOES.diagMaterias = function(){
     const a = PE.A(), pm = PE.diagPorMateria(a, PE.P); if(!pm || !pm.prontas.length) return;
+    if(pm.porPeso){
+      // quem fez a prova: o acerto da matéria entra no peso dela; as outras continuam esperando o próprio diagnóstico
+      const soma = PE.diagSoma(a), dr = Object.assign({}, a.diagRes), dm = Object.assign({}, a.diagMats);
+      pm.prontas.forEach(function(s){ const sg = PE.SIG[s] || s; if(soma[sg]) dr[sg] = soma[sg]; dm[s] = PE.HOJE; });
+      a.diagRes = dr; a.diagMats = dm; a.diagAplicado = PE.HOJE;
+      PE.recalcular('O plano usou o seu diagnóstico de ' + nomesMat(pm.prontas) + ': o peso ' + (pm.prontas.length > 1 ? 'dessas matérias' : 'da matéria') + ' agora leva em conta os seus acertos.'); window.scrollTo(0, 0);
+      return;
+    }
     const v = PE.diagAplicaMaterias(a, pm.prontas), n = v.length;
     PE.recalcular('O plano usou o seu teste de ' + nomesMat(pm.prontas) + (n ? ': ' + (n === 1 ? 'volta para a leitura ' + v[0] : 'voltam para a leitura ' + (n > 4 ? n + ' temas, entre eles ' + emLista(v.slice(0, 3)) : emLista(v))) : ': você foi bem em todos os temas, e eles ficam só na revisão') + '.'); window.scrollTo(0, 0);
   };
@@ -640,7 +654,8 @@
       const ls = g.linhas || [], un = g.tipo === 'unidade';
       const lista = ls.length ? '<ul class="pe-un-l">' + ls.map(function(l){ return linha(l, !un && !!opt.passos); }).join('') + '</ul>' : '';
       if(un) return '<div class="pe-un' + (j ? ' segue' : '') + '"><div class="pe-un-h">' + (opt.semBol ? '' : PE.bolinha(g.sig)) + '<b>' + esc(g.titulo) + '</b>' + PE.botaoUnidade(g) + '</div>' + lista + '</div>';
-      return '<div class="pe-it' + (j ? ' segue' : '') + (ls.length ? ' com-passos' : '') + '">' + ico(g.tipo) + '<div><div class="tt">' + esc(g.titulo) + '</div>' + (g.det ? '<div class="dt">' + esc(g.det) + '</div>' : '') + PE.edLinha(g) + lista + '</div></div>';
+      return '<div class="pe-it' + (j ? ' segue' : '') + (ls.length ? ' com-passos' : '') + '">' + ico(g.tipo) + '<div><div class="tt">' + esc(g.titulo) + '</div>' + (g.det ? '<div class="dt">' + esc(g.det) + '</div>' : '') + PE.edLinha(g) + lista +
+        (g.banco ? '<div style="margin-top:.45rem"><a class="pe-abrir-un" href="' + esc(g.banco) + '" target="_blank" rel="noopener" title="abre o Banco de questões numa aba nova, já com o tema, só os itens de prova que você ainda não respondeu e a quantidade de hoje">' + ABRIR + 'Abrir no Banco</a></div>' : '') + '</div></div>';
     }).join('');
   };
   // ════════ v6 (retorno 5): o plano com prazo, as temporadas com estratégia e o Período de estudo ════════

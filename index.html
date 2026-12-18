@@ -54902,6 +54902,9 @@ function resolveBankGroup(questionId, itemIds, commentChoice){
         anulada: !!(t.anulada || q.anulada),
         // tags do item + as da questão-mãe (a tag do grupo vale para todos os itens dele)
         tags: _tagNomes((idx.tagIdsByItem.get(String(t.id)) || []).concat(idx.tagIdsByQuestion.get(String(q.id)) || [])), topics: [],
+        // a matéria do PRÓPRIO item (tf_items.subject_id): o filtro do Banco por matéria e tópico usa esta, e não a da
+        // unidade em que ele aparece nem a da questão-mãe (18/12/2026: itens de HB dentro de uma discursiva de Direito)
+        _itemSubj: (t.subject_id != null && String(t.subject_id) !== '') ? String(t.subject_id) : null,
       };
     });
   }
@@ -73477,6 +73480,7 @@ function _bankApplyFilters(items, f, opts){
   //  - "vincular um nó cobre tudo abaixo dele" (nó + descendentes).
   const _selNodes = [];
   const _matInteiraSubj = new Set();   // matérias marcadas SEM ramo: a matéria inteira
+  const _noMat = {};                   // nó escolhido → matéria (subjects.id) em que ele foi escolhido
   (f.materias || []).forEach(function(mid){
     // Subtópico afunila: tópico com subtópico marcado vale só pelos subtópicos.
     const _sbs = (f.msubs && f.msubs[mid]) || [];
@@ -73490,7 +73494,8 @@ function _bankApplyFilters(items, f, opts){
       return !_filhosNoEdital(t).some(function(s){ return _sbsSet.has(String(s.id)); });
     });
     const subs = _tps.concat(_sbs);
-    if(subs.length){ subs.forEach(function(n){ _selNodes.push(n); }); }
+    const _sidM = _bankSubjectIdOfMateria(mid);
+    if(subs.length){ subs.forEach(function(n){ _selNodes.push(n); if(_sidM != null) _noMat[String(n)] = String(_sidM); }); }
     // Mesma razão da matéria TRAVADA: quando o recorte de unidades já restringe
     // (aba Estrutura), aplicar o nó-matéria por cima descartaria as questões da
     // unidade cujo vínculo com o edital não existe — o aluno pediu a unidade,
@@ -73503,7 +73508,42 @@ function _bankApplyFilters(items, f, opts){
   });
   if(_selNodes.length){
     const descSet = new Set();
-    _selNodes.forEach(function(n){ _bankEditalDescendants(n).forEach(function(d){ descSet.add(d); }); });
+    // SÓ A MATÉRIA ESCOLHIDA (dono, 18/12/2026: "tem que ser assim, se ele filtrou apenas Direito"): o tópico de uma
+    // matéria só traz questão DAQUELA matéria. Antes, a etiqueta bastava: 4 itens de História do Brasil herdaram o 6.3
+    // (Constituição) de uma unidade de Direito e apareciam no filtro de Direito Interno, e 120 itens de Política
+    // Internacional apareciam em tópicos de História do Brasil. descMat: tópico → matérias em que ele foi pedido.
+    const descMat = new Map(), descSemMat = new Set();
+    _selNodes.forEach(function(n){
+      const sm = _noMat[String(n)];
+      _bankEditalDescendants(n).forEach(function(d){
+        descSet.add(d);
+        if(!sm){ descSemMat.add(d); return; }      // matéria do nó desconhecida: vale como antes
+        if(!descMat.has(d)) descMat.set(d, new Set());
+        descMat.get(d).add(sm);
+      });
+    });
+    // a matéria da questão: a do próprio item (C/E); sem ela, a da questão (discursiva, múltipla escolha, só do banco,
+    // com as outras de question_subjects); sem nenhuma, a das unidades em que aparece. Vazio = não se sabe: não corta
+    const _qbS = (window._QBank && window._QBank.subjectsByQuestion) || {};
+    const _matsDe = function(q){
+      const o = new Set();
+      const add = function(v){ if(v != null && String(v) !== '') o.add(String(v)); };
+      if(q._itemSubj != null) add(q._itemSubj);
+      else if(q._soBanco) _bankItemSubjectIds(q).forEach(add);
+      else if(q.subject_id != null && String(q.subject_id) !== '') add(q.subject_id);
+      // a questão de duas matérias ([#36/2005] é HB e ECO) aparece nas duas (decisão do dono, 08/10)
+      const bq = q.bank_question_id != null ? String(q.bank_question_id) : null;
+      if(bq) (_qbS[bq] || []).forEach(add);
+      if(!o.size) _bankQuestionUnitIds(q).forEach(function(u){ const c = ctx[u]; if(c) add(c.subject_id); });
+      return o;
+    };
+    const _casa = function(d, mats){
+      if(!descSet.has(d)) return false;
+      const ms = descMat.get(d);
+      if(!ms || descSemMat.has(d) || !mats.size) return true;
+      for(const m of ms){ if(mats.has(m)) return true; }
+      return false;
+    };
     // A ETIQUETA (questoes.question_edital_topics): o vínculo direto que o
     // admin grava quando a questão entra numa unidade. Era IGNORADO aqui — o
     // filtro só aceitava o caminho indireto (unidade→edital_topic_units), e
@@ -73525,8 +73565,9 @@ function _bankApplyFilters(items, f, opts){
           for(let u = 0; u < _uids.length; u++){ const cu = ctx[_uids[u]]; if(cu && cu.subject_id != null && _matInteiraSubj.has(String(cu.subject_id))) return true; }
         }
       }
+      const _mq = _matsDe(q);
       // 1) Campo explícito (raro mas suportado)
-      if(q.edital_topic_id != null && descSet.has(String(q.edital_topic_id))) return true;
+      if(q.edital_topic_id != null && _casa(String(q.edital_topic_id), _mq)) return true;
       // 1.5) A etiqueta direta questão→tópico. descSet já contém o nó
       // escolhido + todos os descendentes (pai traz filhos; irmão não traz
       // irmão — a semântica que o produto quer).
@@ -73540,7 +73581,7 @@ function _bankApplyFilters(items, f, opts){
       const _direto = ehItemDeGrupo ? _tbi[String(q.id)] : _tbq[String(q.id)];
       if(_direto){
         for(let d = 0; d < _direto.length; d++){
-          if(descSet.has(_direto[d])) return true;
+          if(_casa(_direto[d], _mq)) return true;
         }
       }
       // Etiqueta própria DECIDE (decisão do dono, 07/11/2026): o vínculo da unidade é amplo
@@ -73555,7 +73596,7 @@ function _bankApplyFilters(items, f, opts){
         const c = ctx[unitIds[i]];
         if(!c) continue;
         for(let j = 0; j < c.edital_topic_ids.length; j++){
-          if(descSet.has(c.edital_topic_ids[j])) return true;
+          if(_casa(c.edital_topic_ids[j], _mq)) return true;
         }
       }
       return false;
@@ -95317,7 +95358,7 @@ window._newsLinkSync = function(){
    A página (plano-telas.js e plano.css) só é baixada por quem abre #/plano ou já tem um plano pedido: para essas pessoas,
    o plano aparece também no Início (o dia de hoje) e na Rotina (o calendário). */
 const PlanoPorta = (function(){
-  const V = '34';
+  const V = '35';
   let deQuem = null, resposta = null, arquivos = null;      // a resposta do servidor vale para uma conta
   function conta(){ return (window.Auth && Auth.getUser) ? Auth.getUser() : null; }
   function pode(){
@@ -95414,6 +95455,17 @@ const PlanoPorta = (function(){
         location.hash = '#/course?c=' + encodeURIComponent(c.id);
       },
       banco: function(){ return cursos.some(function(c){ return tem(c, 'temMateria'); }); },
+      // a tarefa do plano abre o Banco já filtrado (dono, 18/12/2026): o tema do edital pelo código (6.3), só itens de
+      // prova ainda não respondidos, n por vez, das provas mais recentes para as mais antigas
+      bancoTema: function(cod, n){
+        const aux = (typeof _bankPedidoAux === 'function') ? _bankPedidoAux('cacd') : null;
+        const ref = aux && aux.byCode[String(cod || '').trim()];
+        if(!ref || ref.depth < 1 || !(window.Router && Router.querystring)) return null;
+        const q = { mat: ref.root, exam: 'cacd', origem: 'past_exam', status: 'unanswered', applied: '1' };
+        if(ref.depth === 1) q.mt = ref.root + ':' + ref.id; else q.ms = ref.root + ':' + ref.id;
+        if(n > 0){ q.n = String(n); q.pri = 'rec'; }
+        return '#/banco/questions' + Router.querystring(q);
+      },
       flash: function(){ try{ const k = window.FlashcardsPage ? FlashcardsPage.kpis(FlashcardsPage.linhas()) : null; return k ? (k.hoje || 0) + (k.novos || 0) : null; }catch(e){ return null; } }
     }, ex ? { exemplo: ex, soLer: true, concluida: function(){ return false; }, mudou: function(){}, conta: function(){ return { id: 'exemplo:' + ex }; } } : null);
   }

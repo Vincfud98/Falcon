@@ -226,7 +226,22 @@
   // Aqui o resultado entra matéria por matéria: cada uma que fecha o teste já pode atualizar o plano, sem esperar as dos outros ciclos
   const temasTeste = function(a, V, s){ return (PE.MAC[s] || []).filter(function(m){ return m.itens && V.tema(s, m.c) > 0; }); };
   PE.diagPorMateria = function(a, P){
-    const V = PE.jaVisto(a); if(!V || V.como !== 'diag') return null;
+    const V = PE.jaVisto(a);
+    // quem fez a prova (sem marcar o que já tinha estudado) também atualiza matéria por matéria (dono, 18/12/2026: antes o
+    // botão só acendia com todas as matérias feitas, e quem ainda não tinha chegado a Português ficava parado). O resultado
+    // da matéria entra no peso dela (a.diagRes); a.diagMats guarda quais já entraram
+    if(!V && PE.temDiag(a)){
+      const F = (P || PE.P).filas || {}, dm = a.diagMats || null, o = { prontas: [], aplicadas: [], faltam: [], porPeso: true };
+      Object.keys(F).forEach(function(s){
+        if(s.charAt(0) === '_') return;
+        const ts = (F[s] || []).filter(function(t){ return t.tipo === 'diag'; }); if(!ts.length) return;
+        // o plano que já tinha usado o diagnóstico inteiro (antes desta mudança) conta como todas as matérias já usadas
+        if(dm ? dm[s] : a.diagAplicado){ o.aplicadas.push(s); return; }
+        o[ts.every(function(t){ return PE.diagFeito(a, t); }) ? 'prontas' : 'faltam'].push(s);
+      });
+      return o;
+    }
+    if(!V || V.como !== 'diag') return null;
     const dt = a.diagTema || {}, o = { prontas: [], aplicadas: [], faltam: [] };
     PE.MATS.forEach(function(s){
       if(!PE.noPlano0(a, s) || !V.tem(s)) return;
@@ -1878,11 +1893,20 @@
   };
 
   // ── textos das tarefas ──
+  // os itens da tarefa que caem neste pedaço do dia: [primeiro, último] (o "itens 1 a 7 de 35" do texto)
+  PE.faixaItens = function(it, tot){
+    const t = it.t; tot = tot == null ? t.itens || 0 : tot;
+    const i0 = Math.min(tot, Math.floor(it.de / (t.min || 1) * tot + 1e-6) + 1), i1 = it.ate >= t.min ? tot : Math.max(i0, Math.min(tot, Math.floor(it.ate / (t.min || 1) * tot + 1e-6)));
+    return [i0, i1];
+  };
+  // o Banco de questões já filtrado para a tarefa (dono, 18/12/2026): o tema do edital, só itens de prova ainda não
+  // respondidos, na quantidade que o plano pede para hoje. O endereço vem do app (ctx.bancoTema); fora dele, nada
+  PE.bancoTema = function(cod, n){ const c = window.PlanoDados && window.PlanoDados.ctx; try{ return c && typeof c.bancoTema === 'function' ? c.bancoTema(cod, n) : null; }catch(e){ return null; } };
   PE.diaDe = function(k, plano){ return (plano || PE.P).dias.find(function(d){ return d.data === k; }); };
   PE.textoItem = function(it){
     const t = it.t, a = PE.A(), r = a.ritmo;
     let titulo = '', det = '';
-    const faixa = function(tot){ const i0 = Math.min(tot, Math.floor(it.de / (t.min || 1) * tot + 1e-6) + 1), i1 = it.ate >= t.min ? tot : Math.max(i0, Math.min(tot, Math.floor(it.ate / (t.min || 1) * tot + 1e-6))); return i0 === 1 && i1 >= tot ? (tot === 1 ? 'o único item' : 'todos os ' + tot + ' itens') : i0 === i1 ? 'item ' + i0 + ' de ' + tot : 'itens ' + i0 + ' a ' + i1 + ' de ' + tot; };
+    const faixa = function(tot){ const f = PE.faixaItens(it, tot), i0 = f[0], i1 = f[1]; return i0 === 1 && i1 >= tot ? (tot === 1 ? 'o único item' : 'todos os ' + tot + ' itens') : i0 === i1 ? 'item ' + i0 + ' de ' + tot : 'itens ' + i0 + ' a ' + i1 + ' de ' + tot; };
     if(t.tipo === 'leitura'){ titulo = 'Ler ' + t.sig + ' ' + t.un + ' · ' + t.titulo; det = M.trechoLeitura(it, r, PE.rotLeitura(t)) + jeitoComo(t) + (PE.ehPrevista(t) ? ' (' + PE.avisoPrevista(t) + ')' : ''); }
     else if(t.tipo === 'questoes'){ titulo = 'Questões de ' + t.sig + ' ' + t.un + ' · ' + t.titulo; det = faixa(t.itens) + (PE.ehPrevista(t) ? ' (' + PE.avisoPrevista(t) + ')' : '') + (t.soProvas ? ' de provas anteriores (os inéditos entram na próxima temporada)' : '') + '; ler o comentário de cada erro'; }
     else if(t.tipo === 'brainstorm'){ titulo = 'Brainstorm da discursiva ' + t.cod + ' de ' + (t.sig === 'RED' ? 'Português' : t.sig); det = 'em ' + hm(t.min) + ': ler o comando e listar argumentos, exemplos e a ordem do texto, sem escrever; ' + (t.texto ? 'o texto vem logo depois' : (a._cortes || []).indexOf('brainstorm') >= 0 ? 'depois, compare com o padrão de resposta da prova' : 'o texto inteiro fica para a revisão'); }
@@ -1916,7 +1940,7 @@
     else if(t.tipo === 'revbloco'){ titulo = 'Revisão do fim do bloco · ' + t.titulo; det = (t.sessoes > 1 ? 'sessão ' + (it.parte || 1) + ' de ' + t.sessoes + ': ' : '') + 'siga a lista, na ordem'; }
     else if(t.tipo === 'revisao'){ titulo = 'Revisar ' + t.titulo; det = 'siga a lista, na ordem'; }
     else if(t.tipo === 'final'){ titulo = 'Revisão final de ' + t.titulo; det = 'siga a lista, na ordem'; }
-    else if(t.tipo === 'marco' && t.diagFim){ titulo = t.txt; det = 'com tudo feito, aperte "Atualizar o plano com os meus dados" no Meu plano'; }
+    else if(t.tipo === 'marco' && t.diagFim){ titulo = t.txt; det = 'com os temas desta matéria feitos, aperte "Atualizar o plano com o meu resultado" no Meu plano'; }
     else if(t.tipo === 'marco'){ titulo = t.txt; det = 'a seguir, a revisão do fim do bloco'; }
     if(it.partes > 1 && !t.sessoes) det += ' · dia ' + it.parte + ' de ' + it.partes;
     if(t.lembrete === 'qAntes' && !PE.ehPrevista(t) && (!it.parte || it.parte === 1)) det += '. Lembrete: antes de começar, passe os olhos nas questões da unidade, sem responder';
@@ -2053,8 +2077,9 @@
         return;
       }
       g = null;
-      const x = PE.textoItem(it);
-      out.push({ tipo: t.tipo, sig: t.sig, titulo: x.titulo, det: x.det, min: it.min, linhas: PE.roteiroItem ? PE.roteiroItem(it) : [], cap: t.cap, ed: t.ed, fonte: t.fonte, mod: t.mod, adiantou: !!it.adiantou });
+      const x = PE.textoItem(it), fx = t.tipo === 'diag' && PE.A().banco ? PE.faixaItens(it) : null;
+      out.push({ tipo: t.tipo, sig: t.sig, titulo: x.titulo, det: x.det, min: it.min, linhas: PE.roteiroItem ? PE.roteiroItem(it) : [], cap: t.cap, ed: t.ed, fonte: t.fonte, mod: t.mod, adiantou: !!it.adiantou,
+        banco: fx ? PE.bancoTema(t.cod, fx[1] - fx[0] + 1) : null });
     });
     return out;
   };
