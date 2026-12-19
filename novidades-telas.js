@@ -342,6 +342,10 @@
     '.nvt-rp .nvt-rp-tbx{position:absolute;align-items:center;padding:0;z-index:7;pointer-events:none}.nvt-rp .nvt-rp-tbx .modal{max-height:none}',
     '.nvt-rp-pdf{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:48px;background:rgba(0,0,0,.55);opacity:0;transition:opacity .4s;z-index:8}',
     '.nvt-rp-pdf img{height:600px;width:auto;max-width:none;box-shadow:0 30px 80px rgba(0,0,0,.5);transform:translateY(30px) rotate(-3deg);transition:transform .6s cubic-bezier(.22,1,.36,1)}.nvt-rp-pdf img+img{transform:translateY(30px) rotate(3deg)}',
+    '.nvt-rp-ids{position:absolute;inset:0;display:grid;grid-template-columns:repeat(4,170px);justify-content:center;align-content:center;gap:26px 46px;background:rgba(0,0,0,.6);opacity:0;transition:opacity .4s;z-index:9}',
+    '.nvt-rp-ids figure{margin:0;text-align:center;opacity:0;transform:translateY(24px);transition:opacity .45s calc(var(--i) * .16s),transform .6s cubic-bezier(.22,1,.36,1) calc(var(--i) * .16s)}',
+    '.nvt-rp-ids img{width:170px;display:block;box-shadow:0 18px 40px rgba(0,0,0,.5)}.nvt-rp-ids figcaption{margin-top:10px;font-family:var(--sans);font-size:15px;color:#f0ece4}',
+    '.nvt-rp-ids.on{opacity:1}.nvt-rp-ids.on figure{opacity:1;transform:none}',
     '.nvt-rp-pdf.on{opacity:1}.nvt-rp-pdf.on img{transform:rotate(-3deg)}.nvt-rp-pdf.on img+img{transform:rotate(3deg)}',
     '@media (prefers-reduced-motion:reduce){.nvt *{transition:none !important;animation:none !important}}'
   ].join('\n');
@@ -502,6 +506,13 @@
       + '<div class="tb-body"><div class="tb-paragraph has-title"><h4 class="tb-para-title">A sociedade de ordens</h4><p>No Antigo Regime, o lugar de cada pessoa era definido pelo nascimento. O clero e a nobreza tinham privilégios garantidos em lei, como a isenção de boa parte dos impostos, enquanto ' + sel + ', sustentava a Coroa com tributos e trabalho.</p></div>'
       + '<div class="tb-paragraph"><p>Essa divisão parecia natural aos contemporâneos, mas passou a ser contestada no século XVIII. A burguesia enriquecida, sem acesso aos cargos e às honras reservados aos nobres, encontrou nos filósofos das Luzes os argumentos para questionar a ordem estabelecida.</p></div></div></section>';
   }
+  const IDS = [['historia-revolucoes', 'História Mundial'], ['historia-colonia', 'História do Brasil'], ['pi', 'Política Internacional'], ['economia', 'Economia'],
+    ['geografia', 'Geografia'], ['tratado', 'Direito Internacional'], ['autos', 'Direito Interno'], ['correio', 'Línguas']];
+  function blocoRF(){
+    return '<section class="block-wrap text-block nvt-rp-bloco"><header class="block-header"><div class="block-header-lead"><span class="block-type">Leitura</span><h3 class="block-title">2.1. A Paralisia do Absolutismo e o Colapso Financeiro</h3></div></header>'
+      + '<div class="tb-body"><div class="tb-paragraph has-title"><h4 class="tb-para-title">A crise financeira</h4><p>Luís XVI herdou dívidas acumuladas em décadas de guerras, e a ajuda à independência dos Estados Unidos as tornou ainda maiores. Os ministros que propuseram cobrar impostos também do clero e da nobreza esbarraram na resistência dos privilegiados e dos Parlamentos.</p></div>'
+      + '<div class="tb-paragraph"><p>Sem crédito e sem acordo com as ordens privilegiadas, a Coroa convocou os Estados Gerais, que não se reuniam desde 1614. A reunião, aberta em maio de 1789, deu início à crise que derrubaria o Antigo Regime.</p></div></div></section>';
+  }
   // reduz o palco de 1400 px para a largura do quadro
   function encaixa(e){
     const n = $('.nvt', e), p = $('.nvt-rp', e); if(!n || !p) return;
@@ -551,7 +562,7 @@
       },
       passos: 4,
       roteiro: [
-        function(e){ encaixa(e); return leg(e, 1, 'Selecione um trecho do texto e toque em Nota.', 1600); },
+        function(e){ encaixa(e); return leg(e, 1, 'Como antes, selecione um trecho do texto e toque em Nota.', 1600); },
         function(e, c){ return ir(e, c, 'ini', 800); },
         function(e, c){ $('.nvt-rp-sel', e).classList.add('on'); return ir(e, c, 'fim', 700); },
         function(e){ poe(e, $('.nvt-rp-ctx', e), $('.nvt-rp-sel', e), 'cima'); $('.nvt-rp-ctx', e).classList.add('visible'); return dorme(500); },
@@ -563,7 +574,7 @@
         function(e){ return leg(e, 3, 'Marque Flashcard e a nota entra na sua revisão espaçada: o trecho na frente, a nota no verso.', 2800); },
         function(e, c){ return ir(e, c, 'pub', 700); },
         function(e, c){ return clicar(c, function(){ $('.nvt-rp-bub', e).classList.remove('vis', 'open'); publica(e); }); },
-        function(e){ return leg(e, 4, 'A nota fica na margem, ao lado do trecho. Passe o mouse e o trecho acende.', 1200); },
+        function(e){ return leg(e, 4, 'O que mudou: agora a nota fica na margem, ao lado do trecho. Passe o mouse e o trecho acende.', 1200); },
         function(e, c){ return ir(e, c, 'card', 800); },
         function(e){ $('.nvt-rp-sel', e).classList.add('nv2-hot'); $('.nvt-rp-card', e).classList.add('hot'); return dorme(2600); }
       ],
@@ -572,17 +583,18 @@
     baixartexto: {
       html: function(){
         const v = '?v=' + (typeof TextoLayout !== 'undefined' && TextoLayout.V ? TextoLayout.V : 1), im = function(n){ return 'texto/img/mini-' + n + '.jpg' + v; };
-        return '<div class="nvt-rp nvt-rp-bx" style="width:1400px"><aside class="nvt-rp-side"><span class="nvt-rp-sk">História Mundial · Unidade 3</span><b>O Iluminismo e a Crise do Antigo Regime</b>'
-          + '<span class="nvt-rp-ms on">1. A estrutura do Antigo Regime</span><span class="nvt-rp-ms">2. As Luzes</span><span class="nvt-rp-ms">3. O despotismo esclarecido</span>'
+        return '<div class="nvt-rp nvt-rp-bx" style="width:1400px"><aside class="nvt-rp-side"><span class="nvt-rp-sk">História Mundial</span><b>A Revolução Francesa (1789-1804)</b>'
+          + '<span class="nvt-rp-ms">1. Em poucas palavras</span><span class="nvt-rp-ms on">2. A Ruptura com o Antigo Regime</span>'
           + '<button class="side-compile-text-btn" type="button" data-alvo="bx" tabindex="-1"><span class="side-compile-text-icon">' + (typeof Icons !== 'undefined' && Icons.download ? Icons.download : SV.baixa) + '</span><span>Baixar texto para estudo</span></button></aside>'
-          + '<div class="nvt-rp-txt">' + blocoReal(false) + '</div>'
-          + '<div class="modal-backdrop tbx nvt-rp-tbx"><div class="modal"><header class="modal-header"><div><span class="s-label">Baixar texto para estudo</span><h2>O Iluminismo e a Crise do Antigo Regime</h2></div><button class="modal-close" type="button" tabindex="-1">×</button></header>'
+          + '<div class="nvt-rp-txt">' + blocoRF() + '</div>'
+          + '<div class="modal-backdrop tbx nvt-rp-tbx"><div class="modal"><header class="modal-header"><div><span class="s-label">Baixar texto para estudo</span><h2>A Revolução Francesa (1789-1804)</h2></div><button class="modal-close" type="button" tabindex="-1">×</button></header>'
           + '<div class="modal-body"><div class="tbx-cards"><button type="button" class="tbx-card" data-alvo="tem" aria-checked="true" tabindex="-1"><span class="tbx-ft"><img src="' + im('historia-revolucoes-capa') + '" alt=""><img src="' + im('historia-revolucoes-folha') + '" alt=""></span><span><b>Temático</b><small>Capa e folhas no estilo da matéria. Bom para ler na tela e para guardar.</small></span></button>'
           + '<button type="button" class="tbx-card" data-alvo="limpo" aria-checked="false" tabindex="-1"><span class="tbx-ft"><img src="' + im('limpo-colada') + '" alt=""><img src="' + im('limpo-folha') + '" alt=""></span><span><b>Limpo</b><small>Fundo branco. Gasta menos tinta para imprimir.</small></span></button></div>'
           + '<div class="tbx-pe"><p>Seus grifos, comentários e o Caderno vão junto. Na janela que abrir, escolha "Salvar como PDF".</p><button type="button" class="btn-primary" data-alvo="vai" tabindex="-1">Baixar</button></div></div></div></div>'
-          + '<div class="nvt-rp-pdf"><img src="' + im('historia-revolucoes-capa') + '" alt=""><img src="' + im('historia-revolucoes-folha') + '" alt=""></div></div>';
+          + '<div class="nvt-rp-pdf"><img src="' + im('historia-revolucoes-capa') + '" alt=""><img src="' + im('historia-revolucoes-folha') + '" alt=""></div>'
+          + '<div class="nvt-rp-ids">' + IDS.map(function(x, i){ return '<figure style="--i:' + i + '"><img src="' + im(x[0] + '-capa') + '" alt=""><figcaption>' + x[1] + '</figcaption></figure>'; }).join('') + '</div></div>';
       },
-      passos: 3,
+      passos: 4,
       roteiro: [
         async function(e){ encaixa(e); await tbxCss(); return leg(e, 1, 'No sumário da unidade, toque em Baixar texto para estudo.', 1600); },
         function(e, c){ return ir(e, c, 'bx', 900); },
@@ -595,10 +607,11 @@
         function(e, c){ return clicar(c, function(){ marcaTbx(e, 'tem'); }); },
         function(e, c){ return ir(e, c, 'vai', 900); },
         function(e, c){ return clicar(c, function(){ $('.nvt-rp-tbx', e).classList.remove('active'); $('.nvt-rp-pdf', e).classList.add('on'); }); },
-        function(e){ return leg(e, 3, 'Sai um PDF com os seus grifos, as suas notas e o Caderno, para ler na tela, guardar ou imprimir.', 3600); },
-        function(){ return dorme(2500); }
+        function(e){ return leg(e, 3, 'Sai um PDF com os seus grifos, as suas notas e o Caderno, para ler na tela, guardar ou imprimir.', 3400); },
+        function(e){ $('.nvt-rp-pdf', e).classList.remove('on'); $('.nvt-rp-ids', e).classList.add('on'); return leg(e, 4, 'Cada matéria tem a sua identidade. Na História, cada época tem a sua capa.', 4200); },
+        function(){ return dorme(2200); }
       ],
-      fim: function(e){ encaixa(e); tbxCss(); $('.nvt-rp-pdf', e).classList.add('on'); }
+      fim: function(e){ encaixa(e); tbxCss(); $('.nvt-rp-ids', e).classList.add('on'); }
     },
     news: {
       html: function(){
