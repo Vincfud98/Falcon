@@ -347,6 +347,17 @@
     '.nvt-rp-ids img{width:146px;display:block;box-shadow:0 18px 40px rgba(0,0,0,.5)}.nvt-rp-ids figcaption{margin-top:10px;font-family:var(--sans);font-size:15px;color:#f0ece4}',
     '.nvt-rp-ids.on{opacity:1}.nvt-rp-ids.on figure{opacity:1;transform:none}',
     '.nvt-rp-pdf.on{opacity:1}.nvt-rp-pdf.on img{transform:rotate(-3deg)}.nvt-rp-pdf.on img+img{transform:rotate(3deg)}',
+    /* telas de fim de ano */
+    '.nvt-fa{position:absolute;inset:0;background:radial-gradient(120% 90% at 50% 0%,#16261d,#0b0c0f 70%);overflow:hidden}',
+    '.nvt-fa canvas.nvt-fa-neve,.nvt-fa canvas.nvt-fa-fg{position:absolute;inset:0;width:100%;height:100%}',
+    '.nvt-fa-gw{position:absolute;left:0;right:0;top:0;height:46px}.nvt-fa-gw canvas{position:absolute;left:0;top:0}',
+    '.nvt-fa-c{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:.8cqw}',
+    '.nvt-fa-logo{position:relative;font-family:var(--serif);font-size:3cqw;color:#f0ece4;opacity:.9}.nvt-fa-logo .fa-gorro{position:absolute;width:2.4cqw;left:-1cqw;top:-1.4cqw;transform:rotate(-20deg);opacity:1}',
+    '.nvt-fa-c b{font-family:var(--serif);font-weight:500;font-size:7.5cqw;line-height:1;color:#f0ece4}.nvt-fa-c i{font-style:normal;font-size:1.5cqw;letter-spacing:.16em;text-transform:uppercase;color:rgba(240,236,228,.55)}',
+    '.nvt-fa-an{background:radial-gradient(120% 90% at 50% 100%,#1b1b2b,#07080a 70%)}',
+    '.nvt-fa-k{font-size:1.8cqw;letter-spacing:.3em;text-transform:uppercase;color:rgba(240,236,228,.6)}',
+    '.nvt-fa-ano{font-family:var(--serif);font-weight:500;font-size:13cqw;line-height:1;color:#f0ece4;display:flex}',
+    '.nvt-fa-d{display:inline-block;height:1em;overflow:hidden}.nvt-fa-d i{display:block;font-style:normal;transition:transform 1.1s cubic-bezier(.22,1,.36,1)}.nvt-fa-d.on i{transform:translateY(-100%)}',
     '@media (prefers-reduced-motion:reduce){.nvt *{transition:none !important;animation:none !important}}'
   ].join('\n');
   if(!document.getElementById('nvtCss')){
@@ -513,6 +524,16 @@
       + '<div class="tb-body"><div class="tb-paragraph has-title"><h4 class="tb-para-title">A crise financeira</h4><p>Luís XVI herdou dívidas acumuladas em décadas de guerras, e a ajuda à independência dos Estados Unidos as tornou ainda maiores. Os ministros que propuseram cobrar impostos também do clero e da nobreza esbarraram na resistência dos privilegiados e dos Parlamentos.</p></div>'
       + '<div class="tb-paragraph"><p>Sem crédito e sem acordo com as ordens privilegiadas, a Coroa convocou os Estados Gerais, que não se reuniam desde 1614. A reunião, aberta em maio de 1789, deu início à crise que derrubaria o Antigo Regime.</p></div></div></section>';
   }
+  // telas de fim de ano: os desenhos vêm de fim-de-ano.js (window.FimDeAno)
+  function armaNatal(e){
+    const F = window.FimDeAno, n = $('.nvt', e); if(!F || !n) return;
+    const W = n.clientWidth, gw = $('.nvt-fa-gw', e), L = F.guirlanda($('canvas', gw), W, 40); F.luzes($('div', gw), L, W);
+    F.neve($('.nvt-fa-neve', e), { densidade: 2600 });
+  }
+  function armaAno(e){
+    const F = window.FimDeAno; if(F) F.fogos($('.nvt-fa-fg', e), { loop: true, rastro: .2 });
+    setTimeout(function(){ const d = $('.nvt-fa-d', e); if(d) d.classList.add('on'); }, 1400);
+  }
   // reduz o palco de 1400 px para a largura do quadro
   function encaixa(e){
     const n = $('.nvt', e), p = $('.nvt-rp', e); if(!n || !p) return;
@@ -546,6 +567,27 @@
     // Notas no texto e Baixar texto (19/12): o texto, a barra da seleção, a bolha, o cartão e a janela de baixar
     // usam as classes REAIS da unidade (ubique-reading.css, NotasV2, texto/janela.js); o palco tem o tamanho de
     // verdade (1400 px) e é reduzido para caber no quadro.
+    natal: {
+      html: function(){
+        return '<div class="nvt-fa"><canvas class="nvt-fa-neve"></canvas><div class="nvt-fa-gw"><canvas></canvas><div></div></div>'
+          + '<div class="nvt-fa-c"><span class="nvt-fa-logo">' + (window.FimDeAno ? window.FimDeAno.gorro : '') + 'Falcon</span><b>Boas festas</b><i>com carinho, da equipe da Falcon</i></div></div>';
+      },
+      passos: 1,
+      roteiro: [
+        function(e){ armaNatal(e); return leg(e, 1, 'Os enfeites ficam até 26/12. Se preferir sem, é só desligar na engrenagem.', 7000); },
+        function(){ return dorme(3000); }
+      ],
+      fim: function(e){ armaNatal(e); }
+    },
+    anonovo: {
+      html: function(){ return '<div class="nvt-fa nvt-fa-an"><canvas class="nvt-fa-fg"></canvas><div class="nvt-fa-c"><span class="nvt-fa-k">Feliz</span><div class="nvt-fa-ano">202<span class="nvt-fa-d"><i>6</i><i>7</i></span></div></div></div>'; },
+      passos: 1,
+      roteiro: [
+        function(e){ armaAno(e); return leg(e, 1, 'Que 2027 seja o ano da sua aprovação.', 9000); },
+        function(){ return dorme(2000); }
+      ],
+      fim: function(e){ armaAno(e); }
+    },
     notas: {
       html: function(){
         return '<div class="nvt-rp" style="width:1400px">' + blocoReal(true)

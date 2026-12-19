@@ -1,0 +1,419 @@
+/* Fim de ano na Falcon (pedido do dono, 19/12/2026): enfeites de Natal (guirlanda com pisca-pisca na barra do alto,
+   gorro no falcão e nas fotos dos professores, neve por trás), fogos de Ano Novo, "O meu 2026" (como o Wrapped) e
+   resoluções de Ano Novo.
+   PRÉVIA: index.html só carrega este arquivo com ?fimdeano=1 no endereço, e ele só liga para administradores.
+   Os desenhos (guirlanda, neve, fogos) ficam em window.FimDeAno; as telas "natal" e "anonovo" das Novidades usam. */
+(function(){
+  'use strict';
+  if(window.FimDeAno) return;
+  const H = document.documentElement;
+  const $ = function(s, r){ return (r || document).querySelector(s); }, $$ = function(s, r){ return Array.from((r || document).querySelectorAll(s)); };
+  const ler = function(k, pad){ try{ const v = localStorage.getItem('fa_' + k); return v == null ? pad : v === '1'; }catch(_){ return pad; } };
+  const gravar = function(k, v){ try{ localStorage.setItem('fa_' + k, v ? '1' : '0'); }catch(_){ } };
+  const vivo = function(el){ return !!(el && el.isConnected); };
+
+  const CSS = [
+    /* guirlanda na barra do alto */
+    '.fa-guir{position:absolute;left:0;right:0;top:100%;height:46px;pointer-events:none;z-index:3;opacity:0;transform:translateY(-6px);transition:opacity .6s,transform .8s cubic-bezier(.22,1,.36,1)}',
+    'html[data-fa-natal="on"] .fa-guir{opacity:1;transform:none}',
+    '.fa-guir canvas{position:absolute;left:0;top:0}',
+    '.fa-luz{position:absolute;width:3.2px;height:3.2px;margin:-1.6px 0 0 -1.6px;border-radius:50%;background:#fff6e2;box-shadow:0 0 3px 1px rgba(255,238,200,.95),0 0 11px 3px rgba(255,214,150,.32);animation:faLuz var(--t,5s) ease-in-out var(--d,0s) infinite}',
+    '.fa-luz.o{background:#ffd98c;box-shadow:0 0 3px 1px rgba(255,208,120,.95),0 0 11px 3px rgba(236,178,84,.34)}',
+    '.fa-luz.c::before,.fa-luz.c::after{content:"";position:absolute;left:50%;top:50%;width:13px;height:1px;margin:-.5px 0 0 -6.5px;background:linear-gradient(90deg,transparent,rgba(255,246,226,.95),transparent);opacity:0;animation:faCint var(--t,5s) ease-in-out var(--d,0s) infinite}',
+    '.fa-luz.c::after{transform:rotate(90deg)}',
+    '@keyframes faLuz{0%,100%{opacity:.38;transform:scale(.8)}48%{opacity:1;transform:scale(1.18)}60%{opacity:.9;transform:scale(1)}}',
+    '@keyframes faCint{0%,40%,70%,100%{opacity:0}52%{opacity:1}}',
+    'html[data-theme="light"] .fa-luz{box-shadow:0 0 3px 1px rgba(230,180,90,.9),0 0 9px 2px rgba(214,160,70,.35)}',
+    /* gorro no falcão e nas fotos dos professores */
+    '.fa-gorro{position:absolute;pointer-events:none;z-index:4;opacity:0;transition:opacity .4s,transform .5s cubic-bezier(.22,1,.36,1)}',
+    'html[data-fa-natal="on"] .fa-gorro{opacity:1}',
+    '.tb-brand-logo{position:relative}.tb-brand-logo>.fa-gorro{width:21px;left:-8px;top:-11px;transform:rotate(-20deg)}',
+    /* neve por trás de tudo */
+    '#faNeve{position:fixed;inset:0;width:100vw;height:100vh;z-index:-1;pointer-events:none;opacity:0;transition:opacity .8s}',
+    'html[data-fa-natal="on"][data-fa-neve="on"] #faNeve{opacity:1}',
+    /* fogos na tela toda */
+    '#faFogos{position:fixed;inset:0;width:100vw;height:100vh;z-index:3000;pointer-events:none;transition:opacity 1.2s}',
+    '.fa-veu{position:fixed;inset:0;z-index:2999;background:rgba(5,6,9,.62);opacity:0;transition:opacity .8s;pointer-events:none}.fa-veu.on{opacity:1}',
+    '.fa-depois{position:fixed;left:50%;bottom:34px;z-index:3001;transform:translate(-50%,20px);opacity:0;transition:opacity .6s,transform .7s cubic-bezier(.22,1,.36,1);display:flex;align-items:center;gap:14px;background:var(--bg-card);border:1px solid var(--accent-border);border-radius:4px;padding:14px 16px 14px 20px;box-shadow:0 20px 60px rgba(0,0,0,.45);font-family:var(--sans)}',
+    '.fa-depois.on{opacity:1;transform:translate(-50%,0)}.fa-depois p{margin:0;font-size:.9rem;color:var(--text-dim)}.fa-depois p b{display:block;font-family:var(--serif);font-weight:500;font-size:1.35rem;color:var(--text)}',
+    /* painel da prévia (só na prévia) */
+    '.fa-painel{position:fixed;left:16px;bottom:16px;z-index:2500;width:250px;background:var(--bg-card);border:1px dashed var(--accent-border);border-radius:6px;padding:12px 14px;font-family:var(--sans);font-size:.78rem;color:var(--text-dim);box-shadow:0 14px 40px rgba(0,0,0,.35)}',
+    '.fa-painel b{display:block;font-weight:500;letter-spacing:.14em;text-transform:uppercase;font-size:.62rem;color:var(--accent);margin-bottom:8px}',
+    '.fa-painel button{display:block;width:100%;text-align:left;background:none;border:1px solid var(--border);border-radius:3px;color:var(--text);font:inherit;padding:6px 9px;margin-top:5px;cursor:pointer}.fa-painel button:hover{border-color:var(--accent-border)}',
+    '.fa-painel button[aria-pressed]::after{content:"desligado";float:right;color:var(--text-mute)}.fa-painel button[aria-pressed="true"]::after{content:"ligado";color:var(--accent)}',
+    '.fa-painel.min>:not(b){display:none}.fa-painel b{cursor:pointer}',
+    /* O meu 2026 */
+    '.fa-wr{position:fixed;inset:0;z-index:3100;background:#07080a;display:flex;align-items:center;justify-content:center;font-family:var(--sans);color:#f4efe6;opacity:0;transition:opacity .5s}.fa-wr.on{opacity:1}',
+    '.fa-wr-palco{position:relative;width:min(430px,94vw);height:min(760px,92vh);border-radius:14px;overflow:hidden;box-shadow:0 30px 90px rgba(0,0,0,.6)}',
+    '.fa-wr-barras{position:absolute;left:12px;right:12px;top:12px;display:flex;gap:4px;z-index:5}.fa-wr-barras i{flex:1;height:3px;border-radius:2px;background:rgba(255,255,255,.25);overflow:hidden}.fa-wr-barras i::after{content:"";display:block;height:100%;width:var(--p,0%);background:#fff}',
+    '.fa-wr-top{position:absolute;left:14px;right:10px;top:24px;display:flex;align-items:center;justify-content:space-between;z-index:5;font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;color:rgba(255,255,255,.75)}',
+    '.fa-wr-top button{background:none;border:0;color:#fff;cursor:pointer;padding:6px;opacity:.85}.fa-wr-top svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round}',
+    '.fa-wr-s{position:absolute;inset:0;padding:84px 28px 40px;display:flex;flex-direction:column;justify-content:center;opacity:0;pointer-events:none;transition:opacity .45s}.fa-wr-s.on{opacity:1;pointer-events:auto}',
+    '.fa-wr-s h2{font-family:var(--serif);font-weight:500;font-size:2.6rem;line-height:1.05;margin:0 0 .8rem;position:relative}.fa-wr-s p{font-size:1.02rem;line-height:1.55;margin:0;color:rgba(244,239,230,.82);position:relative}',
+    '.fa-wr-big{font-family:var(--serif);font-weight:500;font-size:6.2rem;line-height:.9;letter-spacing:-.02em;position:relative}',
+    '.fa-wr-k{font-size:.72rem;letter-spacing:.18em;text-transform:uppercase;color:rgba(244,239,230,.6);margin-bottom:.7rem;position:relative}',
+    '.fa-wr-ex{position:absolute;left:0;right:0;bottom:12px;text-align:center;font-size:.62rem;letter-spacing:.14em;text-transform:uppercase;color:rgba(255,255,255,.4);z-index:5}',
+    '.fa-wr-in{opacity:0;transform:translateY(26px);transition:opacity .6s,transform .8s cubic-bezier(.22,1,.36,1)}.fa-wr-s.on .fa-wr-in{opacity:1;transform:none}',
+    '.fa-wr-s.on .fa-wr-in:nth-child(2){transition-delay:.15s}.fa-wr-s.on .fa-wr-in:nth-child(3){transition-delay:.35s}.fa-wr-s.on .fa-wr-in:nth-child(4){transition-delay:.55s}.fa-wr-s.on .fa-wr-in:nth-child(5){transition-delay:.75s}',
+    '.fa-wr-blob{position:absolute;border-radius:50%;filter:blur(2px);animation:faBlob 9s ease-in-out infinite alternate}',
+    '@keyframes faBlob{to{transform:translate(30px,-40px) scale(1.15)}}',
+    '.fa-wr-anel{position:absolute;border-radius:50%;border:2px dashed rgba(255,255,255,.18);animation:faGira 26s linear infinite}@keyframes faGira{to{transform:rotate(360deg)}}',
+    '.fa-wr-faixas{position:absolute;inset:-40%;background:repeating-linear-gradient(115deg,rgba(255,255,255,.05) 0 18px,transparent 18px 46px);animation:faFaixa 12s linear infinite}@keyframes faFaixa{to{transform:translateX(92px)}}',
+    '.fa-wr-op{display:block;width:100%;margin-top:10px;padding:14px 16px;border-radius:40px;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.06);color:#fff;font:400 1rem var(--sans);text-align:left;cursor:pointer;transition:background .25s,border-color .25s}',
+    '.fa-wr-op.certo{background:#e8d3a6;color:#1a140b;border-color:#e8d3a6}.fa-wr-op.errado{opacity:.45}',
+    '.fa-wr-corr{position:relative;height:250px;margin-top:1.2rem}.fa-wr-corr div{position:absolute;left:0;right:0;height:42px;transition:top .9s cubic-bezier(.22,1,.36,1)}',
+    '.fa-wr-corr span{display:block;font-size:.82rem;margin-bottom:4px}.fa-wr-corr i{display:block;height:12px;border-radius:6px;background:linear-gradient(90deg,#f1dcae,#c8a97e);transition:width .9s cubic-bezier(.22,1,.36,1)}',
+    '.fa-wr-mes{font-family:var(--serif);font-size:1.6rem;position:relative}',
+    '.fa-wr-cal{display:grid;grid-template-columns:repeat(11,1fr);gap:5px;margin-top:1.4rem;position:relative}.fa-wr-cal i{aspect-ratio:1;border-radius:3px;background:rgba(255,255,255,.08);transition:background .3s}.fa-wr-cal i.e{background:rgba(232,211,166,.45)}.fa-wr-cal i.s{background:#f1dcae;box-shadow:0 0 8px rgba(241,220,174,.6)}',
+    '.fa-wr-sum{position:relative;border:1px solid rgba(255,255,255,.2);border-radius:10px;padding:18px;background:rgba(0,0,0,.25);display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:1rem 0 1.4rem}',
+    '.fa-wr-sum b{display:block;font-family:var(--serif);font-weight:500;font-size:1.9rem;line-height:1}.fa-wr-sum span{font-size:.72rem;color:rgba(244,239,230,.7)}',
+    '.fa-wr-bt{position:relative;display:inline-block;padding:12px 18px;border-radius:30px;border:0;background:#f1dcae;color:#16110a;font:500 .82rem var(--sans);letter-spacing:.08em;text-transform:uppercase;cursor:pointer;margin:0 8px 8px 0}.fa-wr-bt.g{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.4)}',
+    '.fa-wr-zona{position:absolute;top:60px;bottom:0;z-index:2}.fa-wr-zona.a{left:0;width:30%}.fa-wr-zona.b{right:0;width:70%}',
+    '.fa-wr-s.on .fa-wr-op,.fa-wr-s.on .fa-wr-bt{z-index:3}',
+    /* resoluções */
+    '.fa-res-l{display:flex;flex-direction:column;gap:.6rem;margin:.4rem 0 1rem}.fa-res-l input{width:100%;padding:.7rem .85rem;background:var(--bg);border:1px solid var(--border-strong);border-radius:3px;color:var(--text);font:300 .95rem var(--sans)}.fa-res-l input:focus{outline:none;border-color:var(--accent)}',
+    '.fa-chips{display:flex;flex-wrap:wrap;gap:.4rem;margin-bottom:1rem}.fa-chip{border:1px solid var(--border-strong);background:none;border-radius:20px;padding:.35rem .75rem;color:var(--text-dim);font:300 .8rem var(--sans);cursor:pointer}.fa-chip:hover{border-color:var(--accent-border);color:var(--text)}',
+    '.fa-res-ok{display:none;border:1px solid var(--green-border,rgba(93,212,159,.35));background:var(--green-lo,rgba(93,212,159,.1));border-radius:3px;padding:.8rem 1rem;font-size:.88rem;color:var(--text);line-height:1.55;margin-bottom:1rem}.fa-res-ok.on{display:block}',
+    '.fa-res-chk{display:flex;align-items:center;gap:.7rem;padding:.65rem 0;border-bottom:1px solid var(--border);font-size:.95rem}.fa-res-chk input{width:18px;height:18px;accent-color:var(--accent)}.fa-res-chk.feito span{text-decoration:line-through;color:var(--text-dim)}',
+    '.fa-mod-pe{display:flex;justify-content:flex-end;gap:.6rem;flex-wrap:wrap}'
+  ].join('\n');
+
+  /* ---------- desenhos ---------- */
+  const GORRO = '<svg class="fa-gorro" viewBox="0 0 40 34" aria-hidden="true"><defs><linearGradient id="faGv" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#cf3a46"/><stop offset="1" stop-color="#6d1220"/></linearGradient><radialGradient id="faGb" cx=".35" cy=".3" r=".9"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d8d1c4"/></radialGradient></defs>'
+    + '<path d="M5 26 C8 12 20 2 33 8 C29 11 27 16 26 26 Z" fill="url(#faGv)"/><path d="M13 10 C18 6 25 5 30 7" stroke="rgba(255,255,255,.2)" stroke-width="1.2" fill="none"/>'
+    + '<rect x="3" y="23" width="26" height="7.5" rx="3.7" fill="url(#faGb)"/><circle cx="34" cy="8" r="4.2" fill="url(#faGb)"/></svg>';
+
+  // guirlanda de pinheiro: agulhas em camadas (das escuras atrás às claras na frente), um cordão de contas douradas,
+  // laços de veludo nas emendas e uma bola no meio de cada festão; devolve onde ficam as luzinhas
+  function guirlanda(cv, W, Hc){
+    const dpr = window.devicePixelRatio || 1; cv.width = Math.round(W * dpr); cv.height = Math.round(Hc * dpr); cv.style.width = W + 'px'; cv.style.height = Hc + 'px';
+    const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, Hc);
+    const n = Math.max(2, Math.round(W / 190)), w = W / n, sag = Math.min(16, Hc * .36), y0 = 2;
+    let semente = 11; const rnd = function(){ semente = (semente * 16807) % 2147483647; return semente / 2147483647; };
+    const pt = function(i, t, extra){ return { x: i * w + w * t, y: y0 + 4 * (sag + (extra || 0)) * t * (1 - t) }; };
+    // cordão de contas, mais baixo que o pinheiro
+    c.fillStyle = 'rgba(216,189,147,.85)';
+    for(let i = 0; i < n; i++) for(let t = .04; t < .97; t += .021){ const p = pt(i, t, 7); c.beginPath(); c.arc(p.x, p.y + 3, .95, 0, 6.29); c.fill(); }
+    const verdes = ['#14301f', '#1a3a27', '#21452f', '#285237', '#2f5f40', '#386e4a', '#447c55', '#548b62'];
+    c.lineCap = 'round';
+    verdes.forEach(function(cor, L){
+      c.strokeStyle = cor; c.lineWidth = L < 3 ? 1.25 : 1; c.beginPath();
+      for(let i = 0; i < n; i++) for(let t = 0; t <= 1.0001; t += .0055){
+        const p = pt(i, t), esp = 1 - Math.pow(Math.abs(t - .5) * 2, 3) * .3;
+        for(let k = 0; k < 2; k++){
+          const a = rnd() * 6.283, len = (3.5 + rnd() * 6.5) * esp, ox = (rnd() - .5) * 5 * esp, oy = (rnd() - .5) * 8.5 * esp;
+          c.moveTo(p.x + ox, p.y + oy); c.lineTo(p.x + ox + Math.cos(a) * len, p.y + oy + Math.sin(a) * len * .75);
+        }
+      }
+      c.stroke();
+    });
+    // geada leve nas pontas de cima
+    c.fillStyle = 'rgba(255,255,255,.28)';
+    for(let i = 0; i < n; i++) for(let t = .02; t < .98; t += .02){ const p = pt(i, t); c.fillRect(p.x + (rnd() - .5) * 8, p.y - 3 - rnd() * 3, .9, .9); }
+    // bolas no meio de cada festão
+    for(let i = 0; i < n; i++){
+      const p = pt(i, .5), ouro = i % 2 === 0, cor = ouro ? ['#fbe8c0', '#c39a5c', '#6e4f25'] : ['#e48a98', '#8e2433', '#3a0a13'], r = 5.4, by = p.y + 14;
+      c.strokeStyle = 'rgba(200,169,126,.75)'; c.lineWidth = .7; c.beginPath(); c.moveTo(p.x, p.y + 3); c.lineTo(p.x, by - r - 1); c.stroke();
+      const g = c.createRadialGradient(p.x - 1.8, by - 2, .4, p.x, by, r); g.addColorStop(0, cor[0]); g.addColorStop(.5, cor[1]); g.addColorStop(1, cor[2]);
+      c.fillStyle = g; c.beginPath(); c.arc(p.x, by, r, 0, 6.29); c.fill();
+      c.fillStyle = '#c8a97e'; c.fillRect(p.x - 1.7, by - r - 1.8, 3.4, 2.3);
+    }
+    // laços de veludo nas emendas
+    for(let i = 1; i < n; i++){
+      const x = i * w, y = y0 + 1, g = c.createLinearGradient(x - 11, y - 7, x + 11, y + 9); g.addColorStop(0, '#c0303f'); g.addColorStop(1, '#5a0d1a');
+      c.fillStyle = g; c.beginPath();
+      c.moveTo(x, y); c.bezierCurveTo(x - 13, y - 9, x - 14, y + 7, x, y + 1.5);
+      c.moveTo(x, y); c.bezierCurveTo(x + 13, y - 9, x + 14, y + 7, x, y + 1.5); c.fill();
+      c.beginPath(); c.moveTo(x - 1, y + 1); c.quadraticCurveTo(x - 4, y + 9, x - 7.5, y + 16); c.lineTo(x - 4, y + 15); c.quadraticCurveTo(x - 2, y + 8, x + 1, y + 2); c.fill();
+      c.beginPath(); c.moveTo(x + 1, y + 1); c.quadraticCurveTo(x + 4, y + 9, x + 7.5, y + 16); c.lineTo(x + 4, y + 15); c.quadraticCurveTo(x + 2, y + 8, x - 1, y + 2); c.fill();
+      c.fillStyle = '#7a1424'; c.beginPath(); c.arc(x, y + .8, 2.5, 0, 6.29); c.fill();
+      c.strokeStyle = 'rgba(255,215,215,.28)'; c.lineWidth = .7; c.beginPath(); c.moveTo(x - 9.5, y - 3); c.quadraticCurveTo(x - 6, y - 5.5, x - 2, y - 1); c.moveTo(x + 9.5, y - 3); c.quadraticCurveTo(x + 6, y - 5.5, x + 2, y - 1); c.stroke();
+    }
+    // luzinhas: um fio por festão, mais quente que colorido
+    const L = [];
+    for(let i = 0; i < n; i++) for(let t = .07; t < .95; t += .085){ const p = pt(i, t); L.push({ x: p.x + (rnd() - .5) * 3, y: p.y + (rnd() - .5) * 7, k: rnd() }); }
+    return L;
+  }
+  function luzes(caixa, L, W){
+    caixa.innerHTML = L.map(function(l, i){
+      const cls = 'fa-luz' + (l.k > .8 ? ' o' : '') + (i % 9 === 4 ? ' c' : '');
+      return '<i class="' + cls + '" style="left:' + l.x.toFixed(1) + 'px;top:' + l.y.toFixed(1) + 'px;--t:' + (4.6 + l.k * 1.8).toFixed(2) + 's;--d:-' + ((l.x / W) * 5.2 + l.k * .7).toFixed(2) + 's"></i>';
+    }).join('');
+  }
+
+  // neve: flocos de tamanhos diferentes; os maiores caem mais rápido e balançam mais (dá profundidade)
+  function neve(cv, opts){
+    opts = opts || {};
+    const c = cv.getContext('2d'); let F = [], W = 0, Hc = 0, parado = false;
+    function tam(){ const r = opts.tela ? { width: innerWidth, height: innerHeight } : cv.getBoundingClientRect(); W = r.width; Hc = r.height; const dpr = window.devicePixelRatio || 1;
+      cv.width = Math.round(W * dpr); cv.height = Math.round(Hc * dpr); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const qtd = Math.round(W * Hc / (opts.densidade || 15000));
+      F = Array.from({ length: qtd }, function(){ const z = Math.random(); return { x: Math.random() * W, y: Math.random() * Hc, z: z, r: .6 + z * 2.1, v: .12 + z * .5, o: Math.random() * 6.28, b: .15 + z * .35 }; }); }
+    tam(); if(opts.tela) addEventListener('resize', tam);
+    function q(){
+      if(!vivo(cv) || parado) return;
+      const claro = H.getAttribute('data-theme') === 'light';
+      c.clearRect(0, 0, W, Hc);
+      F.forEach(function(f){
+        f.y += f.v; f.o += .008 + f.z * .006; f.x += Math.sin(f.o) * (.15 + f.z * .3);
+        if(f.y > Hc + 4){ f.y = -4; f.x = Math.random() * W; }
+        c.globalAlpha = .25 + f.z * .55; c.fillStyle = claro ? 'rgb(140,156,182)' : 'rgb(240,236,228)';
+        c.beginPath(); c.arc(f.x, f.y, f.r, 0, 6.29); c.fill();
+      });
+      c.globalAlpha = 1; requestAnimationFrame(q);
+    }
+    requestAnimationFrame(q);
+    return { parar: function(){ parado = true; }, tam: tam };
+  }
+
+  // fogos com as cores da casa: peônia (esfera), salgueiro (dourado que cai devagar), anel e estalinhos
+  const CORES = ['#e8cfa0', '#f4efe6', '#e9b65a', '#8fb5dc', '#6fd3a6', '#ea8d8d', '#d8bd93'];
+  function fogos(cv, opts){
+    opts = opts || {};
+    const c = cv.getContext('2d'); let W = 0, Hc = 0, P = [], R = [], parado = false; const t0 = performance.now();
+    function tam(){ const r = opts.tela ? { width: innerWidth, height: innerHeight } : cv.getBoundingClientRect(); W = r.width; Hc = r.height; const dpr = window.devicePixelRatio || 1; cv.width = Math.round(W * dpr); cv.height = Math.round(Hc * dpr); c.setTransform(dpr, 0, 0, dpr, 0, 0); }
+    tam();
+    const sobe = function(){ R.push({ x: W * (.12 + Math.random() * .76), y: Hc + 4, py: Hc + 4, vy: -(Hc / 62) * (.8 + Math.random() * .25), alvo: Hc * (.1 + Math.random() * .36), cor: CORES[Math.floor(Math.random() * CORES.length)], tipo: ['peonia', 'peonia', 'salgueiro', 'anel'][Math.floor(Math.random() * 4)] }); };
+    function estoura(r){
+      const n = r.tipo === 'anel' ? 54 : r.tipo === 'salgueiro' ? 90 : 80, forca = (Hc / 260) * (r.tipo === 'salgueiro' ? 1.05 : 1.25) * (.85 + Math.random() * .3);
+      for(let i = 0; i < n; i++){
+        const a = (i / n) * 6.283 + Math.random() * .08, s = r.tipo === 'anel' ? forca : forca * (.35 + Math.random() * .65);
+        P.push({ x: r.x, y: r.y, px: r.x, py: r.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s * (r.tipo === 'anel' ? .55 : 1), v: 1, d: r.tipo === 'salgueiro' ? .0065 : .0115, g: r.tipo === 'salgueiro' ? .028 : .045, cor: r.tipo === 'salgueiro' ? '#e9c27a' : (Math.random() < .18 ? '#f4efe6' : r.cor), est: Math.random() < .12 });
+      }
+    }
+    function q(){
+      if(!vivo(cv) || parado) return;
+      const t = performance.now() - t0;
+      c.globalCompositeOperation = 'destination-out'; c.fillStyle = 'rgba(0,0,0,' + (opts.rastro || .22) + ')'; c.fillRect(0, 0, W, Hc);
+      c.globalCompositeOperation = 'lighter';
+      const ritmo = opts.loop ? .035 : (t < 7000 ? .075 : t < 9000 ? .03 : 0);
+      if(Math.random() < ritmo) sobe();
+      R = R.filter(function(r){ r.py = r.y; r.y += r.vy; r.vy *= .986; c.strokeStyle = r.cor; c.globalAlpha = .9; c.lineWidth = 1.6; c.beginPath(); c.moveTo(r.x, r.py + 6); c.lineTo(r.x, r.y); c.stroke(); if(r.y <= r.alvo){ estoura(r); return false; } return true; });
+      P = P.filter(function(p){
+        p.px = p.x; p.py = p.y; p.x += p.vx; p.y += p.vy; p.vy += p.g; p.vx *= .982; p.vy *= .982; p.v -= p.d;
+        c.globalAlpha = Math.max(0, p.v) * (p.est && Math.random() < .5 ? .25 : 1); c.strokeStyle = p.cor; c.lineWidth = 1.5;
+        c.beginPath(); c.moveTo(p.px, p.py); c.lineTo(p.x, p.y); c.stroke(); return p.v > 0;
+      });
+      c.globalAlpha = 1;
+      if(!opts.loop && t > 9500 && !R.length && !P.length){ if(opts.fim) opts.fim(); return; }
+      requestAnimationFrame(q);
+    }
+    requestAnimationFrame(q);
+    return { parar: function(){ parado = true; } };
+  }
+
+  /* ---------- na plataforma ---------- */
+  let ligado = false, nv = null;
+  function aplicar(){ H.setAttribute('data-fa-natal', ler('natal', true) ? 'on' : 'off'); H.setAttribute('data-fa-neve', ler('neve', true) ? 'on' : 'off'); pintarControles(); }
+  function poeGuirlanda(){
+    const tb = $('header.topbar'); if(!tb) return;
+    let g = $('.fa-guir', tb);
+    if(!g){ g = document.createElement('div'); g.className = 'fa-guir'; g.setAttribute('aria-hidden', 'true'); g.innerHTML = '<canvas></canvas><div></div>'; tb.appendChild(g); }
+    const W = tb.clientWidth; if(g._w === W) return; g._w = W;
+    const L = guirlanda($('canvas', g), W, 40); luzes($('div', g), L, W);
+  }
+  function poeGorros(){
+    const lg = $('#tbBrand .tb-brand-logo'); if(lg && !$('.fa-gorro', lg)) lg.insertAdjacentHTML('beforeend', GORRO);
+    // fotos dos professores: o gorro fica no pai (a foto costuma cortar o que passa da borda redonda)
+    $$('.lugar-prof-av, .vb-prof-foto, .cmt-avatar.is-prof').forEach(function(f){
+      const alvo = f.tagName === 'IMG' ? f.parentElement : f; if(!alvo || alvo._faG) return; alvo._faG = true;
+      const pai = alvo.parentElement; if(!pai) return; if(getComputedStyle(pai).position === 'static') pai.style.position = 'relative';
+      const s = document.createElement('span'); s.innerHTML = GORRO; const gr = s.firstChild; gr._alvo = alvo; pai.appendChild(gr);
+      const pos = function(){ const w = alvo.offsetWidth || 24; gr.style.width = Math.round(w * .78) + 'px'; gr.style.left = (alvo.offsetLeft - w * .2) + 'px'; gr.style.top = (alvo.offsetTop - w * .42) + 'px'; gr.style.transform = 'rotate(-18deg)'; };
+      pos(); alvo._faPos = pos;
+    });
+  }
+  function poeNeve(){
+    if($('#faNeve')) return;
+    const cv = document.createElement('canvas'); cv.id = 'faNeve'; document.body.prepend(cv); nv = neve(cv, { tela: true, densidade: 16000 });
+  }
+  // na unidade, a neve some atrás do texto; no modo foco, some de vez
+  function mascara(){
+    const cv = $('#faNeve'); if(!cv) return;
+    const st = $('#blockStage'), foco = $('.unit-layout.focus-mode');
+    if(foco){ cv.style.visibility = 'hidden'; return; } cv.style.visibility = '';
+    if(st && st.getClientRects().length){ const r = st.getBoundingClientRect(), a = Math.max(0, r.left - 30), b = Math.min(innerWidth, r.right + 30);
+      const m = 'linear-gradient(90deg,#000 ' + Math.max(0, a - 50) + 'px,transparent ' + a + 'px,transparent ' + b + 'px,#000 ' + (b + 50) + 'px)'; cv.style.webkitMaskImage = m; cv.style.maskImage = m; }
+    else { cv.style.webkitMaskImage = ''; cv.style.maskImage = ''; }
+  }
+  // a mesma escolha na engrenagem (Aa) e na Conta
+  function poeEngrenagem(){
+    const pop = $('#displayPrefsPopover'); if(!pop || $('#faDp', pop)) return;
+    pop.insertAdjacentHTML('beforeend', '<div class="dp-section" id="faDp"><div class="dp-label">Enfeites de fim de ano</div><div class="ff-ctrl"><button class="lm-btn" data-fa-e="1">Ligados</button><button class="lm-btn" data-fa-e="0">Desligados</button></div></div>');
+    $$('[data-fa-e]', pop).forEach(function(b){ b.addEventListener('click', function(ev){ ev.stopPropagation(); gravar('natal', b.getAttribute('data-fa-e') === '1'); aplicar(); }); });
+  }
+  function poeConta(){
+    if(!/^#\/conta\/?$/.test(location.hash) || $('#faConta')) return;
+    const ref = $('.acc-tutor-lic'); if(!ref) return;
+    ref.insertAdjacentHTML('afterend', '<section class="account-fields-section" id="faConta" style="margin-top:1.2rem"><div class="field"><span class="acc-lic-tit">Enfeites de fim de ano</span>'
+      + '<label class="acc-sw"><input type="checkbox" data-fa-c="natal"><span class="acc-sw-track" aria-hidden="true"><span class="acc-sw-thumb"></span></span><span>Enfeites de Natal: a guirlanda na barra do alto e o gorro no falcão</span></label>'
+      + '<label class="acc-sw"><input type="checkbox" data-fa-c="neve"><span class="acc-sw-track" aria-hidden="true"><span class="acc-sw-thumb"></span></span><span>Neve no fundo, por trás de tudo (nas unidades, só nas margens)</span></label>'
+      + '<label class="acc-sw"><input type="checkbox" data-fa-c="anonovo"><span class="acc-sw-track" aria-hidden="true"><span class="acc-sw-thumb"></span></span><span>Mensagem e fogos de Ano Novo na primeira entrada de 2027</span></label>'
+      + '<span class="field-help">Os enfeites de Natal saem sozinhos em 27/12. Você também pode ligar e desligar na engrenagem (Aa) do alto.</span></div></section>');
+    $$('[data-fa-c]').forEach(function(i){ i.addEventListener('change', function(){ gravar(i.getAttribute('data-fa-c'), i.checked); aplicar(); }); });
+    pintarControles();
+  }
+  function pintarControles(){
+    const on = ler('natal', true);
+    $$('[data-fa-e]').forEach(function(b){ b.classList.toggle('active', (b.getAttribute('data-fa-e') === '1') === on); });
+    $$('[data-fa-c]').forEach(function(i){ i.checked = ler(i.getAttribute('data-fa-c'), true); });
+    $$('.fa-painel [data-fa-p]').forEach(function(b){ b.setAttribute('aria-pressed', String(ler(b.getAttribute('data-fa-p'), true))); });
+  }
+
+  /* ---------- fogos na tela toda ---------- */
+  function soltarFogos(){
+    if($('#faFogos')) return;
+    const veu = document.createElement('div'); veu.className = 'fa-veu'; document.body.appendChild(veu);
+    const cv = document.createElement('canvas'); cv.id = 'faFogos'; document.body.appendChild(cv);
+    requestAnimationFrame(function(){ veu.classList.add('on'); });
+    fogos(cv, { tela: true, fim: function(){ cv.style.opacity = '0'; veu.classList.remove('on'); setTimeout(function(){ cv.remove(); veu.remove(); depois(); }, 1200); } });
+  }
+  function depois(){
+    $$('.fa-depois').forEach(function(x){ x.remove(); });
+    const d = document.createElement('div'); d.className = 'fa-depois';
+    d.innerHTML = '<p><b>Feliz 2027</b>Que tal olhar para trás antes de começar?</p><button type="button" class="btn-ghost" data-fa="wrap">O meu 2026</button><button type="button" class="btn-primary" data-fa="res">Minhas resoluções</button><button type="button" class="modal-close" aria-label="Fechar" data-fa="x">×</button>';
+    document.body.appendChild(d); requestAnimationFrame(function(){ d.classList.add('on'); });
+    d.addEventListener('click', function(ev){ const b = ev.target.closest('[data-fa]'); if(!b) return; d.remove(); if(b.dataset.fa === 'wrap') meu2026(); else if(b.dataset.fa === 'res') resolucoes(); });
+  }
+
+  /* ---------- O meu 2026 (números de exemplo nesta prévia) ---------- */
+  const EX = { inicio: 'outubro', semanas: 11, horas: 212, questoes: 1284, acerto: 71, top: 'Política Internacional', cresceu: ['Economia', 54, 72], seq: 23, coruja: true };
+  const CORRIDA = [
+    ['Outubro', [['Política Internacional', 40], ['História do Brasil', 34], ['Economia', 22], ['Português', 18], ['Geografia', 12]]],
+    ['Novembro', [['Economia', 58], ['Política Internacional', 55], ['História do Brasil', 41], ['Geografia', 30], ['Português', 26]]],
+    ['Dezembro', [['Política Internacional', 88], ['Economia', 79], ['História do Brasil', 52], ['Português', 44], ['Geografia', 39]]]
+  ];
+  function fundo(cor1, cor2, extra){ return '<div style="position:absolute;inset:0;background:radial-gradient(120% 80% at 20% 0%,' + cor1 + ',' + cor2 + ')"></div>' + (extra || ''); }
+  function meu2026(){
+    $$('.fa-wr').forEach(function(x){ x.remove(); });
+    const S = [
+      { bg: fundo('#1d5a40', '#0b2219', '<div class="fa-wr-anel" style="width:520px;height:520px;left:-160px;top:-120px"></div><div class="fa-wr-anel" style="width:300px;height:300px;right:-90px;bottom:-60px;animation-duration:18s"></div>'),
+        html: '<div class="fa-wr-k fa-wr-in">O seu 2026 na Falcon</div><div class="fa-wr-big fa-wr-in">2026</div><h2 class="fa-wr-in" style="margin-top:1rem">Foi curto, mas foi seu.</h2><p class="fa-wr-in">Você chegou em ' + EX.inicio + '. Em ' + EX.semanas + ' semanas, olha só o que deu.</p>' },
+      { bg: fundo('#7a1f30', '#24070e', '<div class="fa-wr-faixas"></div>'),
+        html: '<div class="fa-wr-k fa-wr-in">Tempo de estudo</div><h2 class="fa-wr-in">Você estudou</h2><div class="fa-wr-big fa-wr-in"><span data-conta="' + EX.horas + '">0</span> h</div><p class="fa-wr-in" style="margin-top:1rem">Dá quase 9 dias inteiros, sem parar nem para dormir.</p>' },
+      { bg: fundo('#1c4472', '#08152a', '<div class="fa-wr-blob" style="width:260px;height:260px;right:-60px;top:80px;background:radial-gradient(circle,rgba(143,181,220,.35),transparent 70%)"></div>'),
+        html: '<div class="fa-wr-k fa-wr-in">Questões</div><div class="fa-wr-big fa-wr-in" style="font-size:5rem"><span data-conta="' + EX.questoes + '">0</span></div><h2 class="fa-wr-in">questões resolvidas</h2>'
+          + '<div class="fa-wr-in" style="position:relative;display:flex;align-items:center;gap:16px;margin-top:1rem"><svg viewBox="0 0 80 80" width="86" height="86"><circle cx="40" cy="40" r="34" fill="none" stroke="rgba(255,255,255,.15)" stroke-width="7"/><circle data-anel cx="40" cy="40" r="34" fill="none" stroke="#f1dcae" stroke-width="7" stroke-linecap="round" stroke-dasharray="213.6" stroke-dashoffset="213.6" transform="rotate(-90 40 40)" style="transition:stroke-dashoffset 1.6s cubic-bezier(.22,1,.36,1) .5s"/></svg><p><b style="font-family:var(--serif);font-size:2rem;color:#fff">' + EX.acerto + '%</b><br>de acerto</p></div>' },
+      { bg: fundo('#5c4613', '#1c1405'), quiz: true,
+        html: '<div class="fa-wr-k fa-wr-in">Um teste rápido</div><h2 class="fa-wr-in">Qual matéria você mais estudou em 2026?</h2><div class="fa-wr-in" style="position:relative">'
+          + ['Economia', 'Política Internacional', 'História do Brasil'].map(function(m){ return '<button type="button" class="fa-wr-op" data-op="' + m + '">' + m + '</button>'; }).join('') + '</div><p class="fa-wr-in" data-quiz-r style="margin-top:1rem;min-height:1.6em"></p>' },
+      { bg: fundo('#16324f', '#070f1a'), corrida: true,
+        html: '<div class="fa-wr-k fa-wr-in">A corrida das matérias</div><div class="fa-wr-mes fa-wr-in" data-mes>Outubro</div><div class="fa-wr-corr fa-wr-in" data-corr></div>' },
+      { bg: fundo('#20523a', '#071a10', '<div class="fa-wr-blob" style="width:300px;height:300px;left:-80px;bottom:-40px;background:radial-gradient(circle,rgba(111,211,166,.3),transparent 70%)"></div>'),
+        html: '<div class="fa-wr-k fa-wr-in">Onde você mais cresceu</div><h2 class="fa-wr-in">' + EX.cresceu[0] + '</h2><div class="fa-wr-big fa-wr-in" style="font-size:4.4rem">' + EX.cresceu[1] + '% <span style="font-size:2.4rem;opacity:.7">para</span> ' + EX.cresceu[2] + '%</div><p class="fa-wr-in" style="margin-top:1rem">de acerto, entre a primeira e a última semana. Quem disse que Economia não entra?</p>' },
+      { bg: fundo('#4a2a12', '#170c04'), cal: true,
+        html: '<div class="fa-wr-k fa-wr-in">Constância</div><div class="fa-wr-big fa-wr-in">' + EX.seq + ' dias</div><h2 class="fa-wr-in" style="font-size:2rem">seguidos, a sua maior sequência</h2><div class="fa-wr-cal fa-wr-in" data-cal></div>' },
+      { bg: fundo('#24204f', '#09081a', '<svg viewBox="0 0 100 100" style="position:absolute;right:28px;top:96px;width:90px;opacity:.9"><path d="M62 12a38 38 0 1 0 26 58A30 30 0 1 1 62 12z" fill="#f1dcae"/></svg>'),
+        html: '<div class="fa-wr-k fa-wr-in">O seu jeito de estudar</div><h2 class="fa-wr-in" style="font-size:3.2rem">Você é Coruja.</h2><p class="fa-wr-in">Metade do seu estudo foi depois das 22h. O silêncio da noite rendeu: foi quando você mais acertou.</p>' },
+      { bg: fundo('#1d5a40', '#08160f', '<div class="fa-wr-anel" style="width:420px;height:420px;right:-200px;top:-150px"></div>'),
+        html: '<div class="fa-wr-k fa-wr-in">O seu 2026</div><h2 class="fa-wr-in">Um ano de estudo</h2><div class="fa-wr-sum fa-wr-in"><div><b>' + EX.horas + ' h</b><span>de estudo</span></div><div><b>1.284</b><span>questões</span></div><div><b>' + EX.acerto + '%</b><span>de acerto</span></div><div><b>' + EX.seq + ' dias</b><span>de sequência</span></div><div style="grid-column:1/-1"><b style="font-size:1.4rem">' + EX.top + '</b><span>a matéria do seu ano</span></div></div>'
+          + '<div class="fa-wr-in" style="position:relative"><button type="button" class="fa-wr-bt" data-fa-wr="res">Escrever minhas resoluções</button><button type="button" class="fa-wr-bt g" data-fa-wr="x">Começar 2027</button></div>' }
+    ];
+    const w = document.createElement('div'); w.className = 'fa-wr';
+    w.innerHTML = '<div class="fa-wr-palco"><div class="fa-wr-barras">' + S.map(function(){ return '<i></i>'; }).join('') + '</div>'
+      + '<div class="fa-wr-top"><span>Falcon · 2026</span><span><button type="button" data-fa-wr="pausa" aria-label="Pausar"><svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg></button><button type="button" data-fa-wr="x" aria-label="Fechar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></span></div>'
+      + S.map(function(s, i){ return '<section class="fa-wr-s" data-i="' + i + '">' + s.bg + s.html + '</section>'; }).join('')
+      + '<span class="fa-wr-zona a" data-fa-wr="volta"></span><span class="fa-wr-zona b" data-fa-wr="vai"></span><div class="fa-wr-ex">Prévia: números de exemplo</div></div>';
+    document.body.appendChild(w); requestAnimationFrame(function(){ w.classList.add('on'); });
+    let i = -1, tempo = 0, pausa = false, ultimo = performance.now(), quizFeito = false, timers = [];
+    const DUR = 7000, barras = $$('.fa-wr-barras i', w), secs = $$('.fa-wr-s', w);
+    function limpa(){ timers.forEach(clearTimeout); timers = []; }
+    function vai(n){
+      if(n >= S.length){ fecha(); return; } if(n < 0) n = 0;
+      limpa(); i = n; tempo = 0;
+      secs.forEach(function(s, k){ s.classList.toggle('on', k === i); });
+      barras.forEach(function(b, k){ b.style.setProperty('--p', k < i ? '100%' : '0%'); });
+      const s = secs[i], d = S[i];
+      $$('[data-conta]', s).forEach(function(el){ const alvo = Number(el.getAttribute('data-conta')), t0 = performance.now(); (function q(){ const p = Math.min(1, (performance.now() - t0) / 1500), v = Math.round(alvo * (1 - Math.pow(1 - p, 3))); el.textContent = v.toLocaleString('pt-BR'); if(p < 1 && w.isConnected) requestAnimationFrame(q); })(); });
+      const an = $('[data-anel]', s); if(an){ an.style.strokeDashoffset = '213.6'; timers.push(setTimeout(function(){ an.style.strokeDashoffset = String(213.6 * (1 - EX.acerto / 100)); }, 60)); }
+      if(d.corrida){ const box = $('[data-corr]', s), mes = $('[data-mes]', s);
+        const nomes = CORRIDA[0][1].map(function(x){ return x[0]; });
+        box.innerHTML = nomes.map(function(n2){ return '<div data-m="' + n2 + '"><span>' + n2 + '</span><i style="width:0"></i></div>'; }).join('');
+        CORRIDA.forEach(function(etapa, k){ timers.push(setTimeout(function(){ mes.textContent = etapa[0]; const max = etapa[1][0][1];
+          etapa[1].forEach(function(x, pos){ const r = $('[data-m="' + x[0] + '"]', box); if(!r) return; r.style.top = (pos * 50) + 'px'; $('i', r).style.width = Math.round(x[1] / max * 100) + '%'; }); }, 300 + k * 1900)); }); }
+      if(d.cal){ const cal = $('[data-cal]', s); cal.innerHTML = Array.from({ length: 77 }, function(){ return '<i></i>'; }).join(''); const q = $$('i', cal);
+        q.forEach(function(c2, k){ const estudou = k % 7 !== 6 || k > 40, seq = k >= 44 && k < 44 + EX.seq; timers.push(setTimeout(function(){ if(seq) c2.className = 's'; else if(estudou && (k * 7) % 5 !== 0) c2.className = 'e'; }, 400 + k * 22)); }); }
+    }
+    function fecha(){ limpa(); w.classList.remove('on'); setTimeout(function(){ w.remove(); }, 450); }
+    function q(){
+      if(!w.isConnected) return; const agora = performance.now(), dt = agora - ultimo; ultimo = agora;
+      const segura = S[i] && S[i].quiz && !quizFeito;
+      if(!pausa && !segura && i < S.length - 1){ tempo += dt; if(barras[i]) barras[i].style.setProperty('--p', Math.min(100, tempo / DUR * 100) + '%'); if(tempo >= DUR) vai(i + 1); }
+      requestAnimationFrame(q);
+    }
+    w.addEventListener('click', function(ev){
+      const op = ev.target.closest('[data-op]');
+      if(op){ if(quizFeito) return; quizFeito = true; const certo = op.getAttribute('data-op') === EX.top;
+        $$('[data-op]', w).forEach(function(b){ b.classList.add(b.getAttribute('data-op') === EX.top ? 'certo' : 'errado'); });
+        $('[data-quiz-r]', w).textContent = certo ? 'Acertou. Foi ela, de longe.' : 'Quase: foi ' + EX.top + '.'; timers.push(setTimeout(function(){ vai(i + 1); }, 2600)); return; }
+      const b = ev.target.closest('[data-fa-wr]'); if(!b) return; const a = b.getAttribute('data-fa-wr');
+      if(a === 'x') fecha(); else if(a === 'res'){ fecha(); resolucoes(); } else if(a === 'pausa'){ pausa = !pausa; b.style.opacity = pausa ? '.45' : ''; }
+      else if(a === 'volta') vai(i - 1); else if(a === 'vai') vai(i + 1);
+    });
+    document.addEventListener('keydown', function tecla(ev){ if(!w.isConnected){ document.removeEventListener('keydown', tecla); return; } if(ev.key === 'Escape') fecha(); else if(ev.key === 'ArrowRight') vai(i + 1); else if(ev.key === 'ArrowLeft') vai(i - 1); });
+    vai(0); requestAnimationFrame(q);
+  }
+
+  /* ---------- resoluções de Ano Novo ---------- */
+  const SUG = ['Resolver 3 mil questões no ano', 'Fechar o edital de Economia', 'Revisar os flashcards todo dia', 'Fazer um simulado por mês', 'Ler a News toda segunda', 'Dormir antes da meia-noite'];
+  function resolucoes(modo){
+    $$('#faRes').forEach(function(x){ x.remove(); });
+    let lista = []; try{ lista = JSON.parse(localStorage.getItem('fa_res') || '[]'); }catch(_){ }
+    const m = document.createElement('div'); m.className = 'modal-backdrop active'; m.id = 'faRes';
+    const fim = modo === 'fim';
+    m.innerHTML = '<div class="modal" role="dialog" aria-modal="true" style="max-width:560px"><header class="modal-header"><div><span class="s-label">' + (fim ? 'Dezembro de 2027' : 'Ano Novo') + '</span><h2>' + (fim ? 'As resoluções que você fez' : 'Suas resoluções para 2027') + '</h2></div><button class="modal-close" type="button" data-fa-r="x" aria-label="Fechar">×</button></header><div class="modal-body">'
+      + (fim
+        ? '<p style="margin:0 0 .8rem;color:var(--text-dim);font-size:.92rem">Em janeiro você escreveu estas metas. Marque o que cumpriu.</p>' + (lista.length ? lista : SUG.slice(0, 4)).map(function(r, k){ return '<label class="fa-res-chk' + (k < 2 ? ' feito' : '') + '"><input type="checkbox"' + (k < 2 ? ' checked' : '') + '><span>' + r.replace(/</g, '&lt;') + '</span></label>'; }).join('') + '<p data-fa-conta style="margin:1rem 0;color:var(--text-dim);font-size:.88rem"></p><div class="fa-mod-pe"><button class="btn-primary" type="button" data-fa-r="x">Guardar</button></div>'
+        : '<p style="margin:0 0 .8rem;color:var(--text-dim);font-size:.92rem;line-height:1.6">Escreva até três metas. Elas ficam no seu Plano de estudos e, em dezembro de 2027, a gente devolve para você marcar o que cumpriu.</p>'
+          + '<div class="fa-res-l">' + [0, 1, 2].map(function(k){ return '<input type="text" maxlength="90" placeholder="Meta ' + (k + 1) + '" value="' + (lista[k] || '').replace(/"/g, '&quot;') + '">'; }).join('') + '</div>'
+          + '<div class="fa-chips">' + SUG.map(function(s){ return '<button type="button" class="fa-chip">' + s + '</button>'; }).join('') + '</div>'
+          + '<div class="fa-res-ok" data-fa-ok>Guardado. As suas metas estão no Plano de estudos. Boa sorte em 2027: a gente torce por você.</div>'
+          + '<div class="fa-mod-pe"><button class="btn-ghost" type="button" data-fa-r="x">Agora não</button><button class="btn-primary" type="button" data-fa-r="ok">Guardar minhas metas</button></div>')
+      + '</div></div>';
+    document.body.appendChild(m);
+    const conta = function(){ const c = $('[data-fa-conta]', m); if(!c) return; const t = $$('.fa-res-chk input', m), f = t.filter(function(x){ return x.checked; }).length; c.textContent = f + ' de ' + t.length + ' cumpridas. ' + (f === t.length ? 'Todas! Que ano.' : f ? 'Bom trabalho. O resto vem em 2028.' : 'Tudo bem: 2028 está aí.'); };
+    conta();
+    m.addEventListener('change', function(ev){ const l = ev.target.closest('.fa-res-chk'); if(l){ l.classList.toggle('feito', ev.target.checked); conta(); } });
+    m.addEventListener('click', function(ev){
+      if(ev.target === m){ m.remove(); return; }
+      const ch = ev.target.closest('.fa-chip'); if(ch){ const vazio = $$('.fa-res-l input', m).find(function(x){ return !x.value.trim(); }); if(vazio){ vazio.value = ch.textContent; vazio.focus(); } return; }
+      const b = ev.target.closest('[data-fa-r]'); if(!b) return;
+      if(b.getAttribute('data-fa-r') === 'ok'){ const v = $$('.fa-res-l input', m).map(function(x){ return x.value.trim(); }).filter(Boolean); try{ localStorage.setItem('fa_res', JSON.stringify(v)); }catch(_){ } $('[data-fa-ok]', m).classList.add('on'); setTimeout(function(){ m.remove(); }, 2400); return; }
+      m.remove();
+    });
+  }
+
+  /* ---------- painel da prévia ---------- */
+  function painel(){
+    if($('.fa-painel')) return;
+    const p = document.createElement('div'); p.className = 'fa-painel';
+    p.innerHTML = '<b title="Recolher">Prévia de fim de ano · só admins</b>'
+      + '<button type="button" data-fa-p="natal">Enfeites de Natal</button><button type="button" data-fa-p="neve">Neve no fundo</button>'
+      + '<button type="button" data-fa-a="nov17">Novidade de Natal</button><button type="button" data-fa-a="nov18">Novidade de Ano Novo</button>'
+      + '<button type="button" data-fa-a="fogos">Soltar fogos</button><button type="button" data-fa-a="wrap">O meu 2026</button>'
+      + '<button type="button" data-fa-a="res">Resoluções (janeiro)</button><button type="button" data-fa-a="resfim">Resoluções (dezembro de 2027)</button>';
+    document.body.appendChild(p);
+    p.addEventListener('click', function(ev){
+      if(ev.target.tagName === 'B'){ p.classList.toggle('min'); return; }
+      const t = ev.target.closest('[data-fa-p]'); if(t){ const k = t.getAttribute('data-fa-p'); gravar(k, !ler(k, true)); aplicar(); return; }
+      const a = ev.target.closest('[data-fa-a]'); if(!a) return; const q = a.getAttribute('data-fa-a');
+      if(q === 'nov17' || q === 'nov18') location.hash = '#/novidades?previa=' + q.slice(3);
+      else if(q === 'fogos') soltarFogos(); else if(q === 'wrap') meu2026(); else if(q === 'res') resolucoes(); else if(q === 'resfim') resolucoes('fim');
+    });
+  }
+
+  function iniciar(){
+    if(ligado) return; ligado = true;
+    const st = document.createElement('style'); st.id = 'faCss'; st.textContent = CSS; document.head.appendChild(st);
+    aplicar(); poeNeve(); poeGuirlanda(); poeGorros(); poeEngrenagem(); painel();
+    addEventListener('resize', function(){ poeGuirlanda(); });
+    setInterval(function(){ poeGuirlanda(); poeGorros(); poeConta(); mascara(); $$('.fa-gorro').forEach(function(g){ if(g._alvo && g._alvo._faPos) g._alvo._faPos(); }); }, 700);
+  }
+
+  window.FimDeAno = { guirlanda: guirlanda, luzes: luzes, neve: neve, fogos: fogos, gorro: GORRO, soltarFogos: soltarFogos, meu2026: meu2026, resolucoes: resolucoes };
+
+  // só administradores, nesta prévia
+  const espera = setInterval(function(){
+    try{ if(window.Auth && window.Auth.getUser && window.Auth.getUser()){ clearInterval(espera); if(window.Auth.isAdmin && window.Auth.isAdmin()) iniciar(); } }catch(_){ }
+  }, 400);
+})();
