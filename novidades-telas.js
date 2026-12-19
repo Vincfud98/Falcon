@@ -339,8 +339,7 @@
     '.nvt-rp-ms{font-size:15px;color:var(--text-dim);padding:8px 0 8px 12px;border-left:2px solid var(--border)}.nvt-rp-ms.on{color:var(--text);border-left-color:var(--accent)}',
     '.nvt-rp-bx .side-compile-text-btn{margin-top:auto}',
     '.nvt-rp-bx .nvt-rp-txt{position:absolute;left:300px;top:0;right:0;bottom:0;opacity:.55}.nvt-rp-bx .nvt-rp-bloco{left:40px;top:90px;width:1000px;padding-left:250px}',
-    '.nvt-rp-tbx{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity .3s;z-index:7}',
-    '.nvt-rp-tbx.on{opacity:1}.nvt-rp-tbx .modal{position:relative;width:640px;opacity:1;transform:none;margin:0}',
+    '.nvt-rp .nvt-rp-tbx{position:absolute;align-items:center;padding:0;z-index:7;pointer-events:none}.nvt-rp .nvt-rp-tbx .modal{max-height:none}',
     '.nvt-rp-pdf{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:48px;background:rgba(0,0,0,.55);opacity:0;transition:opacity .4s;z-index:8}',
     '.nvt-rp-pdf img{height:78%;box-shadow:0 30px 80px rgba(0,0,0,.5);transform:translateY(30px) rotate(-3deg);transition:transform .6s cubic-bezier(.22,1,.36,1)}.nvt-rp-pdf img+img{transform:translateY(30px) rotate(3deg)}',
     '.nvt-rp-pdf.on{opacity:1}.nvt-rp-pdf.on img{transform:rotate(-3deg)}.nvt-rp-pdf.on img+img{transform:rotate(3deg)}',
@@ -577,7 +576,7 @@
           + '<span class="nvt-rp-ms on">1. A estrutura do Antigo Regime</span><span class="nvt-rp-ms">2. As Luzes</span><span class="nvt-rp-ms">3. O despotismo esclarecido</span>'
           + '<button class="side-compile-text-btn" type="button" data-alvo="bx" tabindex="-1"><span class="side-compile-text-icon">' + (typeof Icons !== 'undefined' && Icons.download ? Icons.download : SV.baixa) + '</span><span>Baixar texto para estudo</span></button></aside>'
           + '<div class="nvt-rp-txt">' + blocoReal(false) + '</div>'
-          + '<div class="tbx nvt-rp-tbx"><div class="modal"><header class="modal-header"><div><span class="s-label">Baixar texto para estudo</span><h2>O Iluminismo e a Crise do Antigo Regime</h2></div><button class="modal-close" type="button" tabindex="-1">×</button></header>'
+          + '<div class="modal-backdrop tbx nvt-rp-tbx"><div class="modal"><header class="modal-header"><div><span class="s-label">Baixar texto para estudo</span><h2>O Iluminismo e a Crise do Antigo Regime</h2></div><button class="modal-close" type="button" tabindex="-1">×</button></header>'
           + '<div class="modal-body"><div class="tbx-cards"><button type="button" class="tbx-card" data-alvo="tem" aria-checked="true" tabindex="-1"><span class="tbx-ft"><img src="' + im('historia-revolucoes-capa') + '" alt=""><img src="' + im('historia-revolucoes-folha') + '" alt=""></span><span><b>Temático</b><small>Capa e folhas no estilo da matéria. Bom para ler na tela e para guardar.</small></span></button>'
           + '<button type="button" class="tbx-card" data-alvo="limpo" aria-checked="false" tabindex="-1"><span class="tbx-ft"><img src="' + im('limpo-colada') + '" alt=""><img src="' + im('limpo-folha') + '" alt=""></span><span><b>Limpo</b><small>Fundo branco. Gasta menos tinta para imprimir.</small></span></button></div>'
           + '<div class="tbx-pe"><p>Seus grifos, comentários e o Caderno vão junto. Na janela que abrir, escolha "Salvar como PDF".</p><button type="button" class="btn-primary" data-alvo="vai" tabindex="-1">Baixar</button></div></div></div></div>'
@@ -587,7 +586,7 @@
       roteiro: [
         async function(e){ encaixa(e); await tbxCss(); return leg(e, 1, 'No sumário da unidade, toque em Baixar texto para estudo.', 1600); },
         function(e, c){ return ir(e, c, 'bx', 900); },
-        function(e, c){ return clicar(c, function(){ $('.nvt-rp-tbx', e).classList.add('on'); }); },
+        function(e, c){ return clicar(c, function(){ $('.nvt-rp-tbx', e).classList.add('active'); }); },
         function(e){ return leg(e, 2, 'Escolha o Temático, com capa e folhas no estilo da matéria, ou o Limpo, que gasta menos tinta para imprimir.', 1400); },
         function(e, c){ return ir(e, c, 'limpo', 800); },
         function(e, c){ return clicar(c, function(){ marcaTbx(e, 'limpo'); }); },
@@ -595,8 +594,9 @@
         function(e, c){ return ir(e, c, 'tem', 800); },
         function(e, c){ return clicar(c, function(){ marcaTbx(e, 'tem'); }); },
         function(e, c){ return ir(e, c, 'vai', 900); },
-        function(e, c){ return clicar(c, function(){ $('.nvt-rp-tbx', e).classList.remove('on'); $('.nvt-rp-pdf', e).classList.add('on'); }); },
-        function(e){ return leg(e, 3, 'Sai um PDF com os seus grifos, as suas notas e o Caderno, para ler na tela, guardar ou imprimir.', 3600); }
+        function(e, c){ return clicar(c, function(){ $('.nvt-rp-tbx', e).classList.remove('active'); $('.nvt-rp-pdf', e).classList.add('on'); }); },
+        function(e){ return leg(e, 3, 'Sai um PDF com os seus grifos, as suas notas e o Caderno, para ler na tela, guardar ou imprimir.', 3600); },
+        function(){ return dorme(2500); }
       ],
       fim: function(e){ encaixa(e); tbxCss(); $('.nvt-rp-pdf', e).classList.add('on'); }
     },
