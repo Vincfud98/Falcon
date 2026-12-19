@@ -357,7 +357,7 @@
     '.nvt-fa-an{background:radial-gradient(120% 90% at 50% 100%,#1b1b2b,#07080a 70%)}',
     '.nvt-fa-k{font-size:1.8cqw;letter-spacing:.3em;text-transform:uppercase;color:rgba(240,236,228,.6)}',
     '.nvt-fa-ano{font-family:var(--serif);font-weight:500;font-size:13cqw;line-height:1;color:#f0ece4;display:flex}',
-    '.nvt-fa-d{display:inline-block;height:1em;overflow:hidden}.nvt-fa-d i{display:block;font-style:normal;transition:transform 1.1s cubic-bezier(.22,1,.36,1)}.nvt-fa-d.on i{transform:translateY(-100%)}',
+    '.nvt-fa-d{display:inline-block;height:1em;overflow:hidden}.nvt-fa-d>span{display:block;transition:transform 1.1s cubic-bezier(.22,1,.36,1)}.nvt-fa-d.on>span{transform:translateY(-100%)}',
     '@media (prefers-reduced-motion:reduce){.nvt *{transition:none !important;animation:none !important}}'
   ].join('\n');
   if(!document.getElementById('nvtCss')){
@@ -580,7 +580,7 @@
       fim: function(e){ armaNatal(e); }
     },
     anonovo: {
-      html: function(){ return '<div class="nvt-fa nvt-fa-an"><canvas class="nvt-fa-fg"></canvas><div class="nvt-fa-c"><span class="nvt-fa-k">Feliz</span><div class="nvt-fa-ano">202<span class="nvt-fa-d"><i>6</i><i>7</i></span></div></div></div>'; },
+      html: function(){ return '<div class="nvt-fa nvt-fa-an"><canvas class="nvt-fa-fg"></canvas><div class="nvt-fa-c"><span class="nvt-fa-k">Feliz</span><div class="nvt-fa-ano">202<span class="nvt-fa-d"><span>6</span><span>7</span></span></div></div></div>'; },
       passos: 1,
       roteiro: [
         function(e){ armaAno(e); return leg(e, 1, 'Que 2027 seja o ano da sua aprovação.', 9000); },
