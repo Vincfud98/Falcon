@@ -27,7 +27,7 @@
     { v: 'sempre', t: 'Sempre que houver imagem boa', s: 'Mais imagens por resposta.' }
   ];
   const ESF_OPC = [{ v: 'baixo', t: 'Direto' }, { v: 'medio', t: 'Normal' }, { v: 'alto', t: 'Profundo' }];
-  const MOD_OPC = [{ v: 'rapido', t: 'Rápido' }, { v: 'equilibrado', t: 'Equilibrado' }, { v: 'avancado', t: 'Avançado' }];
+  const MOD_OPC = [{ v: 'rapido', t: 'Ubique Flash' }, { v: 'equilibrado', t: 'Equilibrado' }, { v: 'avancado', t: 'Avançado' }];
   const QD_OPC = [{ v: 'pedir', t: 'Só quando eu pedir' }, { v: 'perguntar', t: 'Perguntar antes' }, { v: 'sozinho', t: 'Sozinho' }];
   const ICO_ENGR = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
   const ICO_ANT = '<svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>';
@@ -282,7 +282,8 @@
             '<button type="button" role="radio" aria-checked="' + (x.v === im) + '" class="ti-aj-opc' + (x.v === im ? ' on' : '') + '" data-ti-aj="imagens" data-v="' + x.v + '"><span class="ti-aj-m"></span><span><span class="ti-aj-ot">' + esc(x.t) + '</span><span class="ti-aj-os">' + esc(x.s) + '</span></span></button>').join('') + '</div>'
         + '<p class="ti-aj-nota">Do Banco de imagens da plataforma; quando faltar, de acervos abertos (domínio público ou licença livre).</p></section>'
         + (qd ? '<section class="ti-aj-sec"><div class="ti-aj-l"><span>Quadro</span><i>0,05 a 0,15 ƒ por desenho</i></div>' + seg('quadro', QD_OPC, qd) + '</section>' : '')
-        + '<section class="ti-aj-sec"><div class="ti-aj-l"><span>Modelo</span><i>Avançado custa mais</i></div>' + seg('modelo', MOD_OPC, modeloAtual()) + '</section>'
+        + '<section class="ti-aj-sec"><div class="ti-aj-l"><span>Modelo</span><i>Avançado custa mais</i></div>' + seg('modelo', MOD_OPC, modeloAtual())
+        + '<p class="ti-aj-nota"><b>Ubique Flash</b> é grátis até ' + (window.TutorFlash ? window.TutorFlash.limite() : 30) + ' perguntas por dia; depois, use o Equilibrado ou o Avançado, pagos por uso.</p></section>'
         + '<section class="ti-aj-sec"><div class="ti-aj-l"><span>Quanto o tutor pensa</span><i>mais pensar, mais custo</i></div>' + seg('esforco', ESF_OPC, esforco())
         + '<p class="ti-aj-nota"><b>Profundo</b> pensa mais antes de responder: melhor para discursiva, caso de prova e conta longa; demora e custa mais. <b>Direto</b> serve para dúvida curta e sai mais barato.</p></section>'
         + '<p class="ti-aj-nota ti-aj-rodape">A Internet continua no botão Internet, em Fontes. O preço de cada resposta segue o que foi usado de verdade.</p>';
