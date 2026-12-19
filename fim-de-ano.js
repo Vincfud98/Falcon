@@ -378,7 +378,7 @@
   function resolucoes(modo){
     $$('#faRes').forEach(function(x){ x.remove(); });
     let lista = []; try{ lista = JSON.parse(localStorage.getItem('fa_res') || '[]'); }catch(_){ }
-    const m = document.createElement('div'); m.className = 'modal-backdrop active'; m.id = 'faRes';
+    const m = document.createElement('div'); m.className = 'modal-backdrop active'; m.id = 'faRes'; m.style.zIndex = '1700';
     const fim = modo === 'fim';
     m.innerHTML = '<div class="modal" role="dialog" aria-modal="true" style="max-width:560px"><header class="modal-header"><div><span class="s-label">' + (fim ? 'Dezembro de 2027' : 'Ano Novo') + '</span><h2>' + (fim ? 'As resoluções que você fez' : 'Suas resoluções para 2027') + '</h2></div><button class="modal-close" type="button" data-fa-r="x" aria-label="Fechar">×</button></header><div class="modal-body">'
       + (fim
@@ -406,7 +406,7 @@
   const CUPOM = 'FALCONNATAL10';   // código de exemplo da prévia
   function presente(){
     $$('#faPr').forEach(function(x){ x.remove(); });
-    const m = document.createElement('div'); m.className = 'modal-backdrop active fa-pr'; m.id = 'faPr'; m.style.zIndex = '1100';
+    const m = document.createElement('div'); m.className = 'modal-backdrop active fa-pr'; m.id = 'faPr'; m.style.zIndex = '1700';   // acima do quadro das Novidades (1600)
     m.innerHTML = '<div class="modal" role="dialog" aria-modal="true"><header class="modal-header"><div><span class="s-label">Boas festas</span><h2>Um presente para você</h2></div><button class="modal-close" type="button" data-fa-pr="x" aria-label="Fechar">×</button></header><div class="modal-body">'
       + '<div class="fa-pr-palco"><div class="fa-pr-cup"><small>Cupom de Natal</small><b>10% off</b><span class="fa-pr-cod">' + CUPOM + '</span></div>'
       + '<button type="button" class="fa-pr-cx" data-fa-pr="abre" aria-label="Abrir o presente">'
