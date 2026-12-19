@@ -86,6 +86,17 @@ function notas(raiz, unit, op){
     const txt = String(n.body).trim(), usado = soma.get(alvo) || 0, largo = par.matches('.tx-kp-i') || alvo.matches('table,.tx-cx,.tx-larga') || txt.length > 320 || usado + txt.length > 420; soma.set(alvo, usado + (largo ? 0 : txt.length + 60));
     const cx = raiz.ownerDocument.createElement('div'); cx.innerHTML = op.nota({ data, hora, dia: data, extenso: porExtenso(n.createdAt), autor: op.autor, texto: txt, n: k, largo }); const el = cx.firstElementChild; if(largo) el.classList.add('lg');
     if(largo) alvo.after(el); else alvo.before(el); }); }
+// 19/12/2026: a nota ao lado é um float. Antes do parágrafo, ela empurrava a capitular para baixo (um float nunca fica
+// mais alto que um float anterior): o "E" de "Em" caía na altura da 2ª nota. No parágrafo com capitular, as notas entram
+// logo depois da primeira palavra: a capitular vem antes e fica no alto, e as notas continuam começando na 1ª linha.
+function notasDepoisDaCapitular(p){
+  const ns = []; for(let x = p.previousElementSibling; x && x.matches('.tx-nota:not(.lg)'); x = x.previousElementSibling) ns.unshift(x);
+  if(!ns.length) return;
+  const w = p.ownerDocument.createTreeWalker(p, 4); let t = w.nextNode(); while(t && !/\S/.test(t.data)) t = w.nextNode(); if(!t) return;
+  const m = t.data.match(/^\s*\S+/), depois = t.splitText(m[0].length);
+  if(t.parentNode === p){ ns.forEach(n => p.insertBefore(n, depois)); return; }
+  let topo = t.parentNode; while(topo.parentNode !== p) topo = topo.parentNode;   // a palavra está dentro de um negrito ou de um grifo
+  topo.after(...ns); }
 function grifaCitacao(par, citacao){
   const q = String(citacao).replace(/\s+/g, ' ').trim(); if(q.length < 2) return null; const w = document.createTreeWalker(par, 4, { acceptNode: x => x.parentElement.closest('.tx-nota,.katex') ? 2 : 1 }), nos = []; let full = '', mapa = [];
   for(let x = w.nextNode(); x; x = w.nextNode()){ nos.push(x); for(let i = 0; i < x.data.length; i++){ const c = /\s/.test(x.data[i]) ? ' ' : x.data[i]; if(c === ' ' && full.endsWith(' ')) continue; full += c; mapa.push([x, i]); } }
@@ -132,7 +143,7 @@ async function conteudo(unit, S, op, t){
     const origem = location.origin + location.pathname.replace(/[^/]*$/, ''), link = b => { try{ const h = window._blocoHref ? window._blocoHref(unit.id, null, b.id) : ''; return h ? origem + h : ''; }catch(_){ return ''; } };
     S.forEach(s => { let h = ''; s.blocos.forEach(b => { const r = (TX.has(b.type) || TB.has(b.type)) && doBloco(b);
         if(b.type === 'keypoints' && r) h += '<section class="tx-kp"><h3 class="tx-kp-t">' + (s.apendice && limpa(b.title) ? esc(limpa(b.title)) : t.kpt || 'UbiResumo') + '</h3>' + (b.intro ? '<p>' + esc(limpa(b.intro)) + '</p>' : '') + r.firstElementChild.innerHTML + '</section>';
-        else if(b.type === 'text' && r){ const ti = limpa(b.title), igual = !ti || ti === s.titulo || ti === s.nome, corpo = r.firstElementChild; intertitulos(corpo); if(t.capit){ const p = corpo.querySelector(':scope>.tb-paragraph:first-child>p,:scope>.tx-int:first-child+.tb-paragraph>p'); if(p && p.textContent.length > 170 && /^[\s“"'(]*[A-Za-zÀ-ú]/.test(p.textContent)) p.classList.add('capit'); }
+        else if(b.type === 'text' && r){ const ti = limpa(b.title), igual = !ti || ti === s.titulo || ti === s.nome, corpo = r.firstElementChild; intertitulos(corpo); if(t.capit){ const p = corpo.querySelector(':scope>.tb-paragraph:first-child>p,:scope>.tx-int:first-child+.tb-paragraph>p'); if(p && p.textContent.length > 170 && /^[\s“"'(]*[A-Za-zÀ-ú]/.test(p.textContent)){ p.classList.add('capit'); notasDepoisDaCapitular(p); } }
           h += (igual ? '' : '<h3 class="tx-sub">' + esc(ti).replace(/^([\d.]+)\s/, '<span>$1</span> ') + '</h3>') + '<div class="tx-c"' + (corpo.lang ? ' lang="' + esc(corpo.lang) + '"' : '') + '>' + corpo.innerHTML + '</div>'; }
         else if(TB.has(b.type)){ if(r) h += '<h3 class="tx-sub">' + esc(limpa(b.title) || 'Tabelas') + '</h3>' + r.innerHTML; }
         else h += naPlataforma(b, link(b), op, conta, t); });

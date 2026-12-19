@@ -149,7 +149,7 @@ export const BASE = `
 /* a gramática das línguas: exemplos, tradução e nota */
 :where(.pg) .gr-exemplos{list-style:none;padding:0 0 0 3.4mm;border-left:.5mm solid #c39364}:where(.pg) .gr-exemplos li{margin-bottom:2mm}.gr-trad{display:block;font-style:italic;font-size:.94em;opacity:.78}.gr-nota{display:block;font-size:.86em;opacity:.8;margin-top:.4mm}.gr-destaque{background:none;color:inherit;font-weight:600;border-bottom:.35mm solid #c39364}.gr-anot{display:inline-flex;flex-direction:column;align-items:center;line-height:1.25;margin:0 .2em}.gr-anot::after{content:attr(data-r);font-size:.68em;color:#7d5a2c}
 /* figuras */
-.tx-f{margin:4mm 0 6mm 31mm}.tx-f img{display:block;width:100%;max-height:74mm;object-fit:contain;border:1px solid rgba(154,117,72,.2);border-radius:2px;background:#fff}
+.tx-f{margin:4mm 0 6mm 31mm}.tx-f img{display:block;width:auto;height:auto;max-width:100%;max-height:74mm;border:1px solid rgba(154,117,72,.2);border-radius:2px;background:#fff}
 .tx-f figcaption{font-size:8.3pt;line-height:1.48;color:rgba(26,26,26,.78);margin-top:2.2mm}.tx-f figcaption>b{display:block;color:#7d5f39;font-weight:500;font-size:9pt;margin-bottom:.6mm}:where(.pg) figcaption p{margin:0}
 /* comentários do aluno */
 .tx-nota{float:right;clear:right;position:relative;width:40mm;margin:.8mm 0 2.4mm 5mm;font:400 7.8pt/1.42 Outfit,Arial,sans-serif;border-left:.6mm solid #c39364;padding:.4mm 0 .4mm 2.4mm;text-align:left;-webkit-hyphens:none;hyphens:none}.tx-nota i{display:block;font:400 6pt/1.5 'JetBrains Mono',monospace;color:#7d5a2c;margin:0 0 .6mm}.tx-nota span{display:block;white-space:pre-line}
