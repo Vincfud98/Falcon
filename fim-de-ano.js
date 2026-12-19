@@ -389,7 +389,7 @@
     const p = document.createElement('div'); p.className = 'fa-painel';
     p.innerHTML = '<b title="Recolher">Prévia de fim de ano · só admins</b>'
       + '<button type="button" data-fa-p="natal">Enfeites de Natal</button><button type="button" data-fa-p="neve">Neve no fundo</button>'
-      + '<button type="button" data-fa-a="nov17">Novidade de Natal</button><button type="button" data-fa-a="nov18">Novidade de Ano Novo</button>'
+      + '<button type="button" data-fa-a="nov20">Novidade de Natal</button><button type="button" data-fa-a="nov21">Novidade de Ano Novo</button>'
       + '<button type="button" data-fa-a="fogos">Soltar fogos</button><button type="button" data-fa-a="wrap">O meu 2026</button>'
       + '<button type="button" data-fa-a="res">Resoluções (janeiro)</button><button type="button" data-fa-a="resfim">Resoluções (dezembro de 2027)</button>';
     document.body.appendChild(p);
@@ -397,7 +397,7 @@
       if(ev.target.tagName === 'B'){ p.classList.toggle('min'); return; }
       const t = ev.target.closest('[data-fa-p]'); if(t){ const k = t.getAttribute('data-fa-p'); gravar(k, !ler(k, true)); aplicar(); return; }
       const a = ev.target.closest('[data-fa-a]'); if(!a) return; const q = a.getAttribute('data-fa-a');
-      if(q === 'nov17' || q === 'nov18') location.hash = '#/novidades?previa=' + q.slice(3);
+      if(q === 'nov20' || q === 'nov21') location.hash = '#/novidades?previa=' + q.slice(3);
       else if(q === 'fogos') soltarFogos(); else if(q === 'wrap') meu2026(); else if(q === 'res') resolucoes(); else if(q === 'resfim') resolucoes('fim');
     });
   }
