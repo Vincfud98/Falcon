@@ -70601,20 +70601,30 @@ Renderers.unit.mount = function(stageEl, route){
     const _ancoras = [];
     const unitNotes = ((Store.get() && Store.get().notes) || [])
       .filter(n => String(n.unitId) === String(unit.id) && (n.quote || n.paragraphId) && !(window.NotasV2 && NotasV2.apagando(n.id)));
+    // Blocos desta unidade em TODAS as seções (também as que não estão na tela agora)
+    const _blocosDaUnidade = new Set(groups.flatMap(g => _blocosDaSecaoComAluno(unit, g, groups)).map(b => String(b.id)));
+    const _porTrecho = (raiz, quote) => {
+      const q = _normTxt(quote).slice(0,40);
+      return Array.from(raiz.querySelectorAll('.tb-paragraph')).find(p => _normTxt(p.textContent).indexOf(q) >= 0) || null;
+    };
     unitNotes.forEach(note => {
       let para = null;
-      // 1) Escopa pelo BLOCO da nota (os p.id se repetem entre blocos — sem o
-      //    escopo, uma nota grudaria no parágrafo de mesmo id de outro bloco).
-      if(note.paragraphId && note.blockId){
-        const scope = blockStage.querySelector('#block-' + CSS.escape(String(note.blockId)));
-        if(scope) para = scope.querySelector('[data-paragraph-id="'+CSS.escape(note.paragraphId)+'"]');
-      }
-      // 2) Fallback: por id na unidade inteira (blockId nulo/divergente — legado).
-      if(!para && note.paragraphId) para = blockStage.querySelector('[data-paragraph-id="'+CSS.escape(note.paragraphId)+'"]');
-      // 3) Fallback: por texto do trecho.
-      if(!para && note.quote){
-        const q = _normTxt(note.quote).slice(0,40);
-        para = Array.from(blockStage.querySelectorAll('.tb-paragraph')).find(p => _normTxt(p.textContent).indexOf(q) >= 0) || null;
+      const bid = note.blockId != null ? String(note.blockId) : '';
+      const scope = bid ? blockStage.querySelector('#block-' + CSS.escape(bid)) : null;
+      if(scope){
+        // 1) O bloco da nota está na tela: procura SÓ dentro dele. Os p1, p2… se repetem entre blocos: sem o
+        //    escopo, a nota grudava no parágrafo de mesmo número de outro bloco.
+        if(note.paragraphId) para = scope.querySelector('[data-paragraph-id="'+CSS.escape(note.paragraphId)+'"]');
+        if(!para && note.quote) para = _porTrecho(scope, note.quote);
+      } else if(bid && _blocosDaUnidade.has(bid)){
+        // O bloco é desta unidade, mas está noutra seção (leitura por seção): a nota aparece quando ela abrir.
+        // Antes caía no "por número na unidade inteira" e grudava no p1 de outro bloco (19/12/2026: o cartão da
+        // nota ficava solto noutra seção, com a linha apontando para o lugar errado).
+        return;
+      } else {
+        // 2-3) Nota antiga sem bloco, ou com um bloco que não existe mais: por número e por texto, na unidade inteira.
+        if(note.paragraphId) para = blockStage.querySelector('[data-paragraph-id="'+CSS.escape(note.paragraphId)+'"]');
+        if(!para && note.quote) para = _porTrecho(blockStage, note.quote);
       }
       if(!para) return; // parágrafo não está na seção visível agora
       // Realça o trecho (best-effort).
@@ -92641,6 +92651,7 @@ const NotasV2 = (function(){
     const sr = M.stage.getBoundingClientRect();
     _IT = M.itens.map(x => {
       const c = cardEl(x.note.id); if(!c) return null;
+      if(!x.para || !x.para.isConnected){ c.style.display = 'none'; return null; }   // o trecho saiu da página
       const mk = marcasDe(x.note.id)[0] || x.para;
       const r = mk.getBoundingClientRect();
       // trecho numa seção recolhida (sem tamanho na tela): o cartão espera a seção abrir
