@@ -341,7 +341,7 @@
     '.nvt-rp-bx .nvt-rp-txt{position:absolute;left:300px;top:0;right:0;bottom:0;opacity:.55}.nvt-rp-bx .nvt-rp-bloco{left:40px;top:90px;width:1000px;padding-left:250px}',
     '.nvt-rp .nvt-rp-tbx{position:absolute;align-items:center;padding:0;z-index:7;pointer-events:none}.nvt-rp .nvt-rp-tbx .modal{max-height:none}',
     '.nvt-rp-pdf{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:48px;background:rgba(0,0,0,.55);opacity:0;transition:opacity .4s;z-index:8}',
-    '.nvt-rp-pdf img{height:78%;box-shadow:0 30px 80px rgba(0,0,0,.5);transform:translateY(30px) rotate(-3deg);transition:transform .6s cubic-bezier(.22,1,.36,1)}.nvt-rp-pdf img+img{transform:translateY(30px) rotate(3deg)}',
+    '.nvt-rp-pdf img{height:600px;width:auto;max-width:none;box-shadow:0 30px 80px rgba(0,0,0,.5);transform:translateY(30px) rotate(-3deg);transition:transform .6s cubic-bezier(.22,1,.36,1)}.nvt-rp-pdf img+img{transform:translateY(30px) rotate(3deg)}',
     '.nvt-rp-pdf.on{opacity:1}.nvt-rp-pdf.on img{transform:rotate(-3deg)}.nvt-rp-pdf.on img+img{transform:rotate(3deg)}',
     '@media (prefers-reduced-motion:reduce){.nvt *{transition:none !important;animation:none !important}}'
   ].join('\n');
