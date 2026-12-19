@@ -14,7 +14,7 @@
 
   const CSS = [
     /* guirlanda na barra do alto */
-    '.fa-guir{position:absolute;left:0;right:0;top:100%;height:46px;pointer-events:none;z-index:3;opacity:0;transform:translateY(-6px);transition:opacity .6s,transform .8s cubic-bezier(.22,1,.36,1)}',
+    '.fa-guir{position:absolute;left:0;right:0;top:calc(100% - 13px);height:26px;pointer-events:none;z-index:3;opacity:0;transform:translateY(-6px);transition:opacity .6s,transform .8s cubic-bezier(.22,1,.36,1)}',
     'html[data-fa-natal="on"] .fa-guir{opacity:1;transform:none}',
     '.fa-guir canvas{position:absolute;left:0;top:0}',
     '.fa-luz{position:absolute;width:3.2px;height:3.2px;margin:-1.6px 0 0 -1.6px;border-radius:50%;background:#fff6e2;box-shadow:0 0 3px 1px rgba(255,238,200,.95),0 0 11px 3px rgba(255,214,150,.32);animation:faLuz var(--t,5s) ease-in-out var(--d,0s) infinite}',
@@ -29,6 +29,7 @@
     'html[data-fa-natal="on"] .fa-gorro{opacity:1}',
     '.tb-brand-logo{position:relative}.tb-brand-logo>.fa-gorro{width:21px;left:-8px;top:-11px;transform:rotate(-20deg)}',
     /* neve por trás de tudo */
+    'html[data-fa-natal="on"][data-fa-neve="on"]{background:var(--bg)}html[data-fa-natal="on"][data-fa-neve="on"] body{background:transparent}',
     '#faNeve{position:fixed;inset:0;width:100vw;height:100vh;z-index:-1;pointer-events:none;opacity:0;transition:opacity .8s}',
     'html[data-fa-natal="on"][data-fa-neve="on"] #faNeve{opacity:1}',
     /* fogos na tela toda */
@@ -88,12 +89,12 @@
   function guirlanda(cv, W, Hc){
     const dpr = window.devicePixelRatio || 1; cv.width = Math.round(W * dpr); cv.height = Math.round(Hc * dpr); cv.style.width = W + 'px'; cv.style.height = Hc + 'px';
     const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, Hc);
-    const n = Math.max(2, Math.round(W / 190)), w = W / n, sag = Math.min(16, Hc * .36), y0 = 2;
+    const n = Math.max(2, Math.round(W / 210)), w = W / n, sag = Math.min(6, Hc * .25), y0 = 9;
     let semente = 11; const rnd = function(){ semente = (semente * 16807) % 2147483647; return semente / 2147483647; };
     const pt = function(i, t, extra){ return { x: i * w + w * t, y: y0 + 4 * (sag + (extra || 0)) * t * (1 - t) }; };
     // cordão de contas, mais baixo que o pinheiro
     c.fillStyle = 'rgba(216,189,147,.85)';
-    for(let i = 0; i < n; i++) for(let t = .04; t < .97; t += .021){ const p = pt(i, t, 7); c.beginPath(); c.arc(p.x, p.y + 3, .95, 0, 6.29); c.fill(); }
+    for(let i = 0; i < n; i++) for(let t = .04; t < .97; t += .021){ const p = pt(i, t, 3); c.beginPath(); c.arc(p.x, p.y + 5, .9, 0, 6.29); c.fill(); }
     const verdes = ['#14301f', '#1a3a27', '#21452f', '#285237', '#2f5f40', '#386e4a', '#447c55', '#548b62'];
     c.lineCap = 'round';
     verdes.forEach(function(cor, L){
@@ -101,7 +102,7 @@
       for(let i = 0; i < n; i++) for(let t = 0; t <= 1.0001; t += .0055){
         const p = pt(i, t), esp = 1 - Math.pow(Math.abs(t - .5) * 2, 3) * .3;
         for(let k = 0; k < 2; k++){
-          const a = rnd() * 6.283, len = (3.5 + rnd() * 6.5) * esp, ox = (rnd() - .5) * 5 * esp, oy = (rnd() - .5) * 8.5 * esp;
+          const a = rnd() * 6.283, len = (3 + rnd() * 5) * esp, ox = (rnd() - .5) * 5 * esp, oy = (rnd() - .5) * 6 * esp;
           c.moveTo(p.x + ox, p.y + oy); c.lineTo(p.x + ox + Math.cos(a) * len, p.y + oy + Math.sin(a) * len * .75);
         }
       }
@@ -112,26 +113,25 @@
     for(let i = 0; i < n; i++) for(let t = .02; t < .98; t += .02){ const p = pt(i, t); c.fillRect(p.x + (rnd() - .5) * 8, p.y - 3 - rnd() * 3, .9, .9); }
     // bolas no meio de cada festão
     for(let i = 0; i < n; i++){
-      const p = pt(i, .5), ouro = i % 2 === 0, cor = ouro ? ['#fbe8c0', '#c39a5c', '#6e4f25'] : ['#e48a98', '#8e2433', '#3a0a13'], r = 5.4, by = p.y + 14;
-      c.strokeStyle = 'rgba(200,169,126,.75)'; c.lineWidth = .7; c.beginPath(); c.moveTo(p.x, p.y + 3); c.lineTo(p.x, by - r - 1); c.stroke();
+      const p = pt(i, .5), ouro = i % 2 === 0, cor = ouro ? ['#fbe8c0', '#c39a5c', '#6e4f25'] : ['#e48a98', '#8e2433', '#3a0a13'], r = 4.3, by = p.y + 3.5;
       const g = c.createRadialGradient(p.x - 1.8, by - 2, .4, p.x, by, r); g.addColorStop(0, cor[0]); g.addColorStop(.5, cor[1]); g.addColorStop(1, cor[2]);
       c.fillStyle = g; c.beginPath(); c.arc(p.x, by, r, 0, 6.29); c.fill();
-      c.fillStyle = '#c8a97e'; c.fillRect(p.x - 1.7, by - r - 1.8, 3.4, 2.3);
+      c.fillStyle = '#c8a97e'; c.fillRect(p.x - 1.4, by - r - 1.5, 2.8, 1.9);
     }
     // laços de veludo nas emendas
     for(let i = 1; i < n; i++){
-      const x = i * w, y = y0 + 1, g = c.createLinearGradient(x - 11, y - 7, x + 11, y + 9); g.addColorStop(0, '#c0303f'); g.addColorStop(1, '#5a0d1a');
+      const x = i * w, y = y0 - 1; c.save(); c.translate(x, y); c.scale(.72, .72); c.translate(-x, -y); const g = c.createLinearGradient(x - 11, y - 7, x + 11, y + 9); g.addColorStop(0, '#c0303f'); g.addColorStop(1, '#5a0d1a');
       c.fillStyle = g; c.beginPath();
       c.moveTo(x, y); c.bezierCurveTo(x - 13, y - 9, x - 14, y + 7, x, y + 1.5);
       c.moveTo(x, y); c.bezierCurveTo(x + 13, y - 9, x + 14, y + 7, x, y + 1.5); c.fill();
       c.beginPath(); c.moveTo(x - 1, y + 1); c.quadraticCurveTo(x - 4, y + 9, x - 7.5, y + 16); c.lineTo(x - 4, y + 15); c.quadraticCurveTo(x - 2, y + 8, x + 1, y + 2); c.fill();
       c.beginPath(); c.moveTo(x + 1, y + 1); c.quadraticCurveTo(x + 4, y + 9, x + 7.5, y + 16); c.lineTo(x + 4, y + 15); c.quadraticCurveTo(x + 2, y + 8, x - 1, y + 2); c.fill();
       c.fillStyle = '#7a1424'; c.beginPath(); c.arc(x, y + .8, 2.5, 0, 6.29); c.fill();
-      c.strokeStyle = 'rgba(255,215,215,.28)'; c.lineWidth = .7; c.beginPath(); c.moveTo(x - 9.5, y - 3); c.quadraticCurveTo(x - 6, y - 5.5, x - 2, y - 1); c.moveTo(x + 9.5, y - 3); c.quadraticCurveTo(x + 6, y - 5.5, x + 2, y - 1); c.stroke();
+      c.strokeStyle = 'rgba(255,215,215,.28)'; c.lineWidth = .7; c.beginPath(); c.moveTo(x - 9.5, y - 3); c.quadraticCurveTo(x - 6, y - 5.5, x - 2, y - 1); c.moveTo(x + 9.5, y - 3); c.quadraticCurveTo(x + 6, y - 5.5, x + 2, y - 1); c.stroke(); c.restore();
     }
     // luzinhas: um fio por festão, mais quente que colorido
     const L = [];
-    for(let i = 0; i < n; i++) for(let t = .07; t < .95; t += .085){ const p = pt(i, t); L.push({ x: p.x + (rnd() - .5) * 3, y: p.y + (rnd() - .5) * 7, k: rnd() }); }
+    for(let i = 0; i < n; i++) for(let t = .05; t < .97; t += .07){ const p = pt(i, t); L.push({ x: p.x + (rnd() - .5) * 3, y: p.y + (rnd() - .5) * 5, k: rnd() }); }
     return L;
   }
   function luzes(caixa, L, W){
@@ -210,7 +210,7 @@
     let g = $('.fa-guir', tb);
     if(!g){ g = document.createElement('div'); g.className = 'fa-guir'; g.setAttribute('aria-hidden', 'true'); g.innerHTML = '<canvas></canvas><div></div>'; tb.appendChild(g); }
     const W = tb.clientWidth; if(g._w === W) return; g._w = W;
-    const L = guirlanda($('canvas', g), W, 40); luzes($('div', g), L, W);
+    const L = guirlanda($('canvas', g), W, 26); luzes($('div', g), L, W);
   }
   function poeGorros(){
     const lg = $('#tbBrand .tb-brand-logo'); if(lg && !$('.fa-gorro', lg)) lg.insertAdjacentHTML('beforeend', GORRO);
