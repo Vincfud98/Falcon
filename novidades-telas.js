@@ -608,7 +608,7 @@
         function(e, c){ return ir(e, c, 'vai', 900); },
         function(e, c){ return clicar(c, function(){ $('.nvt-rp-tbx', e).classList.remove('active'); $('.nvt-rp-pdf', e).classList.add('on'); }); },
         function(e){ return leg(e, 3, 'Sai um PDF com os seus grifos, as suas notas e o Caderno, para ler na tela, guardar ou imprimir.', 3400); },
-        function(e){ $('.nvt-rp-pdf', e).classList.remove('on'); $('.nvt-rp-ids', e).classList.add('on'); return leg(e, 4, 'Cada matéria tem a sua identidade. Na História, cada época tem a sua capa.', 4200); },
+        function(e){ $('.nvt-rp-pdf', e).classList.remove('on'); $('.nvt-rp-ids', e).classList.add('on'); return leg(e, 4, 'Cada matéria tem a sua identidade.', 4200); },
         function(){ return dorme(2200); }
       ],
       fim: function(e){ encaixa(e); tbxCss(); $('.nvt-rp-ids', e).classList.add('on'); }
