@@ -76,7 +76,26 @@
     '.fa-chips{display:flex;flex-wrap:wrap;gap:.4rem;margin-bottom:1rem}.fa-chip{border:1px solid var(--border-strong);background:none;border-radius:20px;padding:.35rem .75rem;color:var(--text-dim);font:300 .8rem var(--sans);cursor:pointer}.fa-chip:hover{border-color:var(--accent-border);color:var(--text)}',
     '.fa-res-ok{display:none;border:1px solid var(--green-border,rgba(93,212,159,.35));background:var(--green-lo,rgba(93,212,159,.1));border-radius:3px;padding:.8rem 1rem;font-size:.88rem;color:var(--text);line-height:1.55;margin-bottom:1rem}.fa-res-ok.on{display:block}',
     '.fa-res-chk{display:flex;align-items:center;gap:.7rem;padding:.65rem 0;border-bottom:1px solid var(--border);font-size:.95rem}.fa-res-chk input{width:18px;height:18px;accent-color:var(--accent)}.fa-res-chk.feito span{text-decoration:line-through;color:var(--text-dim)}',
-    '.fa-mod-pe{display:flex;justify-content:flex-end;gap:.6rem;flex-wrap:wrap}'
+    '.fa-mod-pe{display:flex;justify-content:flex-end;gap:.6rem;flex-wrap:wrap}',
+    /* presente de Natal com cupom */
+    '.fa-pr .modal{max-width:460px;text-align:center}.fa-pr .modal-body{padding-top:.4rem}',
+    '.fa-pr-palco{position:relative;height:270px;display:flex;align-items:flex-end;justify-content:center;margin-bottom:.6rem}',
+    '.fa-pr-cx{position:relative;width:150px;height:150px;cursor:pointer;transform-origin:50% 100%;animation:faBal 2.6s ease-in-out infinite;border:0;background:none;padding:0}',
+    '.fa-pr-cx:focus-visible{outline:2px solid var(--accent);outline-offset:6px}',
+    '@keyframes faBal{0%,60%,100%{transform:none}66%{transform:rotate(-5deg)}72%{transform:rotate(5deg)}78%{transform:rotate(-3deg)}84%{transform:none}}',
+    '.fa-pr-cx svg{position:absolute;left:0;width:100%;overflow:visible}.fa-pr-corpo{bottom:0}.fa-pr-tampa{bottom:96px;z-index:3;transition:transform .9s cubic-bezier(.22,1,.36,1),opacity .9s}',
+    '.fa-pr.aberto .fa-pr-cx{animation:none;cursor:default}.fa-pr.aberto .fa-pr-tampa{transform:translate(-70px,-150px) rotate(-38deg);opacity:0}',
+    '.fa-pr-cup{position:absolute;left:50%;bottom:70px;z-index:2;width:250px;margin-left:-125px;padding:16px 16px 14px;border:1px dashed var(--accent);border-radius:6px;background:var(--bg-elev);box-shadow:0 18px 50px rgba(0,0,0,.4);opacity:0;transform:translateY(60px) scale(.5);transition:opacity .5s .25s,transform 1s .25s cubic-bezier(.22,1,.36,1)}',
+    '.fa-pr.aberto .fa-pr-cup{opacity:1;transform:translateY(-34px) scale(1)}',
+    '.fa-pr-cup::before,.fa-pr-cup::after{content:"";position:absolute;top:50%;width:16px;height:16px;margin-top:-8px;border-radius:50%;background:var(--bg-card);border:1px dashed var(--accent)}.fa-pr-cup::before{left:-9px;clip-path:inset(0 0 0 50%)}.fa-pr-cup::after{right:-9px;clip-path:inset(0 50% 0 0)}',
+    '.fa-pr-cup small{display:block;font-size:.62rem;letter-spacing:.18em;text-transform:uppercase;color:var(--accent)}',
+    '.fa-pr-cup b{display:block;font-family:var(--serif);font-weight:500;font-size:2.6rem;line-height:1.05;color:var(--text)}',
+    '.fa-pr-cod{display:inline-block;margin-top:6px;padding:5px 12px;border-radius:3px;background:var(--accent-lo);font:500 .95rem var(--sans);letter-spacing:.14em;color:var(--accent-hi)}',
+    '.fa-pr-tx{min-height:3.2em;font-size:.92rem;line-height:1.6;color:var(--text-dim);margin:0 0 1rem}',
+    '.fa-pr-pe{display:none;justify-content:center;gap:.6rem;flex-wrap:wrap}.fa-pr.aberto .fa-pr-pe{display:flex}',
+    '.fa-pr-ex{display:block;margin-top:.9rem;font-size:.7rem;color:var(--text-mute)}',
+    '.fa-pr-faisca{position:absolute;left:50%;bottom:120px;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:var(--c,#e8cfa0);box-shadow:0 0 8px var(--c,#e8cfa0);animation:faFai 1.1s cubic-bezier(.22,1,.36,1) forwards;z-index:4}',
+    '@keyframes faFai{from{transform:none;opacity:1}to{transform:translate(var(--x),var(--y)) scale(.3);opacity:0}}'
   ].join('\n');
 
   /* ---------- desenhos ---------- */
@@ -383,6 +402,43 @@
     });
   }
 
+  /* ---------- presente de Natal: cupom de 10% (ideia do dono 19/12; ainda passa pelo marketing) ---------- */
+  const CUPOM = 'FALCONNATAL10';   // código de exemplo da prévia
+  function presente(){
+    $$('#faPr').forEach(function(x){ x.remove(); });
+    const m = document.createElement('div'); m.className = 'modal-backdrop active fa-pr'; m.id = 'faPr'; m.style.zIndex = '1100';
+    m.innerHTML = '<div class="modal" role="dialog" aria-modal="true"><header class="modal-header"><div><span class="s-label">Boas festas</span><h2>Um presente para você</h2></div><button class="modal-close" type="button" data-fa-pr="x" aria-label="Fechar">×</button></header><div class="modal-body">'
+      + '<div class="fa-pr-palco"><div class="fa-pr-cup"><small>Cupom de Natal</small><b>10% off</b><span class="fa-pr-cod">' + CUPOM + '</span></div>'
+      + '<button type="button" class="fa-pr-cx" data-fa-pr="abre" aria-label="Abrir o presente">'
+      + '<svg class="fa-pr-tampa" viewBox="0 0 150 54"><defs><linearGradient id="faPt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f6b4a"/><stop offset="1" stop-color="#1c4430"/></linearGradient><linearGradient id="faPf" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#cf3a46"/><stop offset="1" stop-color="#6d1220"/></linearGradient></defs>'
+      + '<path d="M75 30 C52 6 32 4 34 18 C36 30 58 31 75 30 Z M75 30 C98 6 118 4 116 18 C114 30 92 31 75 30 Z" fill="url(#faPf)"/><path d="M44 17 C50 11 62 16 70 26" stroke="rgba(255,220,220,.35)" stroke-width="1.4" fill="none"/>'
+      + '<rect x="4" y="28" width="142" height="24" rx="3" fill="url(#faPt)"/><rect x="66" y="28" width="18" height="24" fill="url(#faPf)"/><rect x="4" y="28" width="142" height="3" fill="rgba(255,255,255,.12)"/><circle cx="75" cy="30" r="6" fill="#7a1424"/></svg>'
+      + '<svg class="fa-pr-corpo" viewBox="0 0 150 100"><defs><linearGradient id="faPc" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#28583d"/><stop offset="1" stop-color="#143222"/></linearGradient></defs>'
+      + '<rect x="12" y="0" width="126" height="100" rx="3" fill="url(#faPc)"/><rect x="66" y="0" width="18" height="100" fill="url(#faPf)"/><rect x="12" y="0" width="126" height="8" fill="rgba(0,0,0,.22)"/>'
+      + '<g fill="rgba(216,189,147,.5)"><circle cx="34" cy="30" r="1.6"/><circle cx="48" cy="62" r="1.6"/><circle cx="28" cy="82" r="1.6"/><circle cx="104" cy="26" r="1.6"/><circle cx="118" cy="58" r="1.6"/><circle cx="100" cy="84" r="1.6"/></g></svg>'
+      + '</button></div>'
+      + '<p class="fa-pr-tx" data-fa-pr-tx>Toque no presente para abrir.</p>'
+      + '<div class="fa-pr-pe"><button class="btn-ghost" type="button" data-fa-pr="copia">Copiar cupom</button><button class="btn-primary" type="button" data-fa-pr="loja">Ir para a Loja</button></div>'
+      + '<span class="fa-pr-ex">Prévia: cupom de exemplo. O desconto de verdade ainda passa pelo marketing.</span></div></div>';
+    document.body.appendChild(m);
+    const tx = $('[data-fa-pr-tx]', m);
+    m.addEventListener('click', function(ev){
+      if(ev.target === m){ m.remove(); return; }
+      const b = ev.target.closest('[data-fa-pr]'); if(!b) return; const a = b.getAttribute('data-fa-pr');
+      if(a === 'x'){ m.remove(); return; }
+      if(a === 'abre'){
+        if(m.classList.contains('aberto')) return; m.classList.add('aberto');
+        const palco = $('.fa-pr-palco', m);
+        for(let k = 0; k < 26; k++){ const i = document.createElement('i'), ang = (k / 26) * 6.283, d = 70 + Math.random() * 70;
+          i.className = 'fa-pr-faisca'; i.style.setProperty('--x', Math.round(Math.cos(ang) * d) + 'px'); i.style.setProperty('--y', Math.round(Math.sin(ang) * d * .8 - 40) + 'px'); i.style.setProperty('--c', CORES[k % CORES.length]); palco.appendChild(i); setTimeout(function(){ i.remove(); }, 1200); }
+        tx.textContent = 'É seu: 10% de desconto na compra de qualquer coisa da Loja. Use o cupom na hora de pagar.';
+        return;
+      }
+      if(a === 'copia'){ try{ navigator.clipboard.writeText(CUPOM).then(function(){ b.textContent = 'Copiado'; }, function(){ b.textContent = CUPOM; }); }catch(_){ b.textContent = CUPOM; } return; }
+      if(a === 'loja'){ m.remove(); location.hash = '#/concursos'; }
+    });
+  }
+
   /* ---------- painel da prévia ---------- */
   function painel(){
     if($('.fa-painel')) return;
@@ -390,7 +446,7 @@
     p.innerHTML = '<b title="Recolher">Prévia de fim de ano · só admins</b>'
       + '<button type="button" data-fa-p="natal">Enfeites de Natal</button><button type="button" data-fa-p="neve">Neve no fundo</button>'
       + '<button type="button" data-fa-a="nov20">Novidade de Natal</button><button type="button" data-fa-a="nov21">Novidade de Ano Novo</button>'
-      + '<button type="button" data-fa-a="fogos">Soltar fogos</button><button type="button" data-fa-a="wrap">O meu 2026</button>'
+      + '<button type="button" data-fa-a="presente">Presente de Natal</button><button type="button" data-fa-a="fogos">Soltar fogos</button><button type="button" data-fa-a="wrap">O meu 2026</button>'
       + '<button type="button" data-fa-a="res">Resoluções (janeiro)</button><button type="button" data-fa-a="resfim">Resoluções (dezembro de 2027)</button>';
     document.body.appendChild(p);
     p.addEventListener('click', function(ev){
@@ -398,7 +454,7 @@
       const t = ev.target.closest('[data-fa-p]'); if(t){ const k = t.getAttribute('data-fa-p'); gravar(k, !ler(k, true)); aplicar(); return; }
       const a = ev.target.closest('[data-fa-a]'); if(!a) return; const q = a.getAttribute('data-fa-a');
       if(q === 'nov20' || q === 'nov21') location.hash = '#/novidades?previa=' + q.slice(3);
-      else if(q === 'fogos') soltarFogos(); else if(q === 'wrap') meu2026(); else if(q === 'res') resolucoes(); else if(q === 'resfim') resolucoes('fim');
+      else if(q === 'presente') presente(); else if(q === 'fogos') soltarFogos(); else if(q === 'wrap') meu2026(); else if(q === 'res') resolucoes(); else if(q === 'resfim') resolucoes('fim');
     });
   }
 
@@ -407,10 +463,11 @@
     const st = document.createElement('style'); st.id = 'faCss'; st.textContent = CSS; document.head.appendChild(st);
     aplicar(); poeNeve(); poeGuirlanda(); poeGorros(); poeEngrenagem(); painel();
     addEventListener('resize', function(){ poeGuirlanda(); });
+    document.addEventListener('click', function(ev){ if(ev.target.closest('.nvt-fa-gift')) presente(); });
     setInterval(function(){ poeGuirlanda(); poeGorros(); poeConta(); mascara(); $$('.fa-gorro').forEach(function(g){ if(g._alvo && g._alvo._faPos) g._alvo._faPos(); }); }, 700);
   }
 
-  window.FimDeAno = { guirlanda: guirlanda, luzes: luzes, neve: neve, fogos: fogos, gorro: GORRO, soltarFogos: soltarFogos, meu2026: meu2026, resolucoes: resolucoes };
+  window.FimDeAno = { guirlanda: guirlanda, luzes: luzes, neve: neve, fogos: fogos, gorro: GORRO, soltarFogos: soltarFogos, presente: presente, meu2026: meu2026, resolucoes: resolucoes };
 
   // só administradores, nesta prévia
   const espera = setInterval(function(){

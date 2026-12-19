@@ -354,6 +354,8 @@
     '.nvt-fa-c{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:.8cqw}',
     '.nvt-fa-logo{position:relative;font-family:var(--serif);font-size:3cqw;color:#f0ece4;opacity:.9}.nvt-fa-logo .fa-gorro{position:absolute;width:2.4cqw;left:-1cqw;top:-1.4cqw;transform:rotate(-20deg);opacity:1}',
     '.nvt-fa-c b{font-family:var(--serif);font-weight:500;font-size:7.5cqw;line-height:1;color:#f0ece4}.nvt-fa-c i{font-style:normal;font-size:1.5cqw;letter-spacing:.16em;text-transform:uppercase;color:rgba(240,236,228,.55)}',
+    '.nvt-fa-gift{margin-top:1.4cqw;display:inline-flex;align-items:center;gap:.8cqw;padding:.7cqw 1.6cqw .7cqw 1cqw;border:1px solid rgba(200,169,126,.4);border-radius:3cqw;background:rgba(11,12,15,.55);color:#f0ece4;font:400 1.5cqw var(--sans);cursor:pointer;pointer-events:auto;position:relative;z-index:3;transition:border-color .25s,background .25s}.nvt-fa-gift:hover{border-color:#c8a97e;background:rgba(200,169,126,.12)}',
+    '.nvt-fa-gift svg{width:3cqw;height:3cqw;animation:nvtGift 2.6s ease-in-out infinite;transform-origin:50% 100%}@keyframes nvtGift{0%,60%,100%{transform:none}68%{transform:rotate(-8deg)}76%{transform:rotate(8deg)}84%{transform:none}}',
     '.nvt-fa-an{background:radial-gradient(120% 90% at 50% 100%,#1b1b2b,#07080a 70%)}',
     '.nvt-fa-k{font-size:1.8cqw;letter-spacing:.3em;text-transform:uppercase;color:rgba(240,236,228,.6)}',
     '.nvt-fa-ano{font-family:var(--serif);font-weight:500;font-size:13cqw;line-height:1;color:#f0ece4;display:flex}',
@@ -570,11 +572,12 @@
     natal: {
       html: function(){
         return '<div class="nvt-fa"><canvas class="nvt-fa-neve"></canvas><div class="nvt-fa-gw"><canvas></canvas><div></div></div>'
-          + '<div class="nvt-fa-c"><span class="nvt-fa-logo">' + (window.FimDeAno ? window.FimDeAno.gorro : '') + 'Falcon</span><b>Boas festas</b><i>com carinho, da equipe da Falcon</i></div></div>';
+          + '<div class="nvt-fa-c"><span class="nvt-fa-logo">' + (window.FimDeAno ? window.FimDeAno.gorro : '') + 'Falcon</span><b>Boas festas</b><i>com carinho, da equipe da Falcon</i>'
+          + '<button type="button" class="nvt-fa-gift" aria-label="Abrir o presente"><svg viewBox="0 0 40 40"><path d="M20 12 C14 4 8 4 9 9 C10 13 16 12 20 12 Z M20 12 C26 4 32 4 31 9 C30 13 24 12 20 12 Z" fill="#b3303d"/><rect x="5" y="12" width="30" height="7" rx="1" fill="#2f6b4a"/><rect x="7" y="19" width="26" height="18" rx="1" fill="#1f4a33"/><rect x="18" y="12" width="4" height="25" fill="#b3303d"/></svg>Abra o presente</button></div></div>';
       },
       passos: 1,
       roteiro: [
-        function(e){ armaNatal(e); return leg(e, 1, 'Os enfeites ficam até 26/12. Se preferir sem, é só desligar na engrenagem.', 7000); },
+        function(e){ armaNatal(e); return leg(e, 1, 'Tem um presente para você aqui embaixo. E os enfeites ficam até 26/12; se preferir sem, é só desligar na engrenagem.', 8000); },
         function(){ return dorme(3000); }
       ],
       fim: function(e){ armaNatal(e); }
