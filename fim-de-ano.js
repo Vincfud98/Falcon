@@ -28,6 +28,8 @@
     '.fa-gorro{position:absolute;pointer-events:none;z-index:4;opacity:0;transition:opacity .4s,transform .5s cubic-bezier(.22,1,.36,1)}',
     'html[data-fa-natal="on"] .fa-gorro{opacity:1}',
     '.tb-brand-logo{position:relative}.tb-brand-logo>.fa-gorro{width:21px;left:-8px;top:-11px;transform:rotate(-20deg)}',
+    /* a barra pinta de dourado todo path dentro do logo (.tb-brand-logo svg path); o gorro guarda as cores dele */
+    '.tb-brand-logo svg.fa-gorro path.fa-gv{fill:url(#faGv)}.tb-brand-logo svg.fa-gorro path.fa-gl{fill:none}',
     /* neve por trás de tudo */
     'html[data-fa-natal="on"][data-fa-neve="on"]{background:var(--bg)}html[data-fa-natal="on"][data-fa-neve="on"] body{background:transparent}',
     '#faNeve{position:fixed;inset:0;width:100vw;height:100vh;z-index:-1;pointer-events:none;opacity:0;transition:opacity .8s}',
@@ -100,7 +102,7 @@
 
   /* ---------- desenhos ---------- */
   const GORRO = '<svg class="fa-gorro" viewBox="0 0 40 34" aria-hidden="true"><defs><linearGradient id="faGv" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#cf3a46"/><stop offset="1" stop-color="#6d1220"/></linearGradient><radialGradient id="faGb" cx=".35" cy=".3" r=".9"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d8d1c4"/></radialGradient></defs>'
-    + '<path d="M5 26 C8 12 20 2 33 8 C29 11 27 16 26 26 Z" fill="url(#faGv)"/><path d="M13 10 C18 6 25 5 30 7" stroke="rgba(255,255,255,.2)" stroke-width="1.2" fill="none"/>'
+    + '<path class="fa-gv" d="M5 26 C8 12 20 2 33 8 C29 11 27 16 26 26 Z" fill="url(#faGv)"/><path class="fa-gl" d="M13 10 C18 6 25 5 30 7" stroke="rgba(255,255,255,.2)" stroke-width="1.2" fill="none"/>'
     + '<rect x="3" y="23" width="26" height="7.5" rx="3.7" fill="url(#faGb)"/><circle cx="34" cy="8" r="4.2" fill="url(#faGb)"/></svg>';
 
   // guirlanda de pinheiro: agulhas em camadas (das escuras atrás às claras na frente), um cordão de contas douradas,
@@ -260,6 +262,7 @@
     const pop = $('#displayPrefsPopover'); if(!pop || $('#faDp', pop)) return;
     pop.insertAdjacentHTML('beforeend', '<div class="dp-section" id="faDp"><div class="dp-label">Enfeites de fim de ano</div><div class="ff-ctrl"><button class="lm-btn" data-fa-e="1">Ligados</button><button class="lm-btn" data-fa-e="0">Desligados</button></div></div>');
     $$('[data-fa-e]', pop).forEach(function(b){ b.addEventListener('click', function(ev){ ev.stopPropagation(); gravar('natal', b.getAttribute('data-fa-e') === '1'); aplicar(); }); });
+    pintarControles();   // já abre marcando a escolha atual
   }
   function poeConta(){
     if(!/^#\/conta\/?$/.test(location.hash) || $('#faConta')) return;
