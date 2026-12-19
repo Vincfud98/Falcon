@@ -318,6 +318,31 @@
     /* a legenda do passo, embaixo da tela (no quadro) */
     '.nv-leg b{font-family:var(--serif-stable);font-weight:500;font-size:1.25rem;color:var(--accent);line-height:1;white-space:nowrap}',
     '.nv-leg b i{font-style:normal;font-size:.8rem;color:var(--text-mute)}',
+    /* telas "notas" e "baixartexto": palco do tamanho real, com o fundo e as cores do tema da página */
+    '.nvt-rp{position:absolute;left:0;top:0;transform-origin:0 0;background:var(--bg);color:var(--text);overflow:hidden;font-weight:400;line-height:normal}',
+    '.nvt-rp .nvt-rp-bloco{position:absolute;left:60px;top:70px;width:1010px;margin:0;padding-left:250px}',
+    '.nvt-rp .tb-para-title{position:absolute;left:0;width:220px}',
+    '.nvt-rp .tb-paragraph{position:relative}',
+    '.nvt-rp-sel{position:relative;transition:background .25s}.nvt-rp-sel.on{background:rgba(120,160,230,.38)}',
+    '.nvt-rp-sel i{position:absolute;top:.2em;width:1px;height:1em}.nvt-rp-sel i[data-alvo="ini"]{left:0}.nvt-rp-sel i[data-alvo="fim"]{right:0;bottom:.2em;top:auto}',
+    '.nvt-rp mark.note-mark.nv2-hot,.nvt-rp .note-mark.nv2-hot{background:rgba(200,169,126,.32)}',
+    'html[data-theme="light"] .nvt-rp .note-mark.nv2-hot{background:rgba(154,117,72,.24)}',
+    '.nvt-rp .note-mark{background:rgba(200,169,126,.16);border-bottom:1.5px solid var(--accent)}',
+    '.nvt-rp .ctx-toolbar{position:absolute;z-index:6}',
+    '.nvt-rp .nv2-bub{position:absolute;z-index:5}',
+    '.nvt-rp .nv2-rail{position:absolute;left:0;top:0}',
+    '.nvt-rp .nvt-rp-card{left:1106px;width:300px;opacity:0;transform:translateX(18px);transition:opacity .4s,transform .45s cubic-bezier(.22,1,.36,1)}',
+    '.nvt-rp .nvt-rp-card.on{opacity:1;transform:none}',
+    '.nvt-rp-bx .nvt-rp-side{position:absolute;left:0;top:0;bottom:0;width:300px;padding:40px 28px;border-right:1px solid var(--border);display:flex;flex-direction:column;gap:14px;font-family:var(--sans)}',
+    '.nvt-rp-sk{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--text-mute)}.nvt-rp-side>b{font-weight:400;font-size:21px;line-height:1.35;margin-bottom:10px}',
+    '.nvt-rp-ms{font-size:15px;color:var(--text-dim);padding:8px 0 8px 12px;border-left:2px solid var(--border)}.nvt-rp-ms.on{color:var(--text);border-left-color:var(--accent)}',
+    '.nvt-rp-bx .side-compile-text-btn{margin-top:auto}',
+    '.nvt-rp-bx .nvt-rp-txt{position:absolute;left:300px;top:0;right:0;bottom:0;opacity:.55}.nvt-rp-bx .nvt-rp-bloco{left:40px;width:940px;padding-left:230px}',
+    '.nvt-rp-tbx{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity .3s;z-index:7}',
+    '.nvt-rp-tbx.on{opacity:1}.nvt-rp-tbx .modal{position:relative;width:640px;opacity:1;transform:none;margin:0}',
+    '.nvt-rp-pdf{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:48px;background:rgba(0,0,0,.55);opacity:0;transition:opacity .4s;z-index:8}',
+    '.nvt-rp-pdf img{height:78%;box-shadow:0 30px 80px rgba(0,0,0,.5);transform:translateY(30px) rotate(-3deg);transition:transform .6s cubic-bezier(.22,1,.36,1)}.nvt-rp-pdf img+img{transform:translateY(30px) rotate(3deg)}',
+    '.nvt-rp-pdf.on{opacity:1}.nvt-rp-pdf.on img{transform:rotate(-3deg)}.nvt-rp-pdf.on img+img{transform:rotate(3deg)}',
     '@media (prefers-reduced-motion:reduce){.nvt *{transition:none !important;animation:none !important}}'
   ].join('\n');
   if(!document.getElementById('nvtCss')){
@@ -459,7 +484,121 @@
     $$('.nvt-mb-c', e).forEach(function(c){ c.classList.toggle('on', c.getAttribute('data-alvo') === id); });
     const p = window._tbMural.paginas[id]; $('.nvt-mb-pe', e).innerHTML = p ? '<b>' + p.n + '.</b> ' + p.t : '<b>Todas as páginas, num lugar só.</b> Passe o mouse para ver o que há em cada uma.';
   }
+  // ---- peças das telas "notas" e "baixartexto" (classes reais da unidade) ----
+  const TRECHO = 'o Terceiro Estado, que reunia camponeses, artesãos e a burguesia';
+  const NOTA = 'Terceiro Estado = quase toda a população. Ligar com 1789.';
+  const SV = {
+    lapis: '<svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>',
+    abrir: '<svg viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14L21 3"/><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/></svg>',
+    x: '<svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>',
+    cadeado: '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg>',
+    card: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg>',
+    baixa: '<svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>'
+  };
+  function inicial(){ try{ const n = (window.Auth && window.Auth.user && (window.Auth.user.name || window.Auth.user.nome)) || ''; return (n.trim()[0] || 'V').toUpperCase(); }catch(_){ return 'V'; } }
+  function blocoReal(comAlvos){
+    const sel = comAlvos ? '<span class="nvt-rp-sel"><i data-alvo="ini"></i>' + TRECHO + '<i data-alvo="fim"></i></span>' : TRECHO;
+    return '<section class="block-wrap text-block nvt-rp-bloco"><header class="block-header"><div class="block-header-lead"><span class="block-type">Leitura</span><h3 class="block-title">1. A Estrutura do Antigo Regime</h3></div></header>'
+      + '<div class="tb-body"><div class="tb-paragraph has-title"><h4 class="tb-para-title">A sociedade de ordens</h4><p>No Antigo Regime, o lugar de cada pessoa era definido pelo nascimento. O clero e a nobreza tinham privilégios garantidos em lei, como a isenção de boa parte dos impostos, enquanto ' + sel + ', sustentava a Coroa com tributos e trabalho.</p></div>'
+      + '<div class="tb-paragraph"><p>Essa divisão parecia natural aos contemporâneos, mas passou a ser contestada no século XVIII. A burguesia enriquecida, sem acesso aos cargos e às honras reservados aos nobres, encontrou nos filósofos das Luzes os argumentos para questionar a ordem estabelecida.</p></div></div></section>';
+  }
+  // reduz o palco de 1400 px para a largura do quadro
+  function encaixa(e){
+    const n = $('.nvt', e), p = $('.nvt-rp', e); if(!n || !p) return;
+    const k = n.clientWidth / 1400; p.style.transform = 'scale(' + k + ')'; p.style.height = (n.clientHeight / k) + 'px';
+  }
+  // posição (no palco, sem a escala) de um elemento em relação a outro
+  function poe(e, el, ref, onde){
+    const p = $('.nvt-rp', e), k = p.getBoundingClientRect().width / 1400, r = p.getBoundingClientRect(), a = ref.getBoundingClientRect();
+    const x = (a.left - r.left) / k, y = onde === 'cima' ? (a.top - r.top) / k - 58 : (a.bottom - r.top) / k + 14;
+    el.style.left = Math.max(10, Math.min(x, 1400 - 400)) + 'px'; el.style.top = y + 'px';
+  }
+  function publica(e){
+    const s = $('.nvt-rp-sel', e), cd = $('.nvt-rp-card', e); if(!s || !cd) return;
+    s.classList.remove('on'); s.classList.add('note-mark');
+    const p = $('.nvt-rp', e), k = p.getBoundingClientRect().width / 1400;
+    cd.style.top = ((s.getBoundingClientRect().top - p.getBoundingClientRect().top) / k - 14) + 'px'; cd.classList.add('on');
+  }
+  function digita(el, txt, ms){
+    return new Promise(function(r){ let i = 0; const t = setInterval(function(){ if(!document.body.contains(el)){ clearInterval(t); r(); return; } el.value = txt.slice(0, ++i); if(i >= txt.length){ clearInterval(t); r(); } }, ms || 45); });
+  }
+  // o CSS da janela de baixar vem do próprio texto/janela.js (o mesmo da janela de verdade)
+  async function tbxCss(){
+    if(document.getElementById('tbxCss')) return;
+    try{
+      const J = await import('./texto/janela.js?v=' + (typeof TextoLayout !== 'undefined' && TextoLayout.V ? TextoLayout.V : 1));
+      if(J.CSS && !document.getElementById('tbxCss')){ const s = document.createElement('style'); s.id = 'tbxCss'; s.textContent = J.CSS; document.head.appendChild(s); }
+    }catch(_){ }
+  }
+  function marcaTbx(e, qual){ $$('.nvt-rp-tbx .tbx-card', e).forEach(function(b){ b.setAttribute('aria-checked', String(b.getAttribute('data-alvo') === qual)); }); }
   const DEMOS = {
+    // Notas no texto e Baixar texto (19/12): o texto, a barra da seleção, a bolha, o cartão e a janela de baixar
+    // usam as classes REAIS da unidade (ubique-reading.css, NotasV2, texto/janela.js); o palco tem o tamanho de
+    // verdade (1400 px) e é reduzido para caber no quadro.
+    notas: {
+      html: function(){
+        return '<div class="nvt-rp" style="width:1400px">' + blocoReal(true)
+          + '<div class="ctx-toolbar nvt-rp-ctx"><button type="button" class="ctx-action ctx-nota" data-alvo="nota" tabindex="-1">' + SV.lapis + '<span>Nota</span></button><span class="ctx-sep"></span>'
+          + ['yellow', 'green', 'blue', 'pink'].map(function(c){ return '<button type="button" class="ctx-color" data-color="' + c + '" tabindex="-1"></button>'; }).join('') + '</div>'
+          + '<div class="nv2-bub nvt-rp-bub"><span class="nv2-bub-tail"></span><div class="nv2-bub-q">' + SV.lapis + '<span>' + TRECHO + '</span><button type="button" class="nv2-more" tabindex="-1">' + SV.abrir + 'Mais opções</button><button type="button" class="nv2-x" tabindex="-1">' + SV.x + '</button></div>'
+          + '<textarea class="nv2-ta" rows="2" placeholder="Escreva a sua nota…" readonly tabindex="-1"></textarea>'
+          + '<div class="nv2-bub-fcp">Vira um flashcard: <b>frente</b> com o trecho, <b>verso</b> com a sua nota. Entra na sua revisão espaçada.</div>'
+          + '<div class="nv2-bub-row"><span class="nv2-opt">' + SV.cadeado + 'Só você vê</span><button type="button" class="nv2-opt" data-alvo="fc" aria-pressed="false" tabindex="-1">' + SV.card + '<span>Flashcard</span></button><span class="nv2-sp"></span><button type="button" class="nv2-btn nv2-btn-p" data-alvo="pub" tabindex="-1">Publicar</button></div>'
+          + '<div class="nv2-bub-hint">Ctrl/⌘ + Enter publica · Esc fecha</div></div>'
+          + '<div class="nv2-rail"><div class="nv2-nc nvt-rp-card" data-alvo="card"><div class="nv2-in"><div class="nv2-h"><span class="nv2-av">' + inicial() + '</span><div class="nv2-who"><span class="nv2-nm">Você</span><time>agora</time></div></div>'
+          + '<div class="nv2-b">' + NOTA + '</div><div class="nv2-fc">' + SV.card + 'Flashcard na revisão espaçada</div>'
+          + '<div class="nv2-acts"><button type="button" class="nv2-lk" tabindex="-1">Responder</button><button type="button" class="nv2-lk" tabindex="-1">Editar</button><button type="button" class="nv2-lk dg" tabindex="-1">Apagar</button></div></div></div></div></div>';
+      },
+      passos: 4,
+      roteiro: [
+        function(e){ encaixa(e); return leg(e, 1, 'Selecione um trecho do texto e toque em Nota.', 1600); },
+        function(e, c){ return ir(e, c, 'ini', 800); },
+        function(e, c){ $('.nvt-rp-sel', e).classList.add('on'); return ir(e, c, 'fim', 700); },
+        function(e){ poe(e, $('.nvt-rp-ctx', e), $('.nvt-rp-sel', e), 'cima'); $('.nvt-rp-ctx', e).classList.add('visible'); return dorme(500); },
+        function(e, c){ return ir(e, c, 'nota', 700); },
+        function(e, c){ return clicar(c, function(){ $('.nvt-rp-ctx', e).classList.remove('visible'); const b = $('.nvt-rp-bub', e); poe(e, b, $('.nvt-rp-sel', e), 'baixo'); b.classList.add('vis', 'open'); }); },
+        function(e){ return Promise.all([leg(e, 2, 'Escreva o que quiser lembrar. A nota é sua: só você vê.', 600), digita($('.nvt-rp-bub .nv2-ta', e), NOTA, 42)]); },
+        function(e, c){ return ir(e, c, 'fc', 700); },
+        function(e, c){ return clicar(c, function(){ $('[data-alvo="fc"]', e).setAttribute('aria-pressed', 'true'); $('.nvt-rp-bub .nv2-bub-fcp', e).classList.add('on'); }); },
+        function(e){ return leg(e, 3, 'Marque Flashcard e a nota entra na sua revisão espaçada: o trecho na frente, a nota no verso.', 2800); },
+        function(e, c){ return ir(e, c, 'pub', 700); },
+        function(e, c){ return clicar(c, function(){ $('.nvt-rp-bub', e).classList.remove('vis', 'open'); publica(e); }); },
+        function(e){ return leg(e, 4, 'A nota fica na margem, ao lado do trecho. Passe o mouse e o trecho acende.', 1200); },
+        function(e, c){ return ir(e, c, 'card', 800); },
+        function(e){ $('.nvt-rp-sel', e).classList.add('nv2-hot'); $('.nvt-rp-card', e).classList.add('hot'); return dorme(2600); }
+      ],
+      fim: function(e){ encaixa(e); publica(e); }
+    },
+    baixartexto: {
+      html: function(){
+        const v = '?v=' + (typeof TextoLayout !== 'undefined' && TextoLayout.V ? TextoLayout.V : 1), im = function(n){ return 'texto/img/mini-' + n + '.jpg' + v; };
+        return '<div class="nvt-rp nvt-rp-bx" style="width:1400px"><aside class="nvt-rp-side"><span class="nvt-rp-sk">História Mundial · Unidade 3</span><b>O Iluminismo e a Crise do Antigo Regime</b>'
+          + '<span class="nvt-rp-ms on">1. A estrutura do Antigo Regime</span><span class="nvt-rp-ms">2. As Luzes</span><span class="nvt-rp-ms">3. O despotismo esclarecido</span>'
+          + '<button class="side-compile-text-btn" type="button" data-alvo="bx" tabindex="-1"><span class="side-compile-text-icon">' + (typeof Icons !== 'undefined' && Icons.download ? Icons.download : SV.baixa) + '</span><span>Baixar texto para estudo</span></button></aside>'
+          + '<div class="nvt-rp-txt">' + blocoReal(false) + '</div>'
+          + '<div class="tbx nvt-rp-tbx"><div class="modal"><header class="modal-header"><div><span class="s-label">Baixar texto para estudo</span><h2>O Iluminismo e a Crise do Antigo Regime</h2></div><button class="modal-close" type="button" tabindex="-1">×</button></header>'
+          + '<div class="modal-body"><div class="tbx-cards"><button type="button" class="tbx-card" data-alvo="tem" aria-checked="true" tabindex="-1"><span class="tbx-ft"><img src="' + im('historia-revolucoes-capa') + '" alt=""><img src="' + im('historia-revolucoes-folha') + '" alt=""></span><span><b>Temático</b><small>Capa e folhas no estilo da matéria. Bom para ler na tela e para guardar.</small></span></button>'
+          + '<button type="button" class="tbx-card" data-alvo="limpo" aria-checked="false" tabindex="-1"><span class="tbx-ft"><img src="' + im('limpo-colada') + '" alt=""><img src="' + im('limpo-folha') + '" alt=""></span><span><b>Limpo</b><small>Fundo branco. Gasta menos tinta para imprimir.</small></span></button></div>'
+          + '<div class="tbx-pe"><p>Seus grifos, comentários e o Caderno vão junto. Na janela que abrir, escolha "Salvar como PDF".</p><button type="button" class="btn-primary" data-alvo="vai" tabindex="-1">Baixar</button></div></div></div></div>'
+          + '<div class="nvt-rp-pdf"><img src="' + im('historia-revolucoes-capa') + '" alt=""><img src="' + im('historia-revolucoes-folha') + '" alt=""></div></div>';
+      },
+      passos: 3,
+      roteiro: [
+        async function(e){ encaixa(e); await tbxCss(); return leg(e, 1, 'No sumário da unidade, toque em Baixar texto para estudo.', 1600); },
+        function(e, c){ return ir(e, c, 'bx', 900); },
+        function(e, c){ return clicar(c, function(){ $('.nvt-rp-tbx', e).classList.add('on'); }); },
+        function(e){ return leg(e, 2, 'Escolha o Temático, com capa e folhas no estilo da matéria, ou o Limpo, que gasta menos tinta para imprimir.', 1400); },
+        function(e, c){ return ir(e, c, 'limpo', 800); },
+        function(e, c){ return clicar(c, function(){ marcaTbx(e, 'limpo'); }); },
+        function(){ return dorme(1300); },
+        function(e, c){ return ir(e, c, 'tem', 800); },
+        function(e, c){ return clicar(c, function(){ marcaTbx(e, 'tem'); }); },
+        function(e, c){ return ir(e, c, 'vai', 900); },
+        function(e, c){ return clicar(c, function(){ $('.nvt-rp-tbx', e).classList.remove('on'); $('.nvt-rp-pdf', e).classList.add('on'); }); },
+        function(e){ return leg(e, 3, 'Sai um PDF com os seus grifos, as suas notas e o Caderno, para ler na tela, guardar ou imprimir.', 3600); }
+      ],
+      fim: function(e){ encaixa(e); tbxCss(); $('.nvt-rp-pdf', e).classList.add('on'); }
+    },
     news: {
       html: function(){
         return '<div class="nvt-nw"><div class="nvt-nw-pag">' + copHTML('pt') + '</div>'

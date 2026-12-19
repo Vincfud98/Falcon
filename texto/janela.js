@@ -17,6 +17,8 @@ const CSS = `
 .tbx-pe{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:1.1rem}.tbx-pe p{margin:0;flex:1 1 240px;font-size:.8rem;line-height:1.5;color:var(--text-dim)}.tbx-pe .btn-primary[disabled]{opacity:.6;cursor:default}
 @media(max-width:560px){.tbx-cards{grid-template-columns:1fr}.tbx-ft img{height:110px}.tbx-pe .btn-primary{width:100%;justify-content:center}}`;
 
+export { CSS };   // a tela animada das Novidades usa o mesmo CSS
+
 export function abrir(op){
   const { unit, api } = op; document.getElementById('textoBaixarModal')?.remove();
   if(!document.getElementById('tbxCss')){ const s = document.createElement('style'); s.id = 'tbxCss'; s.textContent = CSS; document.head.appendChild(s); }

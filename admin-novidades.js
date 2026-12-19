@@ -68,7 +68,7 @@
   ].join('\n');
 
   var ROT = { novo: 'Novo', melhoria: 'Melhoria', correcao: 'Correção', news: 'News' };
-  var TELAS = [['news', 'Tela animada: News (The Peregrine Herald)'], ['verbetes', 'Tela animada: Verbetes'], ['quadro', 'Tela animada: Quadro do tutor'], ['biblioteca', 'Tela animada: Biblioteca do CACD'], ['plano', 'Tela animada: Plano de estudos'], ['barra', 'Tela animada: a barra do alto e todas as páginas']];
+  var TELAS = [['news', 'Tela animada: News (The Peregrine Herald)'], ['verbetes', 'Tela animada: Verbetes'], ['quadro', 'Tela animada: Quadro do tutor'], ['biblioteca', 'Tela animada: Biblioteca do CACD'], ['plano', 'Tela animada: Plano de estudos'], ['barra', 'Tela animada: a barra do alto e todas as páginas'], ['notas', 'Tela animada: Notas no texto'], ['baixartexto', 'Tela animada: Baixar texto para estudo']];
   var DESTINOS = [['', 'Sem botão'], ['#/news', 'News · a edição mais nova'], ['#/verbetes', 'Verbetes'], ['#/biblioteca', 'Biblioteca'], ['#/plano', 'Plano de estudos'], ['#/paginas', 'Todas as páginas (abre os quadradinhos da barra)'], ['tutor', 'Tutor'], ['#/banco', 'Banco de questões'],
     ['#/inicio', 'Início'], ['#/performance', 'Desempenho'], ['#/edital', 'Edital'], ['#/cadernos', 'Cadernos'], ['#/flashcards', 'Flashcards'], ['#/provas', 'Provas'], ['outro', 'Outro endereço da plataforma']];
   var TOUR = ['Primeiros passos', 'Estudar uma unidade', 'Questões', 'Tutor e Busca', 'Cadernos e Flashcards', 'Banco, Provas e Edital', 'Desempenho e Raio-X', 'Comunidade e conta'];
