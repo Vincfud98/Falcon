@@ -586,7 +586,12 @@
       html: function(){ return '<div class="nvt-fa nvt-fa-an"><canvas class="nvt-fa-fg"></canvas><div class="nvt-fa-c"><span class="nvt-fa-k">Feliz</span><div class="nvt-fa-ano">202<span class="nvt-fa-d"><span>6</span><span>7</span></span></div></div></div>'; },
       passos: 1,
       roteiro: [
-        function(e){ armaAno(e); return leg(e, 1, 'Que 2027 seja o ano da sua aprovação.', 9000); },
+        function(e){
+          armaAno(e);
+          // abriu no quadro das Novidades: os fogos já saem na tela toda, uma vez (o botão do canto repete)
+          if(!e._faFogos && e.closest && e.closest('.nv-fundo') && window.FimDeAno){ e._faFogos = true; window.FimDeAno.soltarFogos({ noQuadro: true }); }
+          return leg(e, 1, 'Que 2027 seja o ano da sua aprovação.', 9000);
+        },
         function(){ return dorme(2000); }
       ],
       fim: function(e){ armaAno(e); }

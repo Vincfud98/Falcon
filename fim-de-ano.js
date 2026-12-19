@@ -14,7 +14,7 @@
 
   const CSS = [
     /* guirlanda na barra do alto */
-    '.fa-guir{position:absolute;left:0;right:0;top:calc(100% - 13px);height:26px;pointer-events:none;z-index:3;opacity:0;transform:translateY(-6px);transition:opacity .6s,transform .8s cubic-bezier(.22,1,.36,1)}',
+    '.fa-guir{position:absolute;left:0;right:0;top:calc(100% - 13px);height:40px;pointer-events:none;z-index:3;opacity:0;transform:translateY(-6px);transition:opacity .6s,transform .8s cubic-bezier(.22,1,.36,1)}',
     'html[data-fa-natal="on"] .fa-guir{opacity:1;transform:none}',
     '.fa-guir canvas{position:absolute;left:0;top:0}',
     '.fa-luz{position:absolute;width:3.2px;height:3.2px;margin:-1.6px 0 0 -1.6px;border-radius:50%;background:#fff6e2;box-shadow:0 0 3px 1px rgba(255,238,200,.95),0 0 11px 3px rgba(255,214,150,.32);animation:faLuz var(--t,5s) ease-in-out var(--d,0s) infinite}',
@@ -27,7 +27,7 @@
     /* gorro no falcão e nas fotos dos professores */
     '.fa-gorro{position:absolute;pointer-events:none;z-index:4;opacity:0;transition:opacity .4s,transform .5s cubic-bezier(.22,1,.36,1)}',
     'html[data-fa-natal="on"] .fa-gorro{opacity:1}',
-    '.tb-brand-logo{position:relative}.tb-brand-logo>.fa-gorro{width:21px;left:-8px;top:-11px;transform:rotate(-20deg)}',
+    '.tb-brand-logo{position:relative}.tb-brand-logo>.fa-gorro{width:22px;left:4px;top:-9px;transform-origin:40% 79%;transform:rotate(-14deg)}',   // a aba do gorro na ponta de cima do losango
     /* a barra pinta de dourado todo path dentro do logo (.tb-brand-logo svg path); o gorro guarda as cores dele */
     '.tb-brand-logo svg.fa-gorro path.fa-gv{fill:url(#faGv)}.tb-brand-logo svg.fa-gorro path.fa-gl{fill:none}',
     /* neve por trás de tudo */
@@ -38,6 +38,10 @@
     '#faFogos{position:fixed;inset:0;width:100vw;height:100vh;z-index:3000;pointer-events:none;transition:opacity 1.2s}',
     '.fa-veu{position:fixed;inset:0;z-index:2999;background:rgba(5,6,9,.62);opacity:0;transition:opacity .8s;pointer-events:none}.fa-veu.on{opacity:1}',
     '.fa-depois{position:fixed;left:50%;bottom:34px;z-index:3001;transform:translate(-50%,20px);opacity:0;transition:opacity .6s,transform .7s cubic-bezier(.22,1,.36,1);display:flex;align-items:center;gap:14px;background:var(--bg-card);border:1px solid var(--accent-border);border-radius:4px;padding:14px 16px 14px 20px;box-shadow:0 20px 60px rgba(0,0,0,.45);font-family:var(--sans)}',
+    /* botão no canto: mesma família do "?" (#ajdBtn: 34 px, fundo #1a1d24, borda dourada fraca), logo acima dele */
+    '.fa-btfogos{position:fixed;right:16px;bottom:102px;z-index:905;height:34px;display:inline-flex;align-items:center;gap:7px;padding:0 14px 0 10px;border-radius:99px;background:#1a1d24;border:1px solid rgba(200,169,126,.22);box-shadow:0 4px 14px rgba(0,0,0,.16);color:var(--accent);font:400 .68rem var(--sans);letter-spacing:.14em;text-transform:uppercase;cursor:pointer;transition:border-color .25s,color .25s}',
+    '.fa-btfogos:hover{border-color:var(--accent);color:var(--accent-hi)}.fa-btfogos svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}',
+    'html[data-theme="light"] .fa-btfogos{background:var(--bg-card);border-color:var(--accent-border)}',
     '.fa-depois.on{opacity:1;transform:translate(-50%,0)}.fa-depois p{margin:0;font-size:.9rem;color:var(--text-dim)}.fa-depois p b{display:block;font-family:var(--serif);font-weight:500;font-size:1.35rem;color:var(--text)}',
     /* painel da prévia (só na prévia) */
     '.fa-painel{position:fixed;left:16px;bottom:16px;z-index:2500;width:250px;background:var(--bg-card);border:1px dashed var(--accent-border);border-radius:6px;padding:12px 14px;font-family:var(--sans);font-size:.78rem;color:var(--text-dim);box-shadow:0 14px 40px rgba(0,0,0,.35)}',
@@ -110,7 +114,7 @@
   function guirlanda(cv, W, Hc){
     const dpr = window.devicePixelRatio || 1; cv.width = Math.round(W * dpr); cv.height = Math.round(Hc * dpr); cv.style.width = W + 'px'; cv.style.height = Hc + 'px';
     const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, Hc);
-    const n = Math.max(2, Math.round(W / 210)), w = W / n, sag = Math.min(6, Hc * .25), y0 = 9;
+    const n = Math.max(2, Math.round(W / 210)), w = W / n, sag = Math.min(16, Hc * .4), y0 = 9;   // festão pendurado (dono 19/12: "arquinho maior", presa no mesmo lugar)
     let semente = 11; const rnd = function(){ semente = (semente * 16807) % 2147483647; return semente / 2147483647; };
     const pt = function(i, t, extra){ return { x: i * w + w * t, y: y0 + 4 * (sag + (extra || 0)) * t * (1 - t) }; };
     // cordão de contas, mais baixo que o pinheiro
@@ -231,16 +235,20 @@
     let g = $('.fa-guir', tb);
     if(!g){ g = document.createElement('div'); g.className = 'fa-guir'; g.setAttribute('aria-hidden', 'true'); g.innerHTML = '<canvas></canvas><div></div>'; tb.appendChild(g); }
     const W = tb.clientWidth; if(g._w === W) return; g._w = W;
-    const L = guirlanda($('canvas', g), W, 26); luzes($('div', g), L, W);
+    const L = guirlanda($('canvas', g), W, 40); luzes($('div', g), L, W);
   }
   function poeGorros(){
     const lg = $('#tbBrand .tb-brand-logo'); if(lg && !$('.fa-gorro', lg)) lg.insertAdjacentHTML('beforeend', GORRO);
     // fotos dos professores: o gorro fica no pai (a foto costuma cortar o que passa da borda redonda)
-    $$('.lugar-prof-av, .vb-prof-foto, .cmt-avatar.is-prof').forEach(function(f){
+    // .catalog-card-avatar = fotos nos cartões da página Matérias
+    $$('.lugar-prof-av, .vb-prof-foto, .cmt-avatar.is-prof, .catalog-card-avatar').forEach(function(f){
       const alvo = f.tagName === 'IMG' ? f.parentElement : f; if(!alvo || alvo._faG) return; alvo._faG = true;
       const pai = alvo.parentElement; if(!pai) return; if(getComputedStyle(pai).position === 'static') pai.style.position = 'relative';
       const s = document.createElement('span'); s.innerHTML = GORRO; const gr = s.firstChild; gr._alvo = alvo; pai.appendChild(gr);
-      const pos = function(){ const w = alvo.offsetWidth || 24; gr.style.width = Math.round(w * .78) + 'px'; gr.style.left = (alvo.offsetLeft - w * .2) + 'px'; gr.style.top = (alvo.offsetTop - w * .42) + 'px'; gr.style.transform = 'rotate(-18deg)'; };
+      // a aba do gorro (40% x 79% do desenho) vai no alto da cabeça, um pouco para a esquerda, e o gorro inclina
+      const pos = function(){ const w = alvo.offsetWidth || 24, gw = w * .8; gr.style.width = Math.round(gw) + 'px';
+        gr.style.left = Math.round(alvo.offsetLeft + w * .38 - gw * .4) + 'px'; gr.style.top = Math.round(alvo.offsetTop + w * .17 - gw * .85 * .79) + 'px';
+        gr.style.transformOrigin = '40% 79%'; gr.style.transform = 'rotate(-20deg)'; };
       pos(); alvo._faPos = pos;
     });
   }
@@ -283,12 +291,30 @@
   }
 
   /* ---------- fogos na tela toda ---------- */
-  function soltarFogos(){
+  // op.noQuadro: a novidade "Feliz 2027" acabou de abrir; o fundo do quadro já escurece, então sem véu
+  function soltarFogos(op){
+    op = op || {};
     if($('#faFogos')) return;
-    const veu = document.createElement('div'); veu.className = 'fa-veu'; document.body.appendChild(veu);
+    $$('.fa-depois').forEach(function(x){ x.remove(); });
+    const veu = document.createElement('div'); veu.className = 'fa-veu'; if(!op.noQuadro) document.body.appendChild(veu);
     const cv = document.createElement('canvas'); cv.id = 'faFogos'; document.body.appendChild(cv);
     requestAnimationFrame(function(){ veu.classList.add('on'); });
-    fogos(cv, { tela: true, fim: function(){ cv.style.opacity = '0'; veu.classList.remove('on'); setTimeout(function(){ cv.remove(); veu.remove(); depois(); }, 1200); } });
+    fogos(cv, { tela: true, fim: function(){ cv.style.opacity = '0'; veu.classList.remove('on'); setTimeout(function(){ cv.remove(); veu.remove(); depoisDoQuadro(); }, 1200); } });
+  }
+  // o cartão "O meu 2026 | Minhas resoluções" espera o aluno fechar o quadro das Novidades
+  function depoisDoQuadro(){
+    if(!document.body.classList.contains('nv-aberto')){ depois(); return; }
+    const t = setInterval(function(){ if(!document.body.classList.contains('nv-aberto')){ clearInterval(t); setTimeout(depois, 400); } }, 400);
+  }
+  // botão "Soltar fogos" no canto, junto do "?" e da bolinha do cronômetro (no de verdade: só nos primeiros dias de janeiro)
+  function poeBotaoFogos(){
+    let b = $('#faBtFogos'); const quer = ler('anonovo', true);
+    if(!quer){ if(b) b.remove(); return; }
+    if(b) return;
+    b = document.createElement('button'); b.type = 'button'; b.id = 'faBtFogos'; b.className = 'fa-btfogos'; b.title = 'Soltar fogos';
+    b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8"/></svg><span>Soltar fogos</span>';
+    b.addEventListener('click', function(){ soltarFogos(); });
+    document.body.appendChild(b);
   }
   function depois(){
     $$('.fa-depois').forEach(function(x){ x.remove(); });
@@ -464,10 +490,10 @@
   function iniciar(){
     if(ligado) return; ligado = true;
     const st = document.createElement('style'); st.id = 'faCss'; st.textContent = CSS; document.head.appendChild(st);
-    aplicar(); poeNeve(); poeGuirlanda(); poeGorros(); poeEngrenagem(); painel();
+    aplicar(); poeNeve(); poeGuirlanda(); poeGorros(); poeEngrenagem(); poeBotaoFogos(); painel();
     addEventListener('resize', function(){ poeGuirlanda(); });
     document.addEventListener('click', function(ev){ if(ev.target.closest('.nvt-fa-gift')) presente(); });
-    setInterval(function(){ poeGuirlanda(); poeGorros(); poeConta(); mascara(); $$('.fa-gorro').forEach(function(g){ if(g._alvo && g._alvo._faPos) g._alvo._faPos(); }); }, 700);
+    setInterval(function(){ poeGuirlanda(); poeGorros(); poeConta(); poeBotaoFogos(); mascara(); $$('.fa-gorro').forEach(function(g){ if(g._alvo && g._alvo._faPos) g._alvo._faPos(); }); }, 700);
   }
 
   window.FimDeAno = { guirlanda: guirlanda, luzes: luzes, neve: neve, fogos: fogos, gorro: GORRO, soltarFogos: soltarFogos, presente: presente, meu2026: meu2026, resolucoes: resolucoes };
