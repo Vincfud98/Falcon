@@ -32,7 +32,7 @@ export function abrir(op){
     (op.admin ? '<div class="tbx-l"><span>Versão</span>' + seg('versao', [['aluno', 'Do aluno'], ['equipe', 'Cópia da equipe']]) + '<small data-diz-versao></small></div>' : '') +
     '<div class="tbx-pe"><p data-diz></p><button type="button" class="btn-primary" data-vai>Baixar</button></div></div></div>';
   document.body.appendChild(el); const $ = s => el.querySelector(s), diz = t => { $('[data-diz]').textContent = t; };
-  const padrao = 'Seus grifos, comentários e o Caderno vão junto. Na janela que abrir, escolha "Salvar como PDF".' + (op.admin ? ' Por enquanto, só os administradores veem esta escolha.' : '');
+  const padrao = 'Seus grifos, comentários e o Caderno vão junto. Na janela que abrir, escolha "Salvar como PDF".';
   import('./motor.js' + V).then(M => { const n = M.miniatura(op.materia, op.modulo); $('[data-mini="capa"]').src = RAIZ + 'img/mini-' + n + '-capa.jpg' + V; $('[data-mini="folha"]').src = RAIZ + 'img/mini-' + n + '-folha.jpg' + V; }).catch(() => {});
   const pinta = () => { el.querySelectorAll('[data-modo]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.modo === escolha.modo))); $('[data-so-limpo]').hidden = escolha.modo !== 'limpo';
     const marca = (n, v) => el.querySelectorAll('[data-' + n + ']').forEach(b => { const s = b.dataset[n] === v; b.classList.toggle('is-active', s); b.setAttribute('aria-checked', String(s)); }); marca('capa', escolha.capa); marca('versao', escolha.equipe ? 'equipe' : 'aluno');
