@@ -573,11 +573,11 @@
       html: function(){
         return '<div class="nvt-fa"><canvas class="nvt-fa-neve"></canvas><div class="nvt-fa-gw"><canvas></canvas><div></div></div>'
           + '<div class="nvt-fa-c"><span class="nvt-fa-logo">' + (window.FimDeAno ? window.FimDeAno.gorro : '') + 'Falcon</span><b>Boas festas</b><i>com carinho, da equipe da Falcon</i>'
-          + '<button type="button" class="nvt-fa-gift" aria-label="Abrir o presente"><svg viewBox="0 0 40 40"><path d="M20 12 C14 4 8 4 9 9 C10 13 16 12 20 12 Z M20 12 C26 4 32 4 31 9 C30 13 24 12 20 12 Z" fill="#b3303d"/><rect x="5" y="12" width="30" height="7" rx="1" fill="#2f6b4a"/><rect x="7" y="19" width="26" height="18" rx="1" fill="#1f4a33"/><rect x="18" y="12" width="4" height="25" fill="#b3303d"/></svg>Abra o presente</button></div></div>';
+          + '</div></div>';   // o presente (cupom) saiu em 20/12: o cupom não foi aprovado
       },
       passos: 1,
       roteiro: [
-        function(e){ armaNatal(e); return leg(e, 1, 'Tem um presente para você aqui embaixo. E os enfeites ficam até 26/12; se preferir sem, é só desligar na engrenagem.', 8000); },
+        function(e){ armaNatal(e); return leg(e, 1, 'Até o Ano Novo, tem uma caixinha por dia no Início. Os enfeites ficam até 31/12; se preferir sem, é só desligar na engrenagem.', 8000); },
         function(){ return dorme(3000); }
       ],
       fim: function(e){ armaNatal(e); }

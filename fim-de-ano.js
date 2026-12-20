@@ -1,7 +1,11 @@
 /* Fim de ano na Falcon (pedido do dono, 19/12/2026): enfeites de Natal (guirlanda com pisca-pisca na barra do alto,
    gorro no falcão e nas fotos dos professores, neve por trás), fogos de Ano Novo, "O meu 2026" (como o Wrapped) e
    resoluções de Ano Novo.
-   PRÉVIA: index.html só carrega este arquivo com ?fimdeano=1 no endereço, e ele só liga para administradores.
+   NO AR PARA TODOS (dono 20/12/2026): Natal de 20 a 31/12 (guirlanda, gorros, neve, laço no sino, bola no cronômetro,
+   estrelinhas no acerto e as caixinhas da história diplomática); Ano Novo de 1º a 10/1 (botão Soltar fogos). O index.html
+   só carrega este arquivo nesses dias. Cada um desliga na engrenagem (Aa) ou na Conta.
+   PRÉVIA: administrador com ?fimdeano=1 no endereço vê tudo junto, com o painel (O meu 2026, resoluções e o presente
+   ficam só na prévia por enquanto).
    Os desenhos (guirlanda, neve, fogos) ficam em window.FimDeAno; as telas "natal" e "anonovo" das Novidades usam. */
 (function(){
   'use strict';
@@ -11,6 +15,14 @@
   const ler = function(k, pad){ try{ const v = localStorage.getItem('fa_' + k); return v == null ? pad : v === '1'; }catch(_){ return pad; } };
   const gravar = function(k, v){ try{ localStorage.setItem('fa_' + k, v ? '1' : '0'); }catch(_){ } };
   const vivo = function(el){ return !!(el && el.isConnected); };
+  // as datas (dono 20/12/2026): Natal até 31/12, Ano Novo de 1º a 10/1, no relógio do aparelho
+  const NATAL_INI = new Date(2026, 11, 20), ANO_INI = new Date(2027, 0, 1), ANO_FIM = new Date(2027, 0, 11);
+  let PREVIA = false, faseAtual = '';
+  function fase(){ const a = new Date(); return (a >= NATAL_INI && a < ANO_INI) ? 'natal' : ((a >= ANO_INI && a < ANO_FIM) ? 'anonovo' : ''); }
+  function emNatal(){ return PREVIA || faseAtual === 'natal'; }
+  function emAnoNovo(){ return PREVIA || faseAtual === 'anonovo'; }
+  // a escolha que a engrenagem liga e desliga: no Natal, os enfeites; no Ano Novo, o botão dos fogos
+  function chave(){ return emNatal() ? 'natal' : 'anonovo'; }
 
   const CSS = [
     /* guirlanda na barra do alto */
@@ -240,6 +252,7 @@
     tam(); if(opts.tela) addEventListener('resize', tam);
     function q(){
       if(!vivo(cv) || parado) return;
+      if(opts.tela && !(H.getAttribute('data-fa-natal') === 'on' && H.getAttribute('data-fa-neve') === 'on')){ setTimeout(function(){ requestAnimationFrame(q); }, 500); return; }   // desligada: não desenha
       const claro = H.getAttribute('data-theme') === 'light';
       c.clearRect(0, 0, W, Hc);
       F.forEach(function(f){
@@ -292,7 +305,7 @@
 
   /* ---------- na plataforma ---------- */
   let ligado = false, nv = null;
-  function aplicar(){ H.setAttribute('data-fa-natal', ler('natal', true) ? 'on' : 'off'); H.setAttribute('data-fa-neve', ler('neve', true) ? 'on' : 'off'); pintarControles(); }
+  function aplicar(){ H.setAttribute('data-fa-natal', emNatal() && ler('natal', true) ? 'on' : 'off'); H.setAttribute('data-fa-neve', ler('neve', true) ? 'on' : 'off'); pintarControles(); }
   // Na barra do alto, cada festão é um canvas. O mouse "empurra": chegando por baixo, o festão sobe até ficar acima
   // do ponteiro e deixa ler e clicar o que está atrás; saindo, ele volta a pender com um balanço (mola).
   const GUIR_ALT = 60, GUIR_SAG = 24, GUIR_PAD = 10;   // dono 19/12: "pode ser maior ainda" e "as guirlandas podem mexer"
@@ -368,22 +381,23 @@
   function poeEngrenagem(){
     const pop = $('#displayPrefsPopover'); if(!pop || $('#faDp', pop)) return;
     pop.insertAdjacentHTML('beforeend', '<div class="dp-section" id="faDp"><div class="dp-label">Enfeites de fim de ano</div><div class="ff-ctrl"><button class="lm-btn" data-fa-e="1">Ligados</button><button class="lm-btn" data-fa-e="0">Desligados</button></div></div>');
-    $$('[data-fa-e]', pop).forEach(function(b){ b.addEventListener('click', function(ev){ ev.stopPropagation(); gravar('natal', b.getAttribute('data-fa-e') === '1'); aplicar(); }); });
+    $$('[data-fa-e]', pop).forEach(function(b){ b.addEventListener('click', function(ev){ ev.stopPropagation(); gravar(chave(), b.getAttribute('data-fa-e') === '1'); aplicar(); }); });
     pintarControles();   // já abre marcando a escolha atual
   }
   function poeConta(){
     if(!/^#\/conta\/?$/.test(location.hash) || $('#faConta')) return;
     const ref = $('.acc-tutor-lic'); if(!ref) return;
+    const sw = function(k, txt){ return '<label class="acc-sw"><input type="checkbox" data-fa-c="' + k + '"><span class="acc-sw-track" aria-hidden="true"><span class="acc-sw-thumb"></span></span><span>' + txt + '</span></label>'; };
+    const ajuda = PREVIA ? 'Prévia: para os alunos, o Natal vai de 20 a 31/12 e os fogos, de 1º a 10/1.' : (emNatal() ? 'Os enfeites saem sozinhos em 1º de janeiro.' : 'O botão sai sozinho em 11 de janeiro.');
     ref.insertAdjacentHTML('afterend', '<section class="account-fields-section" id="faConta" style="margin-top:1.2rem"><div class="field"><span class="acc-lic-tit">Enfeites de fim de ano</span>'
-      + '<label class="acc-sw"><input type="checkbox" data-fa-c="natal"><span class="acc-sw-track" aria-hidden="true"><span class="acc-sw-thumb"></span></span><span>Enfeites de Natal: a guirlanda na barra do alto e o gorro no falcão</span></label>'
-      + '<label class="acc-sw"><input type="checkbox" data-fa-c="neve"><span class="acc-sw-track" aria-hidden="true"><span class="acc-sw-thumb"></span></span><span>Neve no fundo, caindo por trás de tudo, também do texto</span></label>'
-      + '<label class="acc-sw"><input type="checkbox" data-fa-c="anonovo"><span class="acc-sw-track" aria-hidden="true"><span class="acc-sw-thumb"></span></span><span>Mensagem e fogos de Ano Novo na primeira entrada de 2027</span></label>'
-      + '<span class="field-help">Os enfeites de Natal saem sozinhos em 27/12. Você também pode ligar e desligar na engrenagem (Aa) do alto.</span></div></section>');
+      + (emNatal() ? sw('natal', 'Enfeites de Natal: a guirlanda na barra do alto, o gorro no falcão e as estrelinhas quando você acerta') + sw('neve', 'Neve no fundo, caindo por trás de tudo, também do texto') : '')
+      + (emAnoNovo() ? sw('anonovo', 'O botão Soltar fogos, no canto da tela') : '')
+      + '<span class="field-help">' + ajuda + ' Você também pode ligar e desligar na engrenagem (Aa) do alto.</span></div></section>');
     $$('[data-fa-c]').forEach(function(i){ i.addEventListener('change', function(){ gravar(i.getAttribute('data-fa-c'), i.checked); aplicar(); }); });
     pintarControles();
   }
   function pintarControles(){
-    const on = ler('natal', true);
+    const on = ler(chave(), true);
     $$('[data-fa-e]').forEach(function(b){ b.classList.toggle('active', (b.getAttribute('data-fa-e') === '1') === on); });
     $$('[data-fa-c]').forEach(function(i){ i.checked = ler(i.getAttribute('data-fa-c'), true); });
     $$('.fa-painel [data-fa-p]').forEach(function(b){ b.setAttribute('aria-pressed', String(ler(b.getAttribute('data-fa-p'), true))); });
@@ -398,16 +412,16 @@
     const veu = document.createElement('div'); veu.className = 'fa-veu'; if(!op.noQuadro) document.body.appendChild(veu);
     const cv = document.createElement('canvas'); cv.id = 'faFogos'; document.body.appendChild(cv);
     requestAnimationFrame(function(){ veu.classList.add('on'); });
-    fogos(cv, { tela: true, fim: function(){ cv.style.opacity = '0'; veu.classList.remove('on'); setTimeout(function(){ cv.remove(); veu.remove(); depoisDoQuadro(); }, 1200); } });
+    fogos(cv, { tela: true, fim: function(){ cv.style.opacity = '0'; veu.classList.remove('on'); setTimeout(function(){ cv.remove(); veu.remove(); if(PREVIA) depoisDoQuadro(); }, 1200); } });
   }
   // o cartão "O meu 2026 | Minhas resoluções" espera o aluno fechar o quadro das Novidades
   function depoisDoQuadro(){
     if(!document.body.classList.contains('nv-aberto')){ depois(); return; }
     const t = setInterval(function(){ if(!document.body.classList.contains('nv-aberto')){ clearInterval(t); setTimeout(depois, 400); } }, 400);
   }
-  // botão "Soltar fogos" no canto, junto do "?" e da bolinha do cronômetro (no de verdade: só nos primeiros dias de janeiro)
+  // botão "Soltar fogos" no canto, junto do "?" e da bolinha do cronômetro: de 1º a 10/1 (e na prévia)
   function poeBotaoFogos(){
-    let b = $('#faBtFogos'); const quer = ler('anonovo', true);
+    let b = $('#faBtFogos'); const quer = emAnoNovo() && ler('anonovo', true);
     if(!quer){ if(b) b.remove(); return; }
     if(b) return;
     b = document.createElement('button'); b.type = 'button'; b.id = 'faBtFogos'; b.className = 'fa-btfogos'; b.title = 'Soltar fogos';
@@ -633,7 +647,7 @@
   function esc(t){ return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   function diaDeHoje(){ const a = new Date(); return (a.getFullYear() === 2026 && a.getMonth() === 11) ? a.getDate() : (a.getFullYear() > 2026 ? 32 : 0); }
   // na prévia (painel do admin) todas abrem, para conferir; para o aluno, só até o dia de hoje
-  function podeAbrir(d){ return !!$('.fa-painel') || d <= diaDeHoje(); }
+  function podeAbrir(d){ return PREVIA || d <= diaDeHoje(); }
   function calendario(abrirDia){
     if($('#faCal')) return;
     const f = document.createElement('div'); f.id = 'faCal'; f.className = 'fa-cal-fundo';
@@ -643,7 +657,7 @@
     function grade(){
       const hoje = diaDeHoje();
       corpo.innerHTML = '<span class="s-label">Natal na história diplomática</span><h2>Uma caixinha por dia, até o Ano Novo</h2>'
-        + '<p class="fa-cal-sub">Cada uma guarda algo que aconteceu naquele dia e uma questão de prova sobre o assunto.' + ($('.fa-painel') ? ' Prévia: todas abertas para conferir.' : '') + '</p>'
+        + '<p class="fa-cal-sub">Cada uma guarda algo que aconteceu naquele dia e uma questão de prova sobre o assunto.' + (PREVIA ? ' Prévia: todas abertas para conferir.' : '') + '</p>'
         + '<div class="fa-cal-grade">' + CAL.map(function(c){
             const aberta = ler('cal' + c.d, false), pode = podeAbrir(c.d);
             return '<button type="button" class="fa-cal-cx' + (aberta ? ' aberta' : '') + (c.d === hoje ? ' hoje' : '') + (pode ? '' : ' fechada') + '" data-d="' + c.d + '"' + (pode ? '' : ' disabled') + '>'
@@ -686,15 +700,21 @@
   // faixa no Início: a caixinha de hoje (some depois de 31/12)
   function pintaFaixa(){
     const fx = $('.fa-calbar'); if(!fx) return;
-    const hoje = diaDeHoje(), c = CAL.find(function(x){ return x.d === hoje; }), previa = !!$('.fa-painel');
+    const hoje = diaDeHoje(), c = CAL.find(function(x){ return x.d === hoje; }), previa = PREVIA;
     let txt;
     if(c) txt = ler('cal' + c.d, false) ? 'Você já abriu a caixinha de hoje. Amanhã tem outra.' : 'A caixinha de hoje, ' + c.d + ' de dezembro, está esperando por você.';
     else if(hoje < 20) txt = 'Começa em 20 de dezembro: uma caixinha por dia, até o Ano Novo.' + (previa ? ' (Na prévia, já dá para abrir todas.)' : '');
     else txt = 'As caixinhas de 2026 estão todas abertas. Até o próximo Natal!';
     $('.fa-calbar-txt', fx).textContent = txt;
   }
+  // abre o calendário: a caixinha de hoje (se ainda não foi aberta, ou se pediram a de hoje) ou a grade
+  function caixinha(deHoje){
+    if(!emNatal()) return;
+    const h = diaDeHoje(), tem = CAL.some(function(c){ return c.d === h; });
+    calendario(tem && (deHoje || !ler('cal' + h, false)) ? h : 0);
+  }
   function poeFaixa(){
-    if(diaDeHoje() > 31 && !$('.fa-painel')) return;
+    if(!emNatal() || (diaDeHoje() > 31 && !PREVIA)) return;
     const hero = $('.ini-page > .ini-hero'); if(!hero || $('.fa-calbar')) return;
     hero.insertAdjacentHTML('afterend', '<button type="button" class="fa-calbar"><span class="fa-calbar-i">' + CAIXA + '</span><span class="fa-calbar-c"><span class="s-label">Natal na história diplomática</span><span class="fa-calbar-txt"></span></span><span class="fa-calbar-a">Abrir</span></button>');
     pintaFaixa();
@@ -764,26 +784,42 @@
     });
   }
 
+  // virada com a página aberta (meia-noite de 31/12 e de 10/1): sai o Natal, entra o Ano Novo; os controles mudam
+  function trocaFase(antes){
+    if(!emNatal()){ $$('.fa-guir, .fa-gorro, .fa-laco, #faNeve, .fa-calbar').forEach(function(x){ x.remove(); }); G = null; }
+    $$('#faConta, #faDp').forEach(function(x){ x.remove(); });
+    aplicar();
+    // quem está na plataforma na virada do ano vê os fogos
+    if(antes === 'natal' && faseAtual === 'anonovo' && ler('anonovo', true)) setTimeout(function(){ soltarFogos(); }, 600);
+  }
   function iniciar(){
-    if(ligado) return; ligado = true;
+    if(ligado) return; ligado = true; faseAtual = fase();
     const st = document.createElement('style'); st.id = 'faCss'; st.textContent = CSS; document.head.appendChild(st);
-    aplicar(); poeNeve(); poeGuirlanda(); poeGorros(); poeSino(); poeEngrenagem(); poeBotaoFogos(); painel(); vigiaAcertos();
-    addEventListener('resize', function(){ poeGuirlanda(); });
+    aplicar(); if(emNatal()){ poeNeve(); poeGuirlanda(); poeGorros(); poeSino(); } poeEngrenagem(); poeBotaoFogos(); if(PREVIA) painel(); vigiaAcertos();
+    addEventListener('resize', function(){ if(emNatal()) poeGuirlanda(); });
     document.addEventListener('pointermove', segueMouse, { passive: true });
     document.addEventListener('pointerdown', segueMouse, { passive: true });
     document.addEventListener('pointerup', function(ev){ if(ev.pointerType !== 'mouse') setTimeout(soltaMouse, 700); }, { passive: true });   // no toque: sobe e volta
     document.documentElement.addEventListener('mouseleave', soltaMouse);
     document.addEventListener('click', function(ev){
-      if(ev.target.closest('.nvt-fa-gift')) presente();
-      if(ev.target.closest('.fa-calbar')){ const h = diaDeHoje(); calendario(CAL.some(function(c){ return c.d === h; }) && !ler('cal' + h, false) ? h : 0); }
+      if(PREVIA && ev.target.closest('.nvt-fa-gift')) presente();
+      if(ev.target.closest('.fa-calbar')) caixinha(false);
     });
-    setInterval(function(){ poeGuirlanda(); poeGorros(); poeSino(); poeFaixa(); poeConta(); poeBotaoFogos(); $$('.fa-gorro').forEach(function(g){ if(g._alvo && g._alvo._faPos) g._alvo._faPos(); }); }, 700);
+    setInterval(function(){
+      const f = fase(); if(f !== faseAtual){ const antes = faseAtual; faseAtual = f; trocaFase(antes); }
+      if(emNatal()){ poeNeve(); poeGuirlanda(); poeGorros(); poeSino(); poeFaixa(); }
+      poeEngrenagem(); poeConta(); poeBotaoFogos(); $$('.fa-gorro').forEach(function(g){ if(g._alvo && g._alvo._faPos) g._alvo._faPos(); }); }, 700);
   }
 
-  window.FimDeAno = { guirlanda: guirlanda, luzes: luzes, neve: neve, fogos: fogos, gorro: GORRO, soltarFogos: soltarFogos, presente: presente, meu2026: meu2026, resolucoes: resolucoes, estrelas: estrelas, calendario: calendario };
+  window.FimDeAno = { guirlanda: guirlanda, luzes: luzes, neve: neve, fogos: fogos, gorro: GORRO, soltarFogos: soltarFogos, presente: presente, meu2026: meu2026, resolucoes: resolucoes, estrelas: estrelas, calendario: calendario, caixinha: function(){ caixinha(true); } };
 
-  // só administradores, nesta prévia
+  // liga para quem entrou na plataforma, nos dias do Natal e do Ano Novo; a prévia, só para administradores com ?fimdeano=
   const espera = setInterval(function(){
-    try{ if(window.Auth && window.Auth.getUser && window.Auth.getUser()){ clearInterval(espera); if(window.Auth.isAdmin && window.Auth.isAdmin()) iniciar(); } }catch(_){ }
+    try{
+      const A = window.Auth; if(!(A && A.getUser && A.getUser())) return;
+      clearInterval(espera);
+      PREVIA = /[?&]fimdeano=/.test(location.search) && !!(A.isAdmin && A.isAdmin());
+      if(PREVIA || fase()) iniciar();
+    }catch(_){ }
   }, 400);
 })();
