@@ -135,7 +135,7 @@
     '.fa-cal-cx.hoje{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent),0 0 22px -4px color-mix(in srgb,var(--accent) 55%,transparent)}',
     '.fa-cal-cx.aberta{background:color-mix(in srgb,var(--accent) 7%,var(--bg-elev))}',
     '.fa-cal-cx.fechada{opacity:.45;cursor:default}.fa-cal-cx.fechada .fa-cal-i{color:var(--text-mute);width:18px;height:18px}',
-    '.fa-cal-volta{background:none;border:0;padding:0;margin:0 0 1.2rem;color:var(--accent);font:inherit;font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;cursor:pointer}',
+    '.fa-cal-volta{display:block;background:none;border:0;padding:0;margin:0 0 1.2rem;color:var(--accent);font:inherit;font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;cursor:pointer}',
     '.fa-cal-txt{margin:0 0 1rem;font-size:1rem;line-height:1.75;color:var(--text)}',
     '.fa-cal-tag{display:inline-block;font-size:.7rem;letter-spacing:.08em;color:var(--text-mute);border:1px solid var(--border);border-radius:3px;padding:.25rem .6rem}',
     '.fa-cal-q{margin-top:1.6rem;padding:1.2rem 1.3rem;background:var(--bg-elev);border:1px solid var(--border);border-radius:4px}',
