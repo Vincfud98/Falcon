@@ -14,9 +14,9 @@
 
   const CSS = [
     /* guirlanda na barra do alto */
-    '.fa-guir{position:absolute;left:0;right:0;top:calc(100% - 13px);height:40px;pointer-events:none;z-index:3;opacity:0;transform:translateY(-6px);transition:opacity .6s,transform .8s cubic-bezier(.22,1,.36,1)}',
+    '.fa-guir{position:absolute;left:0;right:0;top:calc(100% - 13px);height:60px;pointer-events:none;z-index:3;opacity:0;transform:translateY(-6px);transition:opacity .6s,transform .8s cubic-bezier(.22,1,.36,1)}',
     'html[data-fa-natal="on"] .fa-guir{opacity:1;transform:none}',
-    '.fa-guir canvas{position:absolute;left:0;top:0}',
+    '.fa-guir canvas{position:absolute;left:0;top:0}.fa-sw{position:absolute;top:0;height:100%}.fa-sw>div{position:absolute;inset:0}.fa-lacos{z-index:2}',
     '.fa-luz{position:absolute;width:3.2px;height:3.2px;margin:-1.6px 0 0 -1.6px;border-radius:50%;background:#fff6e2;box-shadow:0 0 3px 1px rgba(255,238,200,.95),0 0 11px 3px rgba(255,214,150,.32);animation:faLuz var(--t,5s) ease-in-out var(--d,0s) infinite}',
     '.fa-luz.o{background:#ffd98c;box-shadow:0 0 3px 1px rgba(255,208,120,.95),0 0 11px 3px rgba(236,178,84,.34)}',
     '.fa-luz.c::before,.fa-luz.c::after{content:"";position:absolute;left:50%;top:50%;width:13px;height:1px;margin:-.5px 0 0 -6.5px;background:linear-gradient(90deg,transparent,rgba(255,246,226,.95),transparent);opacity:0;animation:faCint var(--t,5s) ease-in-out var(--d,0s) infinite}',
@@ -109,43 +109,42 @@
     + '<path class="fa-gv" d="M5 26 C8 12 20 2 33 8 C29 11 27 16 26 26 Z" fill="url(#faGv)"/><path class="fa-gl" d="M13 10 C18 6 25 5 30 7" stroke="rgba(255,255,255,.2)" stroke-width="1.2" fill="none"/>'
     + '<rect x="3" y="23" width="26" height="7.5" rx="3.7" fill="url(#faGb)"/><circle cx="34" cy="8" r="4.2" fill="url(#faGb)"/></svg>';
 
-  // guirlanda de pinheiro: agulhas em camadas (das escuras atrás às claras na frente), um cordão de contas douradas,
-  // laços de veludo nas emendas e uma bola no meio de cada festão; devolve onde ficam as luzinhas
-  function guirlanda(cv, W, Hc){
-    const dpr = window.devicePixelRatio || 1; cv.width = Math.round(W * dpr); cv.height = Math.round(Hc * dpr); cv.style.width = W + 'px'; cv.style.height = Hc + 'px';
-    const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, Hc);
-    const n = Math.max(2, Math.round(W / 210)), w = W / n, sag = Math.min(16, Hc * .4), y0 = 9;   // festão pendurado (dono 19/12: "arquinho maior", presa no mesmo lugar)
-    let semente = 11; const rnd = function(){ semente = (semente * 16807) % 2147483647; return semente / 2147483647; };
-    const pt = function(i, t, extra){ return { x: i * w + w * t, y: y0 + 4 * (sag + (extra || 0)) * t * (1 - t) }; };
-    // cordão de contas, mais baixo que o pinheiro
+  // guirlanda de pinheiro, um festão por vez: agulhas em camadas (das escuras atrás às claras na frente), um cordão de
+  // contas douradas e uma bola no meio. Cada festão tem a sua semente: redesenhado com outra curva (quando o mouse
+  // empurra), as agulhas são as mesmas e só acompanham a curva.
+  const FESTAO_Y0 = 9;
+  function sorteio(sem){ let s = sem; return function(){ s = (s * 16807) % 2147483647; return s / 2147483647; }; }
+  function festao(c, ox, w, s, i){
+    const rnd = sorteio(11 + i * 7919), y0 = FESTAO_Y0;
+    const pt = function(t, extra){ return { x: ox + w * t, y: y0 + 4 * (s + (extra || 0)) * t * (1 - t) }; };
     c.fillStyle = 'rgba(216,189,147,.85)';
-    for(let i = 0; i < n; i++) for(let t = .04; t < .97; t += .021){ const p = pt(i, t, 3); c.beginPath(); c.arc(p.x, p.y + 5, .9, 0, 6.29); c.fill(); }
+    for(let t = .04; t < .97; t += .021){ const p = pt(t, 3); c.beginPath(); c.arc(p.x, p.y + 5, .9, 0, 6.29); c.fill(); }
     const verdes = ['#14301f', '#1a3a27', '#21452f', '#285237', '#2f5f40', '#386e4a', '#447c55', '#548b62'];
     c.lineCap = 'round';
     verdes.forEach(function(cor, L){
       c.strokeStyle = cor; c.lineWidth = L < 3 ? 1.25 : 1; c.beginPath();
-      for(let i = 0; i < n; i++) for(let t = 0; t <= 1.0001; t += .0055){
-        const p = pt(i, t), esp = 1 - Math.pow(Math.abs(t - .5) * 2, 3) * .3;
+      for(let t = 0; t <= 1.0001; t += .0055){
+        const p = pt(t), esp = 1 - Math.pow(Math.abs(t - .5) * 2, 3) * .3;
         for(let k = 0; k < 2; k++){
-          const a = rnd() * 6.283, len = (3 + rnd() * 5) * esp, ox = (rnd() - .5) * 5 * esp, oy = (rnd() - .5) * 6 * esp;
-          c.moveTo(p.x + ox, p.y + oy); c.lineTo(p.x + ox + Math.cos(a) * len, p.y + oy + Math.sin(a) * len * .75);
+          const a = rnd() * 6.283, len = (3 + rnd() * 5) * esp, dx = (rnd() - .5) * 5 * esp, dy = (rnd() - .5) * 6 * esp;
+          c.moveTo(p.x + dx, p.y + dy); c.lineTo(p.x + dx + Math.cos(a) * len, p.y + dy + Math.sin(a) * len * .75);
         }
       }
       c.stroke();
     });
-    // geada leve nas pontas de cima
-    c.fillStyle = 'rgba(255,255,255,.28)';
-    for(let i = 0; i < n; i++) for(let t = .02; t < .98; t += .02){ const p = pt(i, t); c.fillRect(p.x + (rnd() - .5) * 8, p.y - 3 - rnd() * 3, .9, .9); }
-    // bolas no meio de cada festão
-    for(let i = 0; i < n; i++){
-      const p = pt(i, .5), ouro = i % 2 === 0, cor = ouro ? ['#fbe8c0', '#c39a5c', '#6e4f25'] : ['#e48a98', '#8e2433', '#3a0a13'], r = 4.3, by = p.y + 3.5;
-      const g = c.createRadialGradient(p.x - 1.8, by - 2, .4, p.x, by, r); g.addColorStop(0, cor[0]); g.addColorStop(.5, cor[1]); g.addColorStop(1, cor[2]);
-      c.fillStyle = g; c.beginPath(); c.arc(p.x, by, r, 0, 6.29); c.fill();
-      c.fillStyle = '#c8a97e'; c.fillRect(p.x - 1.4, by - r - 1.5, 2.8, 1.9);
-    }
-    // laços de veludo nas emendas
-    for(let i = 1; i < n; i++){
-      const x = i * w, y = y0 - 1; c.save(); c.translate(x, y); c.scale(.72, .72); c.translate(-x, -y); const g = c.createLinearGradient(x - 11, y - 7, x + 11, y + 9); g.addColorStop(0, '#c0303f'); g.addColorStop(1, '#5a0d1a');
+    c.fillStyle = 'rgba(255,255,255,.28)';   // geada leve por cima
+    for(let t = .02; t < .98; t += .02){ const p = pt(t); c.fillRect(p.x + (rnd() - .5) * 8, p.y - 3 - rnd() * 3, .9, .9); }
+    const p = pt(.5), cor = i % 2 === 0 ? ['#fbe8c0', '#c39a5c', '#6e4f25'] : ['#e48a98', '#8e2433', '#3a0a13'], r = 4.3, by = p.y + 3.5;
+    const g = c.createRadialGradient(p.x - 1.8, by - 2, .4, p.x, by, r); g.addColorStop(0, cor[0]); g.addColorStop(.5, cor[1]); g.addColorStop(1, cor[2]);
+    c.fillStyle = g; c.beginPath(); c.arc(p.x, by, r, 0, 6.29); c.fill();
+    c.fillStyle = '#c8a97e'; c.fillRect(p.x - 1.4, by - r - 1.5, 2.8, 1.9);
+  }
+  // laços de veludo nas emendas (onde a guirlanda fica presa; não se mexem)
+  function lacos(c, xs){
+    const y = FESTAO_Y0 - 1;
+    xs.forEach(function(x){
+      c.save(); c.translate(x, y); c.scale(.72, .72); c.translate(-x, -y);
+      const g = c.createLinearGradient(x - 11, y - 7, x + 11, y + 9); g.addColorStop(0, '#c0303f'); g.addColorStop(1, '#5a0d1a');
       c.fillStyle = g; c.beginPath();
       c.moveTo(x, y); c.bezierCurveTo(x - 13, y - 9, x - 14, y + 7, x, y + 1.5);
       c.moveTo(x, y); c.bezierCurveTo(x + 13, y - 9, x + 14, y + 7, x, y + 1.5); c.fill();
@@ -153,10 +152,26 @@
       c.beginPath(); c.moveTo(x + 1, y + 1); c.quadraticCurveTo(x + 4, y + 9, x + 7.5, y + 16); c.lineTo(x + 4, y + 15); c.quadraticCurveTo(x + 2, y + 8, x - 1, y + 2); c.fill();
       c.fillStyle = '#7a1424'; c.beginPath(); c.arc(x, y + .8, 2.5, 0, 6.29); c.fill();
       c.strokeStyle = 'rgba(255,215,215,.28)'; c.lineWidth = .7; c.beginPath(); c.moveTo(x - 9.5, y - 3); c.quadraticCurveTo(x - 6, y - 5.5, x - 2, y - 1); c.moveTo(x + 9.5, y - 3); c.quadraticCurveTo(x + 6, y - 5.5, x + 2, y - 1); c.stroke(); c.restore();
+    });
+  }
+  // luzinhas de um festão: onde ficam na curva (t), um pequeno desvio e o jeito de piscar
+  function luzesDoFestao(i){
+    const rnd = sorteio(5 + i * 104729), L = [];
+    for(let t = .05; t < .97; t += .07) L.push({ t: t, dx: (rnd() - .5) * 3, dy: (rnd() - .5) * 5, k: rnd() });
+    return L;
+  }
+  function tela(cv, W, Hc){
+    const dpr = window.devicePixelRatio || 1; cv.width = Math.round(W * dpr); cv.height = Math.round(Hc * dpr); cv.style.width = W + 'px'; cv.style.height = Hc + 'px';
+    const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, Hc); return c;
+  }
+  // a guirlanda inteira parada, num canvas só (tela animada das Novidades); devolve onde ficam as luzinhas
+  function guirlanda(cv, W, Hc){
+    const c = tela(cv, W, Hc), n = Math.max(2, Math.round(W / 210)), w = W / n, s = Math.min(24, Hc * .42), L = [], xs = [];
+    for(let i = 0; i < n; i++){
+      festao(c, i * w, w, s, i); if(i) xs.push(i * w);
+      luzesDoFestao(i).forEach(function(l){ L.push({ x: i * w + w * l.t + l.dx, y: FESTAO_Y0 + 4 * s * l.t * (1 - l.t) + l.dy, k: l.k }); });
     }
-    // luzinhas: um fio por festão, mais quente que colorido
-    const L = [];
-    for(let i = 0; i < n; i++) for(let t = .05; t < .97; t += .07){ const p = pt(i, t); L.push({ x: p.x + (rnd() - .5) * 3, y: p.y + (rnd() - .5) * 5, k: rnd() }); }
+    lacos(c, xs);
     return L;
   }
   function luzes(caixa, L, W){
@@ -230,13 +245,55 @@
   /* ---------- na plataforma ---------- */
   let ligado = false, nv = null;
   function aplicar(){ H.setAttribute('data-fa-natal', ler('natal', true) ? 'on' : 'off'); H.setAttribute('data-fa-neve', ler('neve', true) ? 'on' : 'off'); pintarControles(); }
+  // Na barra do alto, cada festão é um canvas. O mouse "empurra": chegando por baixo, o festão sobe até ficar acima
+  // do ponteiro e deixa ler e clicar o que está atrás; saindo, ele volta a pender com um balanço (mola).
+  const GUIR_ALT = 60, GUIR_SAG = 24, GUIR_PAD = 10;   // dono 19/12: "pode ser maior ainda" e "as guirlandas podem mexer"
+  let G = null, gmx = -1e4, gmy = -1e4, gAnim = 0;
+  function desenhaFestao(q){
+    const c = q.c; c.clearRect(0, 0, G.w + 2 * GUIR_PAD, GUIR_ALT);
+    festao(c, GUIR_PAD, G.w, q.s, q.i); q.d = q.s;
+    q.luzes.forEach(function(l){ l.el.style.top = (FESTAO_Y0 + 4 * q.s * l.t * (1 - l.t) + l.dy).toFixed(1) + 'px'; });
+  }
   function poeGuirlanda(){
     const tb = $('header.topbar'); if(!tb) return;
     let g = $('.fa-guir', tb);
-    if(!g){ g = document.createElement('div'); g.className = 'fa-guir'; g.setAttribute('aria-hidden', 'true'); g.innerHTML = '<canvas></canvas><div></div>'; tb.appendChild(g); }
-    const W = tb.clientWidth; if(g._w === W) return; g._w = W;
-    const L = guirlanda($('canvas', g), W, 40); luzes($('div', g), L, W);
+    if(!g){ g = document.createElement('div'); g.className = 'fa-guir'; g.setAttribute('aria-hidden', 'true'); tb.appendChild(g); }
+    const W = tb.clientWidth; if(G && G.g === g && G.W === W) return;
+    const n = Math.max(2, Math.round(W / 210)), w = W / n;
+    g.innerHTML = Array.from({ length: n }, function(_, i){ return '<div class="fa-sw" style="left:' + (i * w - GUIR_PAD).toFixed(1) + 'px;width:' + (w + 2 * GUIR_PAD).toFixed(1) + 'px"><canvas></canvas><div></div></div>'; }).join('') + '<canvas class="fa-lacos"></canvas>';
+    G = { g: g, W: W, w: w, sw: [] };
+    $$('.fa-sw', g).forEach(function(el, i){
+      const q = { i: i, s: GUIR_SAG, v: 0, d: -1, c: tela($('canvas', el), w + 2 * GUIR_PAD, GUIR_ALT), luzes: [] };
+      const caixa = $('div', el);
+      caixa.innerHTML = luzesDoFestao(i).map(function(l, k){
+        const x = GUIR_PAD + w * l.t + l.dx, cls = 'fa-luz' + (l.k > .8 ? ' o' : '') + (k % 9 === 4 ? ' c' : '');
+        return '<i class="' + cls + '" style="left:' + x.toFixed(1) + 'px;--t:' + (4.6 + l.k * 1.8).toFixed(2) + 's;--d:-' + (((i * w + x) / W) * 5.2 + l.k * .7).toFixed(2) + 's"></i>';
+      }).join('');
+      q.luzes = luzesDoFestao(i).map(function(l, k){ return { t: l.t, dy: l.dy, el: caixa.children[k] }; });
+      desenhaFestao(q); G.sw.push(q);
+    });
+    lacos(tela($('.fa-lacos', g), W, GUIR_ALT), Array.from({ length: n - 1 }, function(_, i){ return (i + 1) * w; }));
   }
+  function empurra(){
+    gAnim = 0;
+    if(!G || !vivo(G.g) || H.getAttribute('data-fa-natal') !== 'on') return;
+    const r = G.g.getBoundingClientRect(); let mexe = false;
+    G.sw.forEach(function(q, i){
+      let alvo = GUIR_SAG;
+      const lx = gmx - r.left - i * G.w, ly = gmy - r.top;
+      if(lx > -4 && lx < G.w + 4 && ly > -10 && ly < FESTAO_Y0 + GUIR_SAG + 34){
+        const t = Math.min(.97, Math.max(.03, lx / G.w));
+        alvo = Math.max(1.5, Math.min(GUIR_SAG, (ly - FESTAO_Y0 - 18) / (4 * t * (1 - t))));   // o ponto mais baixo fica ~18 px acima do ponteiro
+      }
+      q.v += (alvo - q.s) * .14; q.v *= .74; q.s += q.v;   // mola: sobe rápido, volta balançando
+      if(Math.abs(q.s - q.d) > .25) desenhaFestao(q);
+      if(Math.abs(q.v) > .03 || Math.abs(alvo - q.s) > .1) mexe = true;
+    });
+    if(mexe) acordaGuirlanda();
+  }
+  function acordaGuirlanda(){ if(!gAnim) gAnim = requestAnimationFrame(empurra); }
+  function segueMouse(ev){ gmx = ev.clientX; gmy = ev.clientY; acordaGuirlanda(); }
+  function soltaMouse(){ gmx = gmy = -1e4; acordaGuirlanda(); }
   function poeGorros(){
     const lg = $('#tbBrand .tb-brand-logo'); if(lg && !$('.fa-gorro', lg)) lg.insertAdjacentHTML('beforeend', GORRO);
     // fotos dos professores: o gorro fica no pai (a foto costuma cortar o que passa da borda redonda)
@@ -468,6 +525,13 @@
     });
   }
 
+  // prévia do aniversário (aniversario.js; ideia do dono 19/12, estreia com a Andrea em 21/12)
+  function aniversario(){
+    const abre = function(){ window.Aniversario.mostrar({ previa: true }); };
+    if(window.Aniversario){ abre(); return; }
+    const s = document.createElement('script'); s.src = 'aniversario.js?v=1'; s.onload = abre; document.body.appendChild(s);
+  }
+
   /* ---------- painel da prévia ---------- */
   function painel(){
     if($('.fa-painel')) return;
@@ -475,7 +539,7 @@
     p.innerHTML = '<b title="Recolher">Prévia de fim de ano · só admins</b>'
       + '<button type="button" data-fa-p="natal">Enfeites de Natal</button><button type="button" data-fa-p="neve">Neve no fundo</button>'
       + '<button type="button" data-fa-a="nov20">Novidade de Natal</button><button type="button" data-fa-a="nov21">Novidade de Ano Novo</button>'
-      + '<button type="button" data-fa-a="presente">Presente de Natal</button><button type="button" data-fa-a="fogos">Soltar fogos</button><button type="button" data-fa-a="wrap">O meu 2026</button>'
+      + '<button type="button" data-fa-a="aniv">Aniversário</button><button type="button" data-fa-a="presente">Presente de Natal</button><button type="button" data-fa-a="fogos">Soltar fogos</button><button type="button" data-fa-a="wrap">O meu 2026</button>'
       + '<button type="button" data-fa-a="res">Resoluções (janeiro)</button><button type="button" data-fa-a="resfim">Resoluções (dezembro de 2027)</button>';
     document.body.appendChild(p);
     p.addEventListener('click', function(ev){
@@ -483,6 +547,7 @@
       const t = ev.target.closest('[data-fa-p]'); if(t){ const k = t.getAttribute('data-fa-p'); gravar(k, !ler(k, true)); aplicar(); return; }
       const a = ev.target.closest('[data-fa-a]'); if(!a) return; const q = a.getAttribute('data-fa-a');
       if(q === 'nov20' || q === 'nov21') location.hash = '#/novidades?previa=' + q.slice(3);
+      else if(q === 'aniv') aniversario();
       else if(q === 'presente') presente(); else if(q === 'fogos') soltarFogos(); else if(q === 'wrap') meu2026(); else if(q === 'res') resolucoes(); else if(q === 'resfim') resolucoes('fim');
     });
   }
@@ -492,6 +557,10 @@
     const st = document.createElement('style'); st.id = 'faCss'; st.textContent = CSS; document.head.appendChild(st);
     aplicar(); poeNeve(); poeGuirlanda(); poeGorros(); poeEngrenagem(); poeBotaoFogos(); painel();
     addEventListener('resize', function(){ poeGuirlanda(); });
+    document.addEventListener('pointermove', segueMouse, { passive: true });
+    document.addEventListener('pointerdown', segueMouse, { passive: true });
+    document.addEventListener('pointerup', function(ev){ if(ev.pointerType !== 'mouse') setTimeout(soltaMouse, 700); }, { passive: true });   // no toque: sobe e volta
+    document.documentElement.addEventListener('mouseleave', soltaMouse);
     document.addEventListener('click', function(ev){ if(ev.target.closest('.nvt-fa-gift')) presente(); });
     setInterval(function(){ poeGuirlanda(); poeGorros(); poeConta(); poeBotaoFogos(); mascara(); $$('.fa-gorro').forEach(function(g){ if(g._alvo && g._alvo._faPos) g._alvo._faPos(); }); }, 700);
   }
