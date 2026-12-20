@@ -102,7 +102,7 @@
     op = op || {};
     if($('.an-fundo')) return;
     if(!$('#anCss')){ const st = document.createElement('style'); st.id = 'anCss'; st.textContent = CSS; document.head.appendChild(st); }
-    const nome = op.nome != null ? op.nome : primeiroNome(window.Auth && Auth.getUser && Auth.getUser());
+    const nome = op.nome != null ? op.nome : primeiroNome(window.Auth && window.Auth.getUser && window.Auth.getUser());
     const f = document.createElement('div'); f.className = 'an-fundo'; f.setAttribute('role', 'dialog'); f.setAttribute('aria-modal', 'true'); f.setAttribute('aria-label', 'Feliz aniversário');
     f.innerHTML = '<div class="an-baloes"></div><canvas class="an-conf"></canvas>'
       + '<div class="an-card"><button class="modal-close an-x" type="button" data-an="x" aria-label="Fechar">×</button>' + BOLO
@@ -135,7 +135,7 @@
   }
   function verificar(){
     try{
-      const u = window.Auth && Auth.getUser && Auth.getUser(); if(!u || !u.nascimento) return false;
+      const u = window.Auth && window.Auth.getUser && window.Auth.getUser(); if(!u || !u.nascimento) return false;
       if(typeof Visitante !== 'undefined' && Visitante.ativo && Visitante.ativo()) return false;
       if(!ehHoje(u.nascimento)) return false;
       const chave = 'fa_aniv_' + new Date().getFullYear();
