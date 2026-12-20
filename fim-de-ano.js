@@ -101,6 +101,36 @@
     '.fa-res-ok{display:none;border:1px solid var(--green-border,rgba(93,212,159,.35));background:var(--green-lo,rgba(93,212,159,.1));border-radius:3px;padding:.8rem 1rem;font-size:.88rem;color:var(--text);line-height:1.55;margin-bottom:1rem}.fa-res-ok.on{display:block}',
     '.fa-res-chk{display:flex;align-items:center;gap:.7rem;padding:.65rem 0;border-bottom:1px solid var(--border);font-size:.95rem}.fa-res-chk input{width:18px;height:18px;accent-color:var(--accent)}.fa-res-chk.feito span{text-decoration:line-through;color:var(--text-dim)}',
     '.fa-mod-pe{display:flex;justify-content:flex-end;gap:.6rem;flex-wrap:wrap}',
+    /* Natal na história diplomática: faixa no Início e o calendário */
+    '.fa-calbar{display:flex;align-items:center;gap:1rem;width:100%;margin:0 0 1.4rem;padding:.85rem 1.1rem;background:linear-gradient(100deg,color-mix(in srgb,#8e2433 14%,var(--bg-card)),var(--bg-card) 55%);border:1px solid var(--accent-border);border-radius:4px;color:var(--text);text-align:left;cursor:pointer;font:inherit;transition:border-color .2s,transform .2s}',
+    '.fa-calbar:hover{border-color:var(--accent);transform:translateY(-1px)}',
+    '.fa-calbar-i{width:34px;height:34px;flex:none;color:var(--accent)}.fa-calbar-i svg{width:100%;height:100%}',
+    '.fa-calbar-c{flex:1;display:flex;flex-direction:column;gap:.2rem}.fa-calbar-c .s-label{margin:0}.fa-calbar-txt{font-size:.92rem;color:var(--text-dim)}',
+    '.fa-calbar-a{flex:none;font-size:.68rem;letter-spacing:.16em;text-transform:uppercase;color:var(--accent);border:1px solid var(--accent-border);border-radius:3px;padding:.45rem .9rem}',
+    '.fa-cal-fundo{position:fixed;inset:0;z-index:1700;background:rgba(5,6,8,.72);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);display:grid;place-items:center;padding:20px;opacity:0;transition:opacity .35s}',
+    'html[data-theme="light"] .fa-cal-fundo{background:rgba(26,26,26,.4)}.fa-cal-fundo.on{opacity:1}',
+    '.fa-cal{position:relative;width:min(760px,100%);max-height:88vh;overflow:auto;background:var(--bg-card);border:1px solid var(--accent-border);border-radius:4px;box-shadow:0 30px 90px rgba(0,0,0,.5);padding:2rem 2.2rem 2.2rem;transform:translateY(14px);transition:transform .5s cubic-bezier(.22,1,.36,1)}',
+    '.fa-cal-fundo.on .fa-cal{transform:none}.fa-cal-x{position:absolute;top:.8rem;right:.8rem}',
+    '.fa-cal h2{font-family:var(--serif);font-weight:500;font-size:2rem;line-height:1.12;margin:.4rem 0 .6rem;color:var(--text)}',
+    '.fa-cal-sub{margin:0 0 1.4rem;color:var(--text-dim);font-size:.92rem;line-height:1.6}',
+    '.fa-cal-grade{display:grid;grid-template-columns:repeat(6,1fr);gap:.7rem}',
+    '@media (max-width:640px){.fa-cal-grade{grid-template-columns:repeat(3,1fr)}.fa-cal{padding:1.6rem 1.2rem}}',
+    '.fa-cal-cx{position:relative;aspect-ratio:1/1.1;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:.1rem;padding:.7rem .4rem .5rem;background:var(--bg-elev);border:1px solid var(--border);border-radius:4px;color:var(--text);cursor:pointer;font:inherit;transition:border-color .2s,transform .2s,box-shadow .2s}',
+    '.fa-cal-cx:not(:disabled):hover{border-color:var(--accent);transform:translateY(-2px)}',
+    '.fa-cal-n{font-family:var(--serif);font-size:1.9rem;line-height:1;color:var(--text)}.fa-cal-m{font-size:.6rem;letter-spacing:.18em;text-transform:uppercase;color:var(--text-mute)}',
+    '.fa-cal-i{width:30px;height:30px;margin-top:auto;color:var(--accent)}.fa-cal-i svg{width:100%;height:100%}',
+    '.fa-cal-t{margin-top:auto;font-size:.66rem;line-height:1.3;color:var(--text-dim);text-align:center}',
+    '.fa-cal-cx.hoje{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent),0 0 22px -4px color-mix(in srgb,var(--accent) 55%,transparent)}',
+    '.fa-cal-cx.aberta{background:color-mix(in srgb,var(--accent) 7%,var(--bg-elev))}',
+    '.fa-cal-cx.fechada{opacity:.45;cursor:default}.fa-cal-cx.fechada .fa-cal-i{color:var(--text-mute);width:18px;height:18px}',
+    '.fa-cal-volta{background:none;border:0;padding:0;margin:0 0 1.2rem;color:var(--accent);font:inherit;font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;cursor:pointer}',
+    '.fa-cal-txt{margin:0 0 1rem;font-size:1rem;line-height:1.75;color:var(--text)}',
+    '.fa-cal-tag{display:inline-block;font-size:.7rem;letter-spacing:.08em;color:var(--text-mute);border:1px solid var(--border);border-radius:3px;padding:.25rem .6rem}',
+    '.fa-cal-q{margin-top:1.6rem;padding:1.2rem 1.3rem;background:var(--bg-elev);border:1px solid var(--border);border-radius:4px}',
+    '.fa-cal-q p{margin:.5rem 0 1rem;font-size:.95rem;line-height:1.7;color:var(--text)}',
+    '.fa-cal-bt{display:flex;gap:.6rem}.fa-cal-q.feita .fa-cal-bt button{pointer-events:none}',
+    '.fa-cal-q.acertou .escolha{border-color:#5dd49f;color:#5dd49f}.fa-cal-q.errou .escolha{border-color:#e07a7a;color:#e07a7a}',
+    '.fa-cal-res{margin-top:1rem;font-size:.92rem;line-height:1.65;color:var(--text-dim)}.fa-cal-res b{color:var(--text)}',
     /* presente de Natal com cupom */
     '.fa-pr .modal{max-width:460px;text-align:center}.fa-pr .modal-body{padding-top:.4rem}',
     '.fa-pr-palco{position:relative;height:270px;display:flex;align-items:flex-end;justify-content:center;margin-bottom:.6rem}',
@@ -548,6 +578,132 @@
     const s = document.createElement('script'); s.src = 'aniversario.js?v=3'; s.onload = abre; document.body.appendChild(s);
   }
 
+  /* ---------- Natal na história diplomática: uma caixinha por dia, de 20 a 31/12 (ideia aprovada pelo dono 19/12) ----------
+     Cada caixinha: um fato que aconteceu naquele dia e uma questão de prova (CEBRASPE, do nosso banco) sobre o assunto.
+     O "Por quê" é nosso (os itens escolhidos não têm comentário no banco). */
+  const CAL = [
+    { d: 20, data: '20 de dezembro de 1999', tit: 'Macau volta à China', mat: 'Política Internacional',
+      txt: 'À meia-noite de 20 de dezembro de 1999, Portugal entregou a administração de Macau à China. Terminavam mais de quatro séculos de presença portuguesa no território, iniciada em meados do século XVI. Macau virou uma região administrativa especial, com leis e moeda próprias, no modelo "um país, dois sistemas", o mesmo aplicado a Hong Kong dois anos antes. A data costuma ser lembrada como o fim da era colonial europeia na Ásia.',
+      q: { id: 5827, cod: '[#18-2/2012]', gab: 'E', item: 'A recuperação do exercício da soberania chinesa sobre Macau gerou um impasse diplomático entre Brasil e China, em razão de o governo brasileiro ter reconhecido Macau como Estado independente.',
+        pq: 'O Brasil nunca reconheceu Macau como Estado independente: acompanhou a transferência e segue a política de uma só China. Não houve impasse diplomático.' } },
+    { d: 21, data: '21 de dezembro de 1965', tit: 'Uma convenção contra a discriminação racial', mat: 'Direito Internacional Público',
+      txt: 'Em 21 de dezembro de 1965, a Assembleia Geral da ONU adotou a Convenção Internacional sobre a Eliminação de Todas as Formas de Discriminação Racial. Foi o primeiro dos grandes tratados de direitos humanos das Nações Unidas e criou um comitê para acompanhar o que cada Estado faz para cumpri-lo. O Brasil a ratificou poucos anos depois. Diferente de uma declaração, uma convenção obriga quem a ratifica.',
+      q: { id: 5816, cod: '[#179/2026]', gab: 'E', item: 'A Declaração e o Plano de Ação de Durban, adotados pela III Conferência Mundial contra o Racismo, realizada em 2001, na África do Sul, constitui tratado vinculante de direitos humanos, que estabeleceu obrigações legais para os Estados signatários no combate ao racismo, à discriminação racial, à xenofobia e às intolerâncias correlatas, além de ter servido de base para iniciativas como a criação do Fórum Permanente das Nações Unidas sobre Afrodescendentes.',
+        pq: 'A Declaração e o Programa de Ação de Durban são um compromisso político, sem força de tratado: não criam obrigações jurídicas para os Estados. A convenção de 1965, sim, obriga quem a ratificou.' } },
+    { d: 22, data: '22 de dezembro de 1989', tit: 'O Portão de Brandemburgo se abre', mat: 'História Mundial',
+      txt: 'Seis semanas depois da queda do Muro de Berlim, em 22 de dezembro de 1989, o Portão de Brandemburgo foi reaberto. O chanceler da Alemanha Ocidental, Helmut Kohl, atravessou-o para encontrar o primeiro-ministro da Alemanha Oriental, Hans Modrow, diante de uma multidão. Menos de um ano depois, em 3 de outubro de 1990, as duas Alemanhas se reunificaram.',
+      q: { id: 3844, cod: '[#79/2025]', gab: 'C', item: 'A queda de seus satélites europeus a partir do final dos anos 1980 e a difícil aceitação por Moscou da reunificação alemã contribuíram para incrementar o colapso da então União Soviética como superpotência internacional.',
+        pq: 'A perda dos aliados do Leste Europeu a partir de 1989 e a reunificação alemã, aceita a contragosto por Moscou, aceleraram o fim da União Soviética como superpotência.' } },
+    { d: 23, data: '23 de dezembro de 1913', tit: 'Nasce o Federal Reserve', mat: 'Economia',
+      txt: 'Em 23 de dezembro de 1913, o presidente Woodrow Wilson assinou a lei que criou o Federal Reserve, o banco central dos Estados Unidos. A ideia ganhou força depois do Pânico de 1907, quando banqueiros privados tiveram de socorrer o sistema. O Fed nasceu para ser o emprestador de última instância: dar dinheiro aos bancos numa crise, para que o pânico não vire uma quebradeira.',
+      q: { id: 4773, cod: '[#69-4/2017]', gab: 'E', item: 'As funções do Federal Reserve System (FED) dos Estados Unidos da América incluem a de emprestador de última instância, utilizada para enfrentar danos causados por crises financeiras severas. Exercida pelo FED no enfrentamento da crise de 1929, essa função não foi adotada no trato da crise financeira de 2008, que, por isso, teve sua dimensão sistêmica ampliada.',
+        pq: 'É o contrário. Em 1929, o Fed não agiu como emprestador de última instância e deixou milhares de bancos quebrarem, o que aprofundou a Depressão. Em 2008, agiu com força: cortou os juros e pôs dinheiro no sistema em larga escala.' } },
+    { d: 24, data: '24 de dezembro de 1814', tit: 'Paz assinada na véspera de Natal', mat: 'História Mundial',
+      txt: 'Na véspera de Natal de 1814, americanos e britânicos assinaram em Gante, na atual Bélgica, o tratado que encerrou a Guerra de 1812. Ninguém ganhou território: tudo voltou a ser como antes da guerra. Como a notícia atravessava o Atlântico de navio, ainda houve uma grande batalha depois da paz assinada, em Nova Orleans, em janeiro de 1815. Cem anos depois, na mesma noite, soldados inimigos fariam outra pausa: é a caixinha de amanhã.',
+      q: { id: 2892, cod: '[#56-1/2022]', gab: 'E', item: 'A Guerra de 1812 foi um dos fatores de fortalecimento do nacionalismo norte-americano nos anos seguintes, reunindo, com grande apoio popular, os interesses da opinião pública aos dos políticos diante das disputas contra a Inglaterra.',
+        pq: 'O fim da guerra trouxe, sim, uma onda de nacionalismo. Mas o conflito dividiu o país: a declaração de guerra passou por pouco no Congresso, e a Nova Inglaterra resistiu a ela. Não houve essa união da opinião pública com os políticos.' } },
+    { d: 25, data: '25 de dezembro de 1914', tit: 'A trégua de Natal', mat: 'História Mundial',
+      txt: 'No primeiro Natal da Primeira Guerra Mundial, em vários trechos da frente ocidental, soldados britânicos e alemães saíram das trincheiras sem ordem de ninguém. Cantaram, trocaram cigarros e chocolate, enterraram os seus mortos e, em alguns lugares, jogaram futebol na terra de ninguém. A trégua não se repetiu nos anos seguintes: os comandos proibiram. Feliz Natal, de toda a equipe da Falcon.',
+      q: { id: 5439, cod: '[#54-3/2018]', gab: 'E', item: 'Aliado comercial das principais potências beligerantes, o Brasil declarou neutralidade na Primeira Guerra Mundial e enfrentou represálias impostas pelos ingleses às nações que mantiveram relações comerciais com a Alemanha. O país manteve essa posição até o final do conflito, a despeito da pressão exercida pelo governo dos Estados Unidos da América para o estabelecimento de um bloco americano contrário aos germânicos.',
+        pq: 'O Brasil não ficou neutro até o fim. Depois do afundamento de navios brasileiros por submarinos alemães, declarou guerra à Alemanha em outubro de 1917.' } },
+    { d: 26, data: '26 de dezembro de 1991', tit: 'O fim da União Soviética', mat: 'História Mundial',
+      txt: 'Na noite de 25 de dezembro de 1991, Mikhail Gorbachev renunciou em um pronunciamento na televisão, e a bandeira vermelha desceu do Kremlin. No dia seguinte, o Soviete das Repúblicas declarou que a União Soviética deixava de existir. As quinze repúblicas viraram Estados independentes, e a Rússia ficou com a cadeira permanente no Conselho de Segurança.',
+      q: { id: 6260, cod: '[#55-1/2007]', gab: 'E', item: 'A experiência atualmente vivida pela China não difere, em seus aspectos estruturais e definidores, daquela conduzida por Gorbachev na extinta URSS, ou seja, faz-se a adequação entre a abertura econômica e a liberalização política do regime.',
+        pq: 'A China abriu a economia sem abrir a política: o Partido Comunista manteve o controle do regime. Gorbachev juntou a reforma econômica (perestroika) com a abertura política (glasnost).' } },
+    { d: 27, data: '27 de dezembro de 1945', tit: 'FMI e Banco Mundial passam a existir', mat: 'Economia',
+      txt: 'Os acordos foram negociados em Bretton Woods, nos Estados Unidos, em julho de 1944, por 44 países, entre eles o Brasil. Mas o Fundo Monetário Internacional e o Banco Internacional para Reconstrução e Desenvolvimento só passaram a existir de fato em 27 de dezembro de 1945, quando países suficientes assinaram os seus convênios constitutivos. O FMI cuidaria do câmbio e das crises de balanço de pagamentos; o BIRD, da reconstrução e do desenvolvimento.',
+      q: { id: 3782, cod: '[#70-1/2010]', gab: 'E', item: 'O FMI e o BIRD emanaram da Carta de Havana (1947). Por sua vez, o GATT foi criado pelo Acordo de Bretton Woods (1944), tendo sido o Brasil um dos 23 signatários originais.',
+        pq: 'Está trocado. O FMI e o BIRD nasceram em Bretton Woods (1944). O GATT é de 1947, assinado em Genebra, e a Carta de Havana, que criaria a Organização Internacional do Comércio, nunca entrou em vigor.' } },
+    { d: 28, data: '28 de dezembro de 1836', tit: 'A Espanha reconhece o México', mat: 'História do Brasil',
+      txt: 'O México se declarou independente em 1821, mas a Espanha só o reconheceu em 28 de dezembro de 1836, pelo Tratado de Santa María-Calatrava, assinado em Madri. O reconhecimento pela antiga metrópole era a peça mais difícil para os novos Estados americanos. O Brasil teve o seu em 1825, com a mediação britânica e o pagamento de uma indenização a Portugal.',
+      q: { id: 2004, cod: '[#43-2/2011]', gab: 'E', item: 'O reconhecimento da independência brasileira pela Inglaterra ocorreu quase simultaneamente à decisão dos Estados Unidos da América (EUA) de reconhecer o nascimento do Estado brasileiro sob a liderança do antigo príncipe regente português; em ambos os casos, condicionou-se o reconhecimento à abertura do mercado brasileiro ao comércio internacional.',
+        pq: 'Os Estados Unidos reconheceram o Brasil em 1824, sem exigir contrapartida comercial. A Inglaterra só o fez depois do reconhecimento português, em 1825, e garantiu os seus privilégios comerciais em tratado próprio, mais tarde.' } },
+    { d: 29, data: '29 de dezembro de 1992', tit: 'Collor renuncia', mat: 'História do Brasil',
+      txt: 'Em 29 de dezembro de 1992, no dia em que o Senado começou a julgá-lo no processo de impeachment, Fernando Collor renunciou à Presidência. Não adiantou: o Senado seguiu com o julgamento e suspendeu os seus direitos políticos por oito anos. Itamar Franco, que já ocupava o cargo interinamente desde outubro, assumiu de vez. Collor tinha sido o primeiro presidente eleito pelo voto direto desde 1960.',
+      q: { id: 4950, cod: '[#59/2004]', gab: 'C', item: 'O breve governo de Fernando Collor, o primeiro eleito diretamente desde Jânio Quadros, foi marcado por um vertiginoso processo de ultra-liberalização da economia brasileira, um modelo de inserção internacional que, com menor ou igual intensidade, muitos outros países latino-americanos colocaram em prática nos anos 90 do século passado.',
+        pq: 'O governo Collor abriu a economia depressa: cortou as tarifas de importação e começou as privatizações, num movimento que boa parte da América Latina também fez nos anos 1990.' } },
+    { d: 30, data: '30 de dezembro de 1993', tit: 'A Santa Sé e Israel', mat: 'Direito Internacional Público',
+      txt: 'Em 30 de dezembro de 1993, a Santa Sé e o Estado de Israel assinaram em Jerusalém o Acordo Fundamental, que abriu caminho para relações diplomáticas plenas no ano seguinte. A Santa Sé é um caso único no direito internacional: tem personalidade jurídica própria, distinta da do Estado da Cidade do Vaticano, criado em 1929 pelos Tratados de Latrão.',
+      q: { id: 3390, cod: '[#52-1/2013]', gab: 'E', item: 'A questão romana e do pontificado somente seria resolvida em 1929, no Tratado de Locarno, em que se estabeleceu a criação do Estado do Vaticano.',
+        pq: 'Os tratados que resolveram a questão romana e criaram o Estado do Vaticano, em 1929, foram os de Latrão, assinados com a Itália. Os de Locarno (1925) trataram das fronteiras da Europa ocidental.' } },
+    { d: 31, data: '31 de dezembro de 1999', tit: 'O canal passa ao Panamá', mat: 'História Mundial',
+      txt: 'Ao meio-dia de 31 de dezembro de 1999, o Panamá assumiu o controle total do canal que corta o seu território, como previam os Tratados Torrijos-Carter, de 1977. Aberto em 1914, o canal foi construído e administrado pelos Estados Unidos, que em 1903 apoiaram a separação do Panamá da Colômbia para conseguir a obra. Amanhã começa 2027. Feliz Ano Novo!',
+      q: { id: 3565, cod: '[#57-2/2017]', gab: 'E', item: 'Para obter o controle do canal no istmo do Panamá, o governo norte-americano incentivou a conquista da independência do Panamá em relação à Costa Rica e obteve da Colômbia a desistência do litígio acerca das ilhas panamenhas no Caribe.',
+        pq: 'O Panamá se separou da Colômbia, e não da Costa Rica, em 1903, com o apoio dos Estados Unidos, que logo depois obtiveram o direito de construir e controlar o canal.' } }
+  ];
+  const CAIXA = '<svg viewBox="0 0 40 40" aria-hidden="true"><rect x="6" y="16" width="28" height="19" rx="2" fill="currentColor" opacity=".16" stroke="currentColor" stroke-width="1.3"/><rect x="4" y="11" width="32" height="7" rx="1.5" fill="currentColor" opacity=".22" stroke="currentColor" stroke-width="1.3"/>'
+    + '<path d="M20 11 V35" stroke="currentColor" stroke-width="1.3"/><path d="M20 11 C16 4 10 5 11 9 C12 12 17 11 20 11 C23 11 28 12 29 9 C30 5 24 4 20 11 Z" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>';
+  const CADEADO = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
+  function esc(t){ return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function diaDeHoje(){ const a = new Date(); return (a.getFullYear() === 2026 && a.getMonth() === 11) ? a.getDate() : (a.getFullYear() > 2026 ? 32 : 0); }
+  // na prévia (painel do admin) todas abrem, para conferir; para o aluno, só até o dia de hoje
+  function podeAbrir(d){ return !!$('.fa-painel') || d <= diaDeHoje(); }
+  function calendario(abrirDia){
+    if($('#faCal')) return;
+    const f = document.createElement('div'); f.id = 'faCal'; f.className = 'fa-cal-fundo';
+    f.innerHTML = '<div class="fa-cal" role="dialog" aria-modal="true" aria-label="Natal na história diplomática"><button class="modal-close fa-cal-x" type="button" aria-label="Fechar">×</button><div class="fa-cal-corpo"></div></div>';
+    document.body.appendChild(f);
+    const corpo = $('.fa-cal-corpo', f); let atual = null;
+    function grade(){
+      const hoje = diaDeHoje();
+      corpo.innerHTML = '<span class="s-label">Natal na história diplomática</span><h2>Uma caixinha por dia, até o Ano Novo</h2>'
+        + '<p class="fa-cal-sub">Cada uma guarda algo que aconteceu naquele dia e uma questão de prova sobre o assunto.' + ($('.fa-painel') ? ' Prévia: todas abertas para conferir.' : '') + '</p>'
+        + '<div class="fa-cal-grade">' + CAL.map(function(c){
+            const aberta = ler('cal' + c.d, false), pode = podeAbrir(c.d);
+            return '<button type="button" class="fa-cal-cx' + (aberta ? ' aberta' : '') + (c.d === hoje ? ' hoje' : '') + (pode ? '' : ' fechada') + '" data-d="' + c.d + '"' + (pode ? '' : ' disabled') + '>'
+              + '<span class="fa-cal-n">' + c.d + '</span><span class="fa-cal-m">dez</span>'
+              + (aberta ? '<span class="fa-cal-t">' + esc(c.tit) + '</span>' : '<span class="fa-cal-i">' + (pode ? CAIXA : CADEADO) + '</span>')
+              + '</button>';
+          }).join('') + '</div>';
+    }
+    function dia(d){
+      const c = CAL.find(function(x){ return x.d === d; }); if(!c) return; atual = c;
+      const nova = !ler('cal' + d, false); gravar('cal' + d, true);
+      corpo.innerHTML = '<button type="button" class="fa-cal-volta">Voltar ao calendário</button>'
+        + '<span class="s-label">' + esc(c.data) + '</span><h2>' + esc(c.tit) + '</h2><p class="fa-cal-txt">' + esc(c.txt) + '</p>'
+        + '<span class="fa-cal-tag">No edital: ' + esc(c.mat) + '</span>'
+        + '<div class="fa-cal-q"><span class="s-label">Questão de prova · CEBRASPE ' + esc(c.q.cod) + '</span><p>' + esc(c.q.item) + '</p>'
+        + '<div class="fa-cal-bt"><button type="button" class="btn-ghost" data-r="C">Certo</button><button type="button" class="btn-ghost" data-r="E">Errado</button></div><div class="fa-cal-res" hidden></div></div>';
+      if(nova){ const r = $('.fa-cal', f).getBoundingClientRect(); setTimeout(function(){ estrelas(r.left + r.width / 2, r.top + 70); }, 120); }
+      $('.fa-cal', f).scrollTop = 0;
+    }
+    function fecha(){ f.classList.remove('on'); document.removeEventListener('keydown', tecla, true); setTimeout(function(){ f.remove(); pintaFaixa(); }, 350); }
+    function tecla(ev){ if(ev.key === 'Escape'){ ev.stopPropagation(); fecha(); } }
+    document.addEventListener('keydown', tecla, true);
+    f.addEventListener('click', function(ev){
+      if(ev.target === f || ev.target.closest('.fa-cal-x')){ fecha(); return; }
+      if(ev.target.closest('.fa-cal-volta')){ grade(); return; }
+      const cx = ev.target.closest('.fa-cal-cx'); if(cx && !cx.disabled){ dia(+cx.getAttribute('data-d')); return; }
+      const r = ev.target.closest('.fa-cal-bt [data-r]');
+      if(r){
+        const qd = ev.target.closest('.fa-cal-q'); if(qd.classList.contains('feita')) return;
+        const c = atual, certo = r.getAttribute('data-r') === c.q.gab;
+        qd.classList.add('feita', certo ? 'acertou' : 'errou'); r.classList.add('escolha');
+        const res = $('.fa-cal-res', qd); res.hidden = false;
+        res.innerHTML = '<b>' + (certo ? 'Você acertou.' : 'Não foi dessa vez.') + '</b> Gabarito: ' + (c.q.gab === 'C' ? 'Certo' : 'Errado') + '. ' + esc(c.q.pq);
+        if(certo){ const b = r.getBoundingClientRect(); estrelas(b.left + b.width / 2, b.top + b.height / 2); }
+      }
+    });
+    if(abrirDia) dia(abrirDia); else grade();
+    requestAnimationFrame(function(){ f.classList.add('on'); });
+  }
+  // faixa no Início: a caixinha de hoje (some depois de 31/12)
+  function pintaFaixa(){
+    const fx = $('.fa-calbar'); if(!fx) return;
+    const hoje = diaDeHoje(), c = CAL.find(function(x){ return x.d === hoje; }), previa = !!$('.fa-painel');
+    let txt;
+    if(c) txt = ler('cal' + c.d, false) ? 'Você já abriu a caixinha de hoje. Amanhã tem outra.' : 'A caixinha de hoje, ' + c.d + ' de dezembro, está esperando por você.';
+    else if(hoje < 20) txt = 'Começa em 20 de dezembro: uma caixinha por dia, até o Ano Novo.' + (previa ? ' (Na prévia, já dá para abrir todas.)' : '');
+    else txt = 'As caixinhas de 2026 estão todas abertas. Até o próximo Natal!';
+    $('.fa-calbar-txt', fx).textContent = txt;
+  }
+  function poeFaixa(){
+    if(diaDeHoje() > 31 && !$('.fa-painel')) return;
+    const hero = $('.ini-page > .ini-hero'); if(!hero || $('.fa-calbar')) return;
+    hero.insertAdjacentHTML('afterend', '<button type="button" class="fa-calbar"><span class="fa-calbar-i">' + CAIXA + '</span><span class="fa-calbar-c"><span class="s-label">Natal na história diplomática</span><span class="fa-calbar-txt"></span></span><span class="fa-calbar-a">Abrir</span></button>');
+    pintaFaixa();
+  }
+
   /* ---------- sino com laço ---------- */
   const LACO = '<svg class="fa-laco" viewBox="0 0 24 20" aria-hidden="true"><path d="M12 9 C8 2 2 2 2 6 C2 10 8 10 12 9 Z" fill="#c23a46" stroke="#7a1622" stroke-width=".8"/>'
     + '<path d="M12 9 C16 2 22 2 22 6 C22 10 16 10 12 9 Z" fill="#c23a46" stroke="#7a1622" stroke-width=".8"/><path d="M11 9 L7 19 L9.5 17.5 L10.5 20 L12.5 10 Z" fill="#a52d39"/>'
@@ -597,7 +753,7 @@
     p.innerHTML = '<b title="Recolher">Prévia de fim de ano · só admins</b>'
       + '<button type="button" data-fa-p="natal">Enfeites de Natal</button><button type="button" data-fa-p="neve">Neve no fundo</button>'
       + '<button type="button" data-fa-a="nov20">Novidade de Natal</button><button type="button" data-fa-a="nov21">Novidade de Ano Novo</button>'
-      + '<button type="button" data-fa-a="estrelas">Estrelinhas do acerto</button><button type="button" data-fa-a="aniv">Aniversário</button><button type="button" data-fa-a="presente">Presente de Natal</button><button type="button" data-fa-a="fogos">Soltar fogos</button><button type="button" data-fa-a="wrap">O meu 2026</button>'
+      + '<button type="button" data-fa-a="cal">Natal na história diplomática</button><button type="button" data-fa-a="estrelas">Estrelinhas do acerto</button><button type="button" data-fa-a="aniv">Aniversário</button><button type="button" data-fa-a="presente">Presente de Natal</button><button type="button" data-fa-a="fogos">Soltar fogos</button><button type="button" data-fa-a="wrap">O meu 2026</button>'
       + '<button type="button" data-fa-a="res">Resoluções (janeiro)</button><button type="button" data-fa-a="resfim">Resoluções (dezembro de 2027)</button>';
     document.body.appendChild(p);
     p.addEventListener('click', function(ev){
@@ -605,6 +761,7 @@
       const t = ev.target.closest('[data-fa-p]'); if(t){ const k = t.getAttribute('data-fa-p'); gravar(k, !ler(k, true)); aplicar(); return; }
       const a = ev.target.closest('[data-fa-a]'); if(!a) return; const q = a.getAttribute('data-fa-a');
       if(q === 'nov20' || q === 'nov21') location.hash = '#/novidades?previa=' + q.slice(3);
+      else if(q === 'cal') calendario();
       else if(q === 'estrelas') estrelas(innerWidth / 2, innerHeight / 2);
       else if(q === 'aniv') aniversario();
       else if(q === 'presente') presente(); else if(q === 'fogos') soltarFogos(); else if(q === 'wrap') meu2026(); else if(q === 'res') resolucoes(); else if(q === 'resfim') resolucoes('fim');
@@ -620,11 +777,14 @@
     document.addEventListener('pointerdown', segueMouse, { passive: true });
     document.addEventListener('pointerup', function(ev){ if(ev.pointerType !== 'mouse') setTimeout(soltaMouse, 700); }, { passive: true });   // no toque: sobe e volta
     document.documentElement.addEventListener('mouseleave', soltaMouse);
-    document.addEventListener('click', function(ev){ if(ev.target.closest('.nvt-fa-gift')) presente(); });
-    setInterval(function(){ poeGuirlanda(); poeGorros(); poeSino(); poeConta(); poeBotaoFogos(); mascara(); $$('.fa-gorro').forEach(function(g){ if(g._alvo && g._alvo._faPos) g._alvo._faPos(); }); }, 700);
+    document.addEventListener('click', function(ev){
+      if(ev.target.closest('.nvt-fa-gift')) presente();
+      if(ev.target.closest('.fa-calbar')){ const h = diaDeHoje(); calendario(CAL.some(function(c){ return c.d === h; }) && !ler('cal' + h, false) ? h : 0); }
+    });
+    setInterval(function(){ poeGuirlanda(); poeGorros(); poeSino(); poeFaixa(); poeConta(); poeBotaoFogos(); mascara(); $$('.fa-gorro').forEach(function(g){ if(g._alvo && g._alvo._faPos) g._alvo._faPos(); }); }, 700);
   }
 
-  window.FimDeAno = { guirlanda: guirlanda, luzes: luzes, neve: neve, fogos: fogos, gorro: GORRO, soltarFogos: soltarFogos, presente: presente, meu2026: meu2026, resolucoes: resolucoes, estrelas: estrelas };
+  window.FimDeAno = { guirlanda: guirlanda, luzes: luzes, neve: neve, fogos: fogos, gorro: GORRO, soltarFogos: soltarFogos, presente: presente, meu2026: meu2026, resolucoes: resolucoes, estrelas: estrelas, calendario: calendario };
 
   // só administradores, nesta prévia
   const espera = setInterval(function(){
