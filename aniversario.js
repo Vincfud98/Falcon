@@ -133,16 +133,28 @@
     if(mes === 2 && dia === 29 && !bissexto(agora.getFullYear())) dia = 28;
     return agora.getMonth() + 1 === mes && agora.getDate() === dia;
   }
+  // a tela está livre? (sem o quadro das Novidades, prova em andamento, tour, outra janela ou tela de entrada)
+  function livre(){
+    const b = document.body;
+    if(b.classList.contains('nv-aberto') || b.dataset.simExam) return false;
+    if(window.TourFalcon && window.TourFalcon.aberto && window.TourFalcon.aberto()) return false;
+    if(document.querySelector('.modal-backdrop.active, .modal.open, .note-modal.open, .tf-camada')) return false;
+    return !/^#\/(login|nova-senha|conta)/.test(location.hash || '');
+  }
+  // Chamado pelo index.html depois da entrada. Abre uma vez por ano, por pessoa, neste aparelho.
   function verificar(){
     try{
+      if(window.__embedEstudio) return false;   // dentro do Estúdio a festa entraria na gravação
       const u = window.Auth && window.Auth.getUser && window.Auth.getUser(); if(!u || !u.nascimento) return false;
-      if(typeof Visitante !== 'undefined' && Visitante.ativo && Visitante.ativo()) return false;
       if(!ehHoje(u.nascimento)) return false;
-      const chave = 'fa_aniv_' + new Date().getFullYear();
+      const chave = 'fa_aniv_' + new Date().getFullYear() + '_' + u.id;
       if(localStorage.getItem(chave)) return false;
-      localStorage.setItem(chave, '1');
-      // espera o quadro das Novidades fechar, para não abrir um por cima do outro
-      const t = setInterval(function(){ if(!document.body.classList.contains('nv-aberto')){ clearInterval(t); mostrar(); } }, 600);
+      let n = 0;
+      const t = setInterval(function(){
+        if(++n > 600){ clearInterval(t); return; }   // 10 minutos sem tela livre: fica para a próxima entrada
+        if(!livre()) return;
+        clearInterval(t); localStorage.setItem(chave, '1'); mostrar();
+      }, 1000);
       return true;
     }catch(_){ return false; }
   }

@@ -527,7 +527,7 @@
   function aniversario(){
     const abre = function(){ window.Aniversario.mostrar({ previa: true }); };
     if(window.Aniversario){ abre(); return; }
-    const s = document.createElement('script'); s.src = 'aniversario.js?v=2'; s.onload = abre; document.body.appendChild(s);
+    const s = document.createElement('script'); s.src = 'aniversario.js?v=3'; s.onload = abre; document.body.appendChild(s);
   }
 
   /* ---------- painel da prévia ---------- */
