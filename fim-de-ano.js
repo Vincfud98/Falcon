@@ -43,6 +43,23 @@
     '.fa-btfogos:hover{border-color:var(--accent);color:var(--accent-hi)}.fa-btfogos svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}',
     'html[data-theme="light"] .fa-btfogos{background:var(--bg-card);border-color:var(--accent-border)}',
     '.fa-depois.on{opacity:1;transform:translate(-50%,0)}.fa-depois p{margin:0;font-size:.9rem;color:var(--text-dim)}.fa-depois p b{display:block;font-family:var(--serif);font-weight:500;font-size:1.35rem;color:var(--text)}',
+    /* sino das notificações: laço vermelho; com aviso novo, balança de vez em quando (e ao passar o mouse) */
+    '.fa-laco{position:absolute;left:5px;top:3px;width:12px;height:10px;pointer-events:none;transform:rotate(-12deg);filter:drop-shadow(0 1px 1px rgba(0,0,0,.35));display:none}',
+    'html[data-fa-natal="on"] .fa-laco{display:block}',
+    'html[data-fa-natal="on"] #tbBell svg:not(.fa-laco){transform-origin:50% 10%}',
+    'html[data-fa-natal="on"] #tbBell:has(.tb-bell-badge:not([hidden])) svg:not(.fa-laco){animation:faSino 6s ease-in-out infinite}',
+    'html[data-fa-natal="on"] #tbBell:hover svg:not(.fa-laco){animation:faSino 1.2s ease-in-out}',
+    '@keyframes faSino{0%,78%,100%{transform:none}81%{transform:rotate(16deg)}84%{transform:rotate(-13deg)}87%{transform:rotate(9deg)}90%{transform:rotate(-6deg)}93%{transform:rotate(3deg)}96%{transform:rotate(-1deg)}}',
+    /* a bolinha do cronômetro vira bola de árvore: vermelha, brilho, presilha dourada e argola; balança devagar */
+    'html[data-fa-natal="on"] #stIdle{width:38px;height:38px;padding:0;border-radius:50%;overflow:visible;border-color:rgba(232,207,160,.5);background:radial-gradient(circle at 33% 28%,#f39a9d 0,#cf3f4b 24%,#8e1d2a 70%,#5e0f1a 100%);box-shadow:inset -4px -6px 9px rgba(0,0,0,.32),inset 3px 3px 6px rgba(255,255,255,.14),0 12px 26px -10px rgba(0,0,0,.75);transform-origin:50% -9px;animation:faBola 4.8s ease-in-out infinite}',
+    'html[data-fa-natal="on"] #stIdle:hover{animation-play-state:paused;filter:brightness(1.08)}',
+    'html[data-fa-natal="on"] #stIdle svg{stroke:#fff6e2;opacity:.92}',
+    'html[data-fa-natal="on"] #stIdle::before{content:"";position:absolute;left:50%;top:-5px;width:12px;height:6px;margin-left:-6px;border-radius:2px 2px 1px 1px;background:linear-gradient(90deg,#8f6d3c,#f2dcab 45%,#b8925a);box-shadow:0 1px 0 rgba(0,0,0,.35)}',
+    'html[data-fa-natal="on"] #stIdle::after{content:"";position:absolute;left:50%;top:-11px;width:6px;height:6px;margin-left:-4.5px;border:1.5px solid #d8bd93;border-radius:50%}',
+    '@keyframes faBola{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4deg)}}',
+    /* estrelinhas douradas quando o aluno acerta */
+    '.fa-brilho{position:fixed;left:0;top:0;width:0;height:0;pointer-events:none;z-index:3050}',
+    '.fa-brilho svg{position:absolute;left:-7px;top:-7px;width:14px;height:14px;overflow:visible}',
     /* painel da prévia (só na prévia) */
     '.fa-painel{position:fixed;left:16px;bottom:16px;z-index:2500;width:250px;background:var(--bg-card);border:1px dashed var(--accent-border);border-radius:6px;padding:12px 14px;font-family:var(--sans);font-size:.78rem;color:var(--text-dim);box-shadow:0 14px 40px rgba(0,0,0,.35)}',
     '.fa-painel b{display:block;font-weight:500;letter-spacing:.14em;text-transform:uppercase;font-size:.62rem;color:var(--accent);margin-bottom:8px}',
@@ -530,6 +547,48 @@
     const s = document.createElement('script'); s.src = 'aniversario.js?v=3'; s.onload = abre; document.body.appendChild(s);
   }
 
+  /* ---------- sino com laço ---------- */
+  const LACO = '<svg class="fa-laco" viewBox="0 0 24 20" aria-hidden="true"><path d="M12 9 C8 2 2 2 2 6 C2 10 8 10 12 9 Z" fill="#c23a46" stroke="#7a1622" stroke-width=".8"/>'
+    + '<path d="M12 9 C16 2 22 2 22 6 C22 10 16 10 12 9 Z" fill="#c23a46" stroke="#7a1622" stroke-width=".8"/><path d="M11 9 L7 19 L9.5 17.5 L10.5 20 L12.5 10 Z" fill="#a52d39"/>'
+    + '<path d="M13 9 L17 19 L14.5 17.5 L13.5 20 L11.5 10 Z" fill="#b3303d"/><circle cx="12" cy="9" r="2.4" fill="#d9505b" stroke="#7a1622" stroke-width=".8"/></svg>';
+  function poeSino(){
+    const b = $('#tbBell'); if(!b || $('.fa-laco', b)) return;
+    b.insertAdjacentHTML('afterbegin', LACO);
+  }
+
+  /* ---------- estrelinhas quando o aluno acerta ---------- */
+  const ESTRELA = '<svg viewBox="-10 -10 20 20"><path d="M0 -9 L2 -2 L9 0 L2 2 L0 9 L-2 2 L-9 0 L-2 -2 Z" fill="#f2dcab"/><circle r="1.6" fill="#fff8e8"/></svg>';
+  function estrelas(x, y){
+    const c = document.createElement('div'); c.className = 'fa-brilho'; c.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+    document.body.appendChild(c);
+    const n = 14;
+    for(let k = 0; k < n; k++){
+      const e = document.createElement('span'); e.innerHTML = ESTRELA; const sv = e.firstChild; c.appendChild(sv);
+      const a = (k / n) * Math.PI * 2 + Math.random() * .4, d = 34 + Math.random() * 46, esc = .45 + Math.random() * .7, gira = (Math.random() - .5) * 280;
+      sv.animate([
+        { transform: 'translate(0,0) scale(.2) rotate(0deg)', opacity: 1 },
+        { transform: 'translate(' + (Math.cos(a) * d * .7).toFixed(1) + 'px,' + (Math.sin(a) * d * .7).toFixed(1) + 'px) scale(' + esc.toFixed(2) + ') rotate(' + (gira * .6).toFixed(0) + 'deg)', opacity: 1, offset: .45 },
+        { transform: 'translate(' + (Math.cos(a) * d).toFixed(1) + 'px,' + (Math.sin(a) * d + 18).toFixed(1) + 'px) scale(.1) rotate(' + gira.toFixed(0) + 'deg)', opacity: 0 }
+      ], { duration: 950 + Math.random() * 450, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'forwards' });
+    }
+    setTimeout(function(){ c.remove(); }, 1600);
+  }
+  // Só o acerto feito agora: conta os acertos na tela antes do clique e logo depois; se aumentou, brilha no acerto novo.
+  const ACERTOS = '.q-result-correct, .q-option.correct.selected, .pq-q.is-certo';
+  function vigiaAcertos(){
+    document.addEventListener('click', function(ev){
+      if(H.getAttribute('data-fa-natal') !== 'on') return;
+      const area = ev.target.closest('.q-item, .pq-q'); if(!area) return;
+      const antes = $$(ACERTOS).length, x = ev.clientX, y = ev.clientY;
+      setTimeout(function(){
+        if($$(ACERTOS).length <= antes) return;
+        const alvo = vivo(area) ? (area.matches('.pq-q.is-certo') ? $('.pq-q-btn.is-escolha', area) : $('.q-option.correct.selected, .q-result-correct', area)) : null;
+        if(alvo){ const r = alvo.getBoundingClientRect(); estrelas(r.left + r.width / 2, r.top + r.height / 2); }
+        else estrelas(x, y);
+      }, 420);
+    }, true);
+  }
+
   /* ---------- painel da prévia ---------- */
   function painel(){
     if($('.fa-painel')) return;
@@ -537,7 +596,7 @@
     p.innerHTML = '<b title="Recolher">Prévia de fim de ano · só admins</b>'
       + '<button type="button" data-fa-p="natal">Enfeites de Natal</button><button type="button" data-fa-p="neve">Neve no fundo</button>'
       + '<button type="button" data-fa-a="nov20">Novidade de Natal</button><button type="button" data-fa-a="nov21">Novidade de Ano Novo</button>'
-      + '<button type="button" data-fa-a="aniv">Aniversário</button><button type="button" data-fa-a="presente">Presente de Natal</button><button type="button" data-fa-a="fogos">Soltar fogos</button><button type="button" data-fa-a="wrap">O meu 2026</button>'
+      + '<button type="button" data-fa-a="estrelas">Estrelinhas do acerto</button><button type="button" data-fa-a="aniv">Aniversário</button><button type="button" data-fa-a="presente">Presente de Natal</button><button type="button" data-fa-a="fogos">Soltar fogos</button><button type="button" data-fa-a="wrap">O meu 2026</button>'
       + '<button type="button" data-fa-a="res">Resoluções (janeiro)</button><button type="button" data-fa-a="resfim">Resoluções (dezembro de 2027)</button>';
     document.body.appendChild(p);
     p.addEventListener('click', function(ev){
@@ -545,6 +604,7 @@
       const t = ev.target.closest('[data-fa-p]'); if(t){ const k = t.getAttribute('data-fa-p'); gravar(k, !ler(k, true)); aplicar(); return; }
       const a = ev.target.closest('[data-fa-a]'); if(!a) return; const q = a.getAttribute('data-fa-a');
       if(q === 'nov20' || q === 'nov21') location.hash = '#/novidades?previa=' + q.slice(3);
+      else if(q === 'estrelas') estrelas(innerWidth / 2, innerHeight / 2);
       else if(q === 'aniv') aniversario();
       else if(q === 'presente') presente(); else if(q === 'fogos') soltarFogos(); else if(q === 'wrap') meu2026(); else if(q === 'res') resolucoes(); else if(q === 'resfim') resolucoes('fim');
     });
@@ -553,17 +613,17 @@
   function iniciar(){
     if(ligado) return; ligado = true;
     const st = document.createElement('style'); st.id = 'faCss'; st.textContent = CSS; document.head.appendChild(st);
-    aplicar(); poeNeve(); poeGuirlanda(); poeGorros(); poeEngrenagem(); poeBotaoFogos(); painel();
+    aplicar(); poeNeve(); poeGuirlanda(); poeGorros(); poeSino(); poeEngrenagem(); poeBotaoFogos(); painel(); vigiaAcertos();
     addEventListener('resize', function(){ poeGuirlanda(); });
     document.addEventListener('pointermove', segueMouse, { passive: true });
     document.addEventListener('pointerdown', segueMouse, { passive: true });
     document.addEventListener('pointerup', function(ev){ if(ev.pointerType !== 'mouse') setTimeout(soltaMouse, 700); }, { passive: true });   // no toque: sobe e volta
     document.documentElement.addEventListener('mouseleave', soltaMouse);
     document.addEventListener('click', function(ev){ if(ev.target.closest('.nvt-fa-gift')) presente(); });
-    setInterval(function(){ poeGuirlanda(); poeGorros(); poeConta(); poeBotaoFogos(); mascara(); $$('.fa-gorro').forEach(function(g){ if(g._alvo && g._alvo._faPos) g._alvo._faPos(); }); }, 700);
+    setInterval(function(){ poeGuirlanda(); poeGorros(); poeSino(); poeConta(); poeBotaoFogos(); mascara(); $$('.fa-gorro').forEach(function(g){ if(g._alvo && g._alvo._faPos) g._alvo._faPos(); }); }, 700);
   }
 
-  window.FimDeAno = { guirlanda: guirlanda, luzes: luzes, neve: neve, fogos: fogos, gorro: GORRO, soltarFogos: soltarFogos, presente: presente, meu2026: meu2026, resolucoes: resolucoes };
+  window.FimDeAno = { guirlanda: guirlanda, luzes: luzes, neve: neve, fogos: fogos, gorro: GORRO, soltarFogos: soltarFogos, presente: presente, meu2026: meu2026, resolucoes: resolucoes, estrelas: estrelas };
 
   // só administradores, nesta prévia
   const espera = setInterval(function(){
