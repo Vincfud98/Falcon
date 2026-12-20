@@ -297,15 +297,16 @@
   function poeGorros(){
     const lg = $('#tbBrand .tb-brand-logo'); if(lg && !$('.fa-gorro', lg)) lg.insertAdjacentHTML('beforeend', GORRO);
     // fotos dos professores: o gorro fica no pai (a foto costuma cortar o que passa da borda redonda)
-    // .catalog-card-avatar = fotos nos cartões da página Matérias
-    $$('.lugar-prof-av, .vb-prof-foto, .cmt-avatar.is-prof, .catalog-card-avatar').forEach(function(f){
+    // .catalog-card-avatar = fotos nos cartões da página Matérias; #tbAvatar = a foto do próprio aluno na barra do alto
+    $$('.lugar-prof-av, .vb-prof-foto, .cmt-avatar.is-prof, .catalog-card-avatar, #tbAvatar').forEach(function(f){
       const alvo = f.tagName === 'IMG' ? f.parentElement : f; if(!alvo || alvo._faG) return; alvo._faG = true;
       const pai = alvo.parentElement; if(!pai) return; if(getComputedStyle(pai).position === 'static') pai.style.position = 'relative';
       const s = document.createElement('span'); s.innerHTML = GORRO; const gr = s.firstChild; gr._alvo = alvo; pai.appendChild(gr);
-      // a aba do gorro (40% x 79% do desenho) vai no alto da cabeça, um pouco para a esquerda, e o gorro inclina
-      const pos = function(){ const w = alvo.offsetWidth || 24, gw = w * .8; gr.style.width = Math.round(gw) + 'px';
-        gr.style.left = Math.round(alvo.offsetLeft + w * .38 - gw * .4) + 'px'; gr.style.top = Math.round(alvo.offsetTop + w * .17 - gw * .85 * .79) + 'px';
-        gr.style.transformOrigin = '40% 79%'; gr.style.transform = 'rotate(-20deg)'; };
+      // a aba do gorro (40% x 79% do desenho) fica no meio do alto da cabeça, quase reta (dono 19/12: "mais corretinho",
+      // a versão inclinada ficava desajeitada); a ponta cai para a direita
+      const pos = function(){ const w = alvo.offsetWidth || 24, gw = w * .86; gr.style.width = Math.round(gw) + 'px';
+        gr.style.left = Math.round(alvo.offsetLeft + w * .5 - gw * .4) + 'px'; gr.style.top = Math.round(alvo.offsetTop + w * .19 - gw * .85 * .79) + 'px';
+        gr.style.transformOrigin = '40% 79%'; gr.style.transform = 'rotate(-3deg)'; };
       pos(); alvo._faPos = pos;
     });
   }
@@ -313,14 +314,11 @@
     if($('#faNeve')) return;
     const cv = document.createElement('canvas'); cv.id = 'faNeve'; document.body.prepend(cv); nv = neve(cv, { tela: true, densidade: 16000 });
   }
-  // na unidade, a neve some atrás do texto; no modo foco, some de vez
+  // a neve cai por trás de tudo, também por trás do texto da unidade (dono 19/12: "faça aparecer por trás do texto
+  // mesmo"); só o modo foco segue sem neve
   function mascara(){
     const cv = $('#faNeve'); if(!cv) return;
-    const st = $('#blockStage'), foco = $('.unit-layout.focus-mode');
-    if(foco){ cv.style.visibility = 'hidden'; return; } cv.style.visibility = '';
-    if(st && st.getClientRects().length){ const r = st.getBoundingClientRect(), a = Math.max(0, r.left - 30), b = Math.min(innerWidth, r.right + 30);
-      const m = 'linear-gradient(90deg,#000 ' + Math.max(0, a - 50) + 'px,transparent ' + a + 'px,transparent ' + b + 'px,#000 ' + (b + 50) + 'px)'; cv.style.webkitMaskImage = m; cv.style.maskImage = m; }
-    else { cv.style.webkitMaskImage = ''; cv.style.maskImage = ''; }
+    cv.style.visibility = $('.unit-layout.focus-mode') ? 'hidden' : '';
   }
   // a mesma escolha na engrenagem (Aa) e na Conta
   function poeEngrenagem(){
@@ -334,7 +332,7 @@
     const ref = $('.acc-tutor-lic'); if(!ref) return;
     ref.insertAdjacentHTML('afterend', '<section class="account-fields-section" id="faConta" style="margin-top:1.2rem"><div class="field"><span class="acc-lic-tit">Enfeites de fim de ano</span>'
       + '<label class="acc-sw"><input type="checkbox" data-fa-c="natal"><span class="acc-sw-track" aria-hidden="true"><span class="acc-sw-thumb"></span></span><span>Enfeites de Natal: a guirlanda na barra do alto e o gorro no falcão</span></label>'
-      + '<label class="acc-sw"><input type="checkbox" data-fa-c="neve"><span class="acc-sw-track" aria-hidden="true"><span class="acc-sw-thumb"></span></span><span>Neve no fundo, por trás de tudo (nas unidades, só nas margens)</span></label>'
+      + '<label class="acc-sw"><input type="checkbox" data-fa-c="neve"><span class="acc-sw-track" aria-hidden="true"><span class="acc-sw-thumb"></span></span><span>Neve no fundo, caindo por trás de tudo, também do texto</span></label>'
       + '<label class="acc-sw"><input type="checkbox" data-fa-c="anonovo"><span class="acc-sw-track" aria-hidden="true"><span class="acc-sw-thumb"></span></span><span>Mensagem e fogos de Ano Novo na primeira entrada de 2027</span></label>'
       + '<span class="field-help">Os enfeites de Natal saem sozinhos em 27/12. Você também pode ligar e desligar na engrenagem (Aa) do alto.</span></div></section>');
     $$('[data-fa-c]').forEach(function(i){ i.addEventListener('change', function(){ gravar(i.getAttribute('data-fa-c'), i.checked); aplicar(); }); });
