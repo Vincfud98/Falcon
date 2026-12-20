@@ -363,11 +363,7 @@
     const cv = document.createElement('canvas'); cv.id = 'faNeve'; document.body.prepend(cv); nv = neve(cv, { tela: true, densidade: 16000 });
   }
   // a neve cai por trás de tudo, também por trás do texto da unidade (dono 19/12: "faça aparecer por trás do texto
-  // mesmo"); só o modo foco segue sem neve
-  function mascara(){
-    const cv = $('#faNeve'); if(!cv) return;
-    cv.style.visibility = $('.unit-layout.focus-mode') ? 'hidden' : '';
-  }
+  // mesmo"). Com a barra lateral recolhida ela continua (dono 20/12): só para quando a pessoa desliga a neve.
   // a mesma escolha na engrenagem (Aa) e na Conta
   function poeEngrenagem(){
     const pop = $('#displayPrefsPopover'); if(!pop || $('#faDp', pop)) return;
@@ -781,7 +777,7 @@
       if(ev.target.closest('.nvt-fa-gift')) presente();
       if(ev.target.closest('.fa-calbar')){ const h = diaDeHoje(); calendario(CAL.some(function(c){ return c.d === h; }) && !ler('cal' + h, false) ? h : 0); }
     });
-    setInterval(function(){ poeGuirlanda(); poeGorros(); poeSino(); poeFaixa(); poeConta(); poeBotaoFogos(); mascara(); $$('.fa-gorro').forEach(function(g){ if(g._alvo && g._alvo._faPos) g._alvo._faPos(); }); }, 700);
+    setInterval(function(){ poeGuirlanda(); poeGorros(); poeSino(); poeFaixa(); poeConta(); poeBotaoFogos(); $$('.fa-gorro').forEach(function(g){ if(g._alvo && g._alvo._faPos) g._alvo._faPos(); }); }, 700);
   }
 
   window.FimDeAno = { guirlanda: guirlanda, luzes: luzes, neve: neve, fogos: fogos, gorro: GORRO, soltarFogos: soltarFogos, presente: presente, meu2026: meu2026, resolucoes: resolucoes, estrelas: estrelas, calendario: calendario };

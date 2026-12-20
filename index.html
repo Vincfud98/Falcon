@@ -10493,6 +10493,14 @@ html[data-theme="light"] .nv2-nc.act{box-shadow:0 10px 30px rgba(60,45,20,.14)}
 .nv2-rail.mini .nv2-nc.rec{width:24px!important}
 /* reserva a margem quando o texto ocupa a largura toda (gramática) ou não sobra espaço para os marcadores */
 #blockStage.nv2-reserva .tb-body{margin-right:var(--nv2-res,0px)}
+/* a foto no círculo: o reset global img{max-width:100%} espremia a foto (como nos outros avatares) */
+.nv2-av img.avatar-img{display:block;max-width:none !important;max-height:none !important}
+/* unidade com nota: a galeria ao lado do texto anda para a direita e abre o vão onde a bolinha da nota fica, sem
+   encostar no texto nem na galeria (dono 20/12/2026). No modo foco o texto não se mexe: só a galeria anda. */
+#blockStage.nv2-galvao .textgallery-block.has-gallery .tg-layout{column-gap:4.5rem}
+@media(min-width:1101px) and (hover:hover) and (pointer:fine){
+  .unit-layout.focus-mode #blockStage.nv2-galvao:not(:has(.is-gramatica)){padding-right:max(0px, calc((100% - 760px) / 2 - 4.5rem - 340px))}
+}
 /* trecho com nota: realce sob o mouse ou com o cartão ativo */
 #blockStage mark.note-mark.nv2-hot{background:rgba(200,169,126,.32)}
 html[data-theme="light"] #blockStage mark.note-mark.nv2-hot{background:rgba(154,117,72,.24)}
@@ -35605,8 +35613,22 @@ function renderAvatarInto(targetEl, url, transform, opts){
     else targetEl.appendChild(img);
   }
   // Aplica transform após onload (precisamos do naturalWidth/Height)
+  img._aplica = apply;
   function apply(){
     if(!img.naturalWidth || !img.naturalHeight) return;
+    // Avatar ainda escondido (display:none) não tem largura: antes a foto era cortada para uma moldura de 100 px e
+    // ficava errada e espremida quando aparecia (dono 20/12/2026, a foto na bolinha da nota). Agora espera aparecer.
+    if(!targetEl.offsetWidth && window.ResizeObserver){
+      if(!img._esperaMedir){
+        img._esperaMedir = new ResizeObserver(() => {
+          if(!targetEl.offsetWidth) return;
+          img._esperaMedir.disconnect(); img._esperaMedir = null;
+          if(img._aplica) img._aplica();
+        });
+        img._esperaMedir.observe(targetEl);
+      }
+      return;
+    }
     const frameSize = targetEl.offsetWidth || 100;
     const fit = Math.max(frameSize / img.naturalWidth, frameSize / img.naturalHeight);
     const final = fit * (t.scale || 1);
@@ -92631,8 +92653,15 @@ const NotasV2 = (function(){
       if(id !== _hot){ _hot = id; quente(); }
     });
     stage.addEventListener('mouseleave', () => { _hot = null; quente(); });
-    // muda o tamanho (seção abriu, imagem carregou, janela mudou): mede de novo
-    if(window.ResizeObserver){ let t = 0; new ResizeObserver(() => { cancelAnimationFrame(t); t = requestAnimationFrame(() => { if(M && M.stage === stage && document.body.contains(stage)) desenha(true); }); }).observe(stage); }
+    // muda o tamanho (seção abriu, imagem carregou, janela mudou): mede de novo. Vigia também a caixa de fora do palco:
+    // ao recolher a barra lateral o palco cresce e o recuo cresce junto, o miolo fica do mesmo tamanho e só o texto
+    // anda; sem isso a bolinha ficava em cima do fim da linha (dono 20/12/2026).
+    if(window.ResizeObserver){
+      let t = 0;
+      const mede = () => { cancelAnimationFrame(t); t = requestAnimationFrame(() => { if(M && M.stage === stage && document.body.contains(stage)) desenha(true); }); };
+      new ResizeObserver(mede).observe(stage);
+      new ResizeObserver(mede).observe(stage, { box: 'border-box' });
+    }
     return m;
   }
   function cardEl(id){ return M ? M.rail.querySelector('.nv2-nc[data-id="' + CSS.escape(String(id)) + '"]') : null; }
@@ -92649,6 +92678,8 @@ const NotasV2 = (function(){
     const tb = (M.itens[0] && M.itens[0].para && M.itens[0].para.closest('.tb-body')) || st.querySelector('.tb-body');
     const modo = (coarse() || sr.width < 1100) ? 'marcador' : 'cartao';
     const precisa = modo === 'cartao' ? 344 : (sr.width < 700 ? 32 : 44);
+    // com nota, a galeria ao lado do texto se afasta e abre o vão da bolinha (antes de medir: muda o lugar do texto)
+    st.classList.toggle('nv2-galvao', !!M.itens.length);
     // reserva: só quando a unidade tem nota e o texto não deixa o espaço que precisa
     st.classList.remove('nv2-reserva'); st.style.removeProperty('--nv2-res');
     if(M.itens.length && tb){
@@ -92666,7 +92697,7 @@ const NotasV2 = (function(){
       rail.innerHTML = M.itens.map(x => '<div class="nv2-nc" data-id="' + Util.attr(x.note.id) + '">' + cardHTML(x.note, false) + '</div>').join('');
       pintaFotos(rail);
     }
-    if(!M.itens.length){ M.stage.classList.remove('nv2-reserva'); fio(); return; }
+    if(!M.itens.length){ M.stage.classList.remove('nv2-reserva', 'nv2-galvao'); fio(); return; }
     const g = geometria();
     const sr = M.stage.getBoundingClientRect();
     _IT = M.itens.map(x => {
@@ -92678,14 +92709,17 @@ const NotasV2 = (function(){
       c.style.display = (r.width || r.height) ? '' : 'none';
       if(!r.width && !r.height) return null;
       const tbx = (x.para.closest('.tb-body') || x.para).getBoundingClientRect().right;
-      return { c, id: String(x.note.id), t: r.top - sr.top - 6, mid: r.top + r.height / 2 - sr.top, tx: tbx - sr.left, h: 0 };
+      // bloco com galeria ao lado do texto (na mesma linha): o vão entre os dois, para a bolinha ficar no meio dele
+      const lay = x.para.closest('.tg-layout'), gal = lay && lay.querySelector(':scope > .tg-satellite');
+      const gl = gal ? gal.getBoundingClientRect().left : 0;
+      return { c, id: String(x.note.id), t: r.top - sr.top - 6, mid: r.top + r.height / 2 - sr.top, tx: tbx - sr.left, vao: gl > tbx ? gl - tbx : 0, h: 0 };
     }).filter(Boolean).sort((a, b) => a.t - b.t);
     const largura = Math.max(220, Math.min(300, sr.width - (_IT[0] ? _IT[0].tx : 0) - 44));
     rail.classList.add('noanim');
     _IT.forEach(x => {
       x.c.style.width = largura + 'px';
       x.c.style.left = (x.tx + 36) + 'px';
-      x.c.dataset.px = (x.tx + 10);
+      x.c.dataset.px = x.tx + (x.vao ? Math.max(4, (x.vao - (rail.classList.contains('mini') ? 24 : 30)) / 2) : 10);
       x.c.classList.remove('rec');
       x.h = x.c.offsetHeight || 120;
     });
@@ -100414,7 +100448,7 @@ if(document.readyState !== 'loading') _bootOnce();
 })();
 </script>
 <script>/* Prévia de fim de ano (19/12/2026): só com ?fimdeano=1 no endereço; fim-de-ano.js só liga para administradores. */
-if(/[?&]fimdeano=/.test(location.search)){ const s = document.createElement('script'); s.src = 'fim-de-ano.js?v=13'; document.body.appendChild(s); }</script>
+if(/[?&]fimdeano=/.test(location.search)){ const s = document.createElement('script'); s.src = 'fim-de-ano.js?v=14'; document.body.appendChild(s); }</script>
 <script>/* Aniversário do aluno (dono 19/12/2026, estreia 21/12): quando o perfil chega com a data de nascimento da Conta,
    aniversario.js confere se é hoje e abre a festa uma vez por ano, por pessoa, neste aparelho. Sem data, nada acontece. */
 (function(){ let depois = 0; const t = setInterval(function(){   // espera a entrada (na tela de login, segue esperando)
