@@ -33,8 +33,8 @@
     '.fa-luz.o{background:#ffd98c;box-shadow:0 0 3px 1px rgba(255,208,120,.95),0 0 11px 3px rgba(236,178,84,.34)}',
     '.fa-luz.c::before,.fa-luz.c::after{content:"";position:absolute;left:50%;top:50%;width:13px;height:1px;margin:-.5px 0 0 -6.5px;background:linear-gradient(90deg,transparent,rgba(255,246,226,.95),transparent);opacity:0;animation:faCint var(--t,5s) ease-in-out var(--d,0s) infinite}',
     '.fa-luz.c::after{transform:rotate(90deg)}',
-    '@keyframes faLuz{0%,100%{opacity:.38;transform:scale(.8)}48%{opacity:1;transform:scale(1.18)}60%{opacity:.9;transform:scale(1)}}',
-    '@keyframes faCint{0%,40%,70%,100%{opacity:0}52%{opacity:1}}',
+    '@keyframes faLuz{0%,100%{opacity:.16;transform:scale(.7)}7%,43%{opacity:1;transform:scale(1.15)}50%{opacity:.16;transform:scale(.7)}}',
+    '@keyframes faCint{0%,32%,100%{opacity:0}12%{opacity:1}}',
     'html[data-theme="light"] .fa-luz{box-shadow:0 0 3px 1px rgba(230,180,90,.9),0 0 9px 2px rgba(214,160,70,.35)}',
     /* gorro no falcão e nas fotos dos professores */
     '.fa-gorro{position:absolute;pointer-events:none;z-index:4;opacity:0;transition:opacity .4s,transform .5s cubic-bezier(.22,1,.36,1)}',
@@ -237,7 +237,7 @@
   function luzes(caixa, L, W){
     caixa.innerHTML = L.map(function(l, i){
       const cls = 'fa-luz' + (l.k > .8 ? ' o' : '') + (i % 9 === 4 ? ' c' : '');
-      return '<i class="' + cls + '" style="left:' + l.x.toFixed(1) + 'px;top:' + l.y.toFixed(1) + 'px;--t:' + (4.6 + l.k * 1.8).toFixed(2) + 's;--d:-' + ((l.x / W) * 5.2 + l.k * .7).toFixed(2) + 's"></i>';
+      return '<i class="' + cls + '" style="left:' + l.x.toFixed(1) + 'px;top:' + l.y.toFixed(1) + 'px;--t:1.6s;--d:-' + ((i % 2) * .8 + l.k * .12).toFixed(2) + 's"></i>';
     }).join('');
   }
 
@@ -328,7 +328,7 @@
       const caixa = $('div', el);
       caixa.innerHTML = luzesDoFestao(i).map(function(l, k){
         const x = GUIR_PAD + w * l.t + l.dx, cls = 'fa-luz' + (l.k > .8 ? ' o' : '') + (k % 9 === 4 ? ' c' : '');
-        return '<i class="' + cls + '" style="left:' + x.toFixed(1) + 'px;--t:' + (4.6 + l.k * 1.8).toFixed(2) + 's;--d:-' + (((i * w + x) / W) * 5.2 + l.k * .7).toFixed(2) + 's"></i>';
+        return '<i class="' + cls + '" style="left:' + x.toFixed(1) + 'px;--t:1.6s;--d:-' + ((k % 2) * .8 + l.k * .12).toFixed(2) + 's"></i>';
       }).join('');
       q.luzes = luzesDoFestao(i).map(function(l, k){ return { t: l.t, dy: l.dy, el: caixa.children[k] }; });
       desenhaFestao(q); G.sw.push(q);
