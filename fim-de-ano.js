@@ -44,11 +44,12 @@
     'html[data-theme="light"] .fa-btfogos{background:var(--bg-card);border-color:var(--accent-border)}',
     '.fa-depois.on{opacity:1;transform:translate(-50%,0)}.fa-depois p{margin:0;font-size:.9rem;color:var(--text-dim)}.fa-depois p b{display:block;font-family:var(--serif);font-weight:500;font-size:1.35rem;color:var(--text)}',
     /* sino das notificações: laço vermelho; com aviso novo, balança de vez em quando (e ao passar o mouse) */
-    '.fa-laco{position:absolute;left:5px;top:3px;width:12px;height:10px;pointer-events:none;transform:rotate(-12deg);filter:drop-shadow(0 1px 1px rgba(0,0,0,.35));display:none}',
-    'html[data-fa-natal="on"] .fa-laco{display:block}',
+    '#tbBell svg.fa-laco{position:absolute;left:9px;top:17px;width:14px;height:11px;stroke:none;stroke-width:0;pointer-events:none;transform-origin:7px -8px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.35));display:none}',
+    'html[data-fa-natal="on"] #tbBell svg.fa-laco{display:block}',
+    /* o laço fica na boca do sino (no alto ficaria debaixo do número de avisos) e balança junto: os dois giram em torno do topo do sino */
     'html[data-fa-natal="on"] #tbBell svg:not(.fa-laco){transform-origin:50% 10%}',
-    'html[data-fa-natal="on"] #tbBell:has(.tb-bell-badge:not([hidden])) svg:not(.fa-laco){animation:faSino 6s ease-in-out infinite}',
-    'html[data-fa-natal="on"] #tbBell:hover svg:not(.fa-laco){animation:faSino 1.2s ease-in-out}',
+    'html[data-fa-natal="on"] #tbBell:has(.tb-bell-badge:not([hidden])) svg{animation:faSino 6s ease-in-out infinite}',
+    'html[data-fa-natal="on"] #tbBell:hover svg{animation:faSino 1.2s ease-in-out}',
     '@keyframes faSino{0%,78%,100%{transform:none}81%{transform:rotate(16deg)}84%{transform:rotate(-13deg)}87%{transform:rotate(9deg)}90%{transform:rotate(-6deg)}93%{transform:rotate(3deg)}96%{transform:rotate(-1deg)}}',
     /* a bolinha do cronômetro vira bola de árvore: vermelha, brilho, presilha dourada e argola; balança devagar */
     'html[data-fa-natal="on"] #stIdle{width:38px;height:38px;padding:0;border-radius:50%;overflow:visible;border-color:rgba(232,207,160,.5);background:radial-gradient(circle at 33% 28%,#f39a9d 0,#cf3f4b 24%,#8e1d2a 70%,#5e0f1a 100%);box-shadow:inset -4px -6px 9px rgba(0,0,0,.32),inset 3px 3px 6px rgba(255,255,255,.14),0 12px 26px -10px rgba(0,0,0,.75);transform-origin:50% -9px;animation:faBola 4.8s ease-in-out infinite}',
