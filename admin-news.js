@@ -12,6 +12,7 @@
    Desfazer: a última mudança da notícia (texto, foto, legenda, fontes, matérias, ordem) volta pelo botão ou pelo Ctrl+Z.
    Ligar com a prova: a notícia escrita à mão ganha o "Já caiu na prova" (tópicos, itens, unidades) e os rascunhos
    de verbete, lidos do texto dela.
+   Já caiu editável (21/12, SQL 253): o × tira um item, a busca pelas palavras do item põe outro (até 12); desfaz como o resto.
    Script comum (sem módulo), carregado no fim do admin.html. Expõe window.NewsAdmin.abrir(el). */
 (function(){
   'use strict';
@@ -62,6 +63,14 @@
     '.nx-ajuda{display:block;font-size:.72rem;line-height:1.5;color:var(--text-mute);margin-top:.35rem}',
     '.nx-provas{display:flex;flex-wrap:wrap;gap:.3rem}',
     '.nx-prova{display:inline-block;padding:.2rem .5rem;border:1px solid var(--accent-border-soft);border-radius:2px;background:var(--accent-xlo);font-family:var(--mono);font-size:.66rem;color:var(--text-dim)}',
+    '.nx-prova-x{margin-left:.35rem;padding:0 .2rem;border:0;background:transparent;color:var(--text-mute);font-size:.8rem;line-height:1;cursor:pointer}',
+    '.nx-prova-x:hover{color:#c77272}',
+    '.nx-busca-item{display:flex;gap:.4rem;align-items:center;margin-top:.55rem}',
+    '.nx-busca-item input{flex:1;min-width:0}',
+    '.nx-achados{list-style:none;margin:.5rem 0 0;padding:0;display:flex;flex-direction:column;gap:.4rem;max-height:320px;overflow:auto}',
+    '.nx-achados li{padding:.45rem .6rem;border:1px solid var(--accent-border-soft);border-radius:var(--radius);font-size:.76rem;line-height:1.5;color:var(--text-dim)}',
+    '.nx-achados .nx-achado-ref{font-family:var(--mono);font-size:.64rem;color:var(--accent)}',
+    '.nx-achados .nx-item-acao{margin-left:.3rem}',
     '.nx-mats{display:flex;flex-wrap:wrap;gap:.1rem .6rem}',
     // o rótulo do campo do painel (.field label) é bloco em maiúsculas: as caixas de marcar e o botão de subir foto voltam ao normal
     '.nx .field label.check{display:inline-flex;margin:0;font-size:.85rem;letter-spacing:normal;text-transform:none;color:var(--text)}',
@@ -160,7 +169,7 @@
   var FOTO_LIMITE = 5 * 1024 * 1024, FOTO_LADO = 1800, BUCKET = 'general-images';
 
   var S = { el: null, super: false, edicoes: [], numero: null, ed: null, noticias: [], sel: null, lang: 'pt',
-            caiu: {}, gab: {}, mats: [], carregando: false, erro: '', timers: {}, gravado: '', gravadoErro: false, subindo: false,
+            caiu: {}, gab: {}, itBusca: {}, mats: [], carregando: false, erro: '', timers: {}, gravado: '', gravadoErro: false, subindo: false,
             vista: 'noticias', treine: null, trSel: null, trTimers: {}, trApagar: null,
             acesso: null, vbs: null, cards: null, fcSel: null, fcTimers: {}, fcApagar: null,
             audio: null, audioNum: null, audioMsg: '', gerando: false,
@@ -438,15 +447,71 @@
       + '</aside>';
   }
 
+  // Os itens do "Já caiu" são editáveis (pedido da equipe, 21/12): o × tira, a busca põe (até ITENS_MAX). Desfaz como o resto.
+  var ITENS_MAX = 12;
   function caiuHtml(n){
     var k = S.caiu[n.id];
     if(n.fora) return '<p class="nx-ajuda">A notícia está fora da edição.</p>';
-    if(!k || !(k.itens || []).length) return '<p class="nx-ajuda">Nenhum item de prova escolhido para esta notícia.</p>';
-    var chips = k.itens.map(function(i){
+    var lista = (k && k.itens) || [];
+    var chips = lista.map(function(i){
       var g = S.gab[i.id];
-      return '<span class="nx-prova" title="' + esc(i.texto || '') + '">CACD ' + esc(i.ano) + ' · q. ' + esc(i.questao) + ', item ' + esc(i.item) + (g === true ? ' · Certo' : g === false ? ' · Errado' : '') + '</span>';
+      return '<span class="nx-prova" title="' + esc(i.texto || '') + '">CACD ' + esc(i.ano) + ' · q. ' + esc(i.questao) + ', item ' + esc(i.item) + (g === true ? ' · Certo' : g === false ? ' · Errado' : '')
+        + '<button type="button" class="nx-prova-x" data-nx-item-tirar="' + esc(i.id) + '" title="Tirar este item da notícia" aria-label="Tirar este item">×</button></span>';
     }).join('');
-    return '<div class="nx-provas">' + chips + '</div><span class="nx-ajuda">' + Number(k.tot || 0).toLocaleString('pt-BR') + ' itens de prova nos tópicos do edital desta notícia, em ' + Number(k.anos || 0) + ' provas; a edição mostra estes ' + k.itens.length + '.</span>';
+    var b = S.itBusca[n.id] || {};
+    var achados = (b.res || []).map(function(x){
+      var ja = (n.itens_caiu || []).map(Number).indexOf(Number(x.id)) >= 0;
+      return '<li><span class="nx-achado-ref">CACD ' + esc(x.ano) + ' · q. ' + esc(x.questao) + ', item ' + esc(x.item) + (x.key === true ? ' · Certo' : x.key === false ? ' · Errado' : '') + '</span> '
+        + esc(String(x.texto || '').slice(0, 260)) + (String(x.texto || '').length > 260 ? '…' : '')
+        + (ja ? ' <em>(já está)</em>' : ' <button type="button" class="nx-item-acao" data-nx-item-por="' + esc(x.id) + '">Pôr na notícia</button>') + '</li>';
+    }).join('');
+    return (lista.length ? '<div class="nx-provas">' + chips + '</div>' : '<p class="nx-ajuda">Nenhum item de prova escolhido para esta notícia.</p>')
+      + '<span class="nx-ajuda">' + (lista.length ? lista.length + (lista.length === 1 ? ' item' : ' itens') + ', de ' + Number((k && k.anos) || 0) + (Number((k && k.anos) || 0) === 1 ? ' prova' : ' provas') + ', é o que o aluno vê. ' : '')
+      + 'O × tira o item; para pôr outro, procure pelas palavras do item (até ' + ITENS_MAX + ').</span>'
+      + '<div class="nx-busca-item"><input type="search" data-nx-item-q placeholder="Procurar item de prova: palavras do texto, como UNIFIL Líbano" value="' + esc(b.q || '') + '">'
+      + '<button type="button" class="nx-item-acao" data-nx-item-buscar>' + (b.andando ? 'Procurando…' : 'Procurar') + '</button></div>'
+      + (b.erro ? '<span class="nx-ajuda nx-erro">' + esc(b.erro) + '</span>' : '')
+      + (achados ? '<ul class="nx-achados">' + achados + '</ul>' : (b.feita && !b.andando ? '<span class="nx-ajuda">Nenhum item de prova real com essas palavras.</span>' : ''));
+  }
+  async function buscarItem(n, q){
+    var b = S.itBusca[n.id] = { q: q, andando: true };
+    var termos = String(q || '').trim().split(/\s+/).filter(function(w){ return w.length >= 3; }).slice(0, 5);
+    if(!termos.length){ b.andando = false; b.erro = 'Escreva pelo menos uma palavra de 3 letras.'; pintarCaiu(n); return; }
+    pintarCaiu(n);
+    try{
+      var qy = sb().schema('questoes').from('tf_items').select('id,numero,assertiva,key,anulada,question_id').limit(60);
+      termos.forEach(function(w){ qy = qy.ilike('assertiva', '%' + w.replace(/[%_,()]/g, ' ') + '%'); });
+      var r = await qy;
+      if(r.error) throw r.error;
+      var its = ((r && r.data) || []).filter(function(x){ return !x.anulada && x.key !== null; });
+      var qids = Array.from(new Set(its.map(function(x){ return x.question_id; })));
+      var qs = qids.length ? await sb().schema('questoes').from('questions').select('id,year,numero,origin,anulada,questao_simulada').in('id', qids) : { data: [] };
+      var porQ = {}; ((qs && qs.data) || []).forEach(function(x){ porQ[x.id] = x; });
+      b.res = its.filter(function(x){ var qq = porQ[x.question_id]; return qq && qq.origin && !qq.anulada && !qq.questao_simulada; })
+        .map(function(x){ var qq = porQ[x.question_id]; return { id: x.id, ano: qq.year, questao: qq.numero, item: x.numero, key: x.key, texto: String(x.assertiva || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() }; })
+        .sort(function(a, c){ return (c.ano - a.ano) || (a.questao - c.questao) || (a.item - c.item); }).slice(0, 15);
+      b.erro = '';
+    }catch(e){ b.res = []; b.erro = 'A busca não deu certo: ' + ((e && e.message) || e); }
+    b.andando = false; b.feita = true;
+    pintarCaiu(n);
+  }
+  function pintarCaiu(n){ var c = S.el && S.el.querySelector('[data-nx-caiu]'); if(c && noticiaSel() === n) c.innerHTML = caiuHtml(n); }
+  async function mudarItens(n, novos, rotulo){
+    lembrar(n, ['itens_caiu'], rotulo);
+    var antes = n.itens_caiu;
+    n.itens_caiu = novos;
+    if(!(await gravarNoticia(n, { itens_caiu: novos }))){ n.itens_caiu = antes; S.desf.pop(); pintarDesf(); return; }
+    await carregarCaiu();
+  }
+  function tirarItem(n, id){
+    var novos = (n.itens_caiu || []).map(Number).filter(function(x){ return x !== Number(id); });
+    mudarItens(n, novos, 'tirar o item de prova');
+  }
+  function porItem(n, id){
+    var atuais = (n.itens_caiu || []).map(Number);
+    if(atuais.indexOf(Number(id)) >= 0) return;
+    if(atuais.length >= ITENS_MAX){ toast('Já há ' + ITENS_MAX + ' itens nesta notícia: tire um antes de pôr outro.', 'error'); return; }
+    mudarItens(n, atuais.concat([Number(id)]), 'pôr o item de prova');
   }
 
   function fotoHtml(n){
@@ -497,7 +562,7 @@
         + '<span class="nx-ajuda">Uma linha em branco separa os parágrafos: abra um novo quando o assunto mudar.' + (S.lang === 'pt' ? ' ' + contaHtml(n) : ' O que você corrigir aqui fica: quando o português mudar, a IA mexe só na parte que mudou.') + '</span>'
         + (e.status !== 'publicada' ? '<span class="nx-ger-acoes"><button type="button" class="nx-item-acao" data-nx-reescrever="' + n.id + '">Reescrever com a IA</button></span>' : '') + '</div>'
         + '<div class="field"><label>Já caiu na prova · por que importa (gerado com o banco, editável; fica em português)</label><textarea data-nx-prova>' + esc(n.para_prova || '') + '</textarea>' + ligarHtml(n) + '</div>'
-        + '<div class="field"><label>Já caiu na prova · itens reais mostrados (do banco)</label>' + caiuHtml(n) + '</div>'
+        + '<div class="field"><label>Já caiu na prova · itens reais mostrados (do banco; editáveis)</label><div data-nx-caiu>' + caiuHtml(n) + '</div></div>'
         + vbHtml(n)
         + '<div class="field"><label>Matérias (as etiquetas do filtro da edição)</label><div class="nx-mats">' + S.mats.map(function(m){
             return '<label class="check"><input type="checkbox" data-nx-mat="' + m.id + '"' + ((n.subject_ids || []).indexOf(m.id) >= 0 ? ' checked' : '') + '>' + CHECK_SVG + '<span>' + esc(m.nome) + '</span></label>';
@@ -1386,8 +1451,9 @@
     return false;
   }
   function contaHtml(n){
-    var p = nPal(txt(n, 'pt').texto), par = limpo(txt(n, 'pt').texto).split('\n\n').filter(Boolean).length, man = S.noticias[0] === n;
-    return '<span class="nx-conta' + (p > (man ? 340 : 260) ? ' passou' : '') + '" id="nxConta">' + p + (p === 1 ? ' palavra' : ' palavras') + ' em ' + par + (par === 1 ? ' parágrafo' : ' parágrafos') + '. Referência: ' + (man ? 'manchete, até umas 280 palavras.' : 'umas 130 a 200 palavras.') + '</span>';
+    // regra da equipe (21/12): toda notícia, manchete também, de 130 a 160 palavras e no máximo 2 parágrafos
+    var p = nPal(txt(n, 'pt').texto), par = limpo(txt(n, 'pt').texto).split('\n\n').filter(Boolean).length;
+    return '<span class="nx-conta' + (p > 160 || par > 2 ? ' passou' : '') + '" id="nxConta">' + p + (p === 1 ? ' palavra' : ' palavras') + ' em ' + par + (par === 1 ? ' parágrafo' : ' parágrafos') + '. Regra: de 130 a 160 palavras, em até 2 parágrafos.</span>';
   }
 
   // ── ligar com a prova: a notícia escrita à mão ganha o "Já caiu na prova" (news-gerar v6) ──
@@ -1773,6 +1839,9 @@
       if(ev.target.closest('[data-nx-trad-ja]')){ var nt = noticiaSel(); if(nt) traduzir(nt); return; }
       if(ev.target.closest('[data-nx-vb-procurar]')){ var nv = noticiaSel(); if(nv) procurarVerbetes(nv); return; }
       if(ev.target.closest('[data-nx-ligar]')){ var nl = noticiaSel(); if(nl) ligarProva(nl); return; }
+      if((b = ev.target.closest('[data-nx-item-tirar]'))){ var ni = noticiaSel(); if(ni) tirarItem(ni, b.getAttribute('data-nx-item-tirar')); return; }
+      if((b = ev.target.closest('[data-nx-item-por]'))){ var np2 = noticiaSel(); if(np2) porItem(np2, b.getAttribute('data-nx-item-por')); return; }
+      if(ev.target.closest('[data-nx-item-buscar]')){ var nb = noticiaSel(), qi = S.el.querySelector('[data-nx-item-q]'); if(nb && qi) buscarItem(nb, qi.value); return; }
       if((b = ev.target.closest('[data-nx-pagina]'))){ S.pagina = b.getAttribute('data-nx-pagina'); S.estatNovo = S.pagina === 'estat'; pintar(); if(S.pagina === 'fontes' && !S.fontes) carregarFontes(); return; }   // null = não abriu (tenta de novo)
       if((b = ev.target.closest('[data-ft-sel]'))){ var fs0 = b.getAttribute('data-ft-sel'); S.ftSel = fs0 === 'nova' ? 'nova' : Number(fs0); pintar(); return; }
       if((b = ev.target.closest('[data-ft-subir]'))){ ftSubir(Number(b.getAttribute('data-ft-subir'))); return; }
@@ -1814,8 +1883,12 @@
       if((b = ev.target.closest('[data-nx-reescrever]'))){ abrirReescrever(Number(b.getAttribute('data-nx-reescrever'))); return; }
       if(ev.target.closest('[data-nx-pronta]')){ marcarPronta(); return; }
     });
+    el.addEventListener('keydown', function(ev){
+      if(ev.key === 'Enter' && ev.target.hasAttribute && ev.target.hasAttribute('data-nx-item-q')){ ev.preventDefault(); var nk = noticiaSel(); if(nk) buscarItem(nk, ev.target.value); }
+    });
     el.addEventListener('input', function(ev){
       var t = ev.target, n = noticiaSel();
+      if(t.hasAttribute('data-nx-item-q')){ if(n) (S.itBusca[n.id] || (S.itBusca[n.id] = {})).q = t.value; return; }
       var kft = t.getAttribute('data-ft-campo');
       if(kft){
         var xft = ftSel(); if(!xft) return;
