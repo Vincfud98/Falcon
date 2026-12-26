@@ -19507,7 +19507,7 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
 
 <script src="raiox-render.js?v=6"></script>
 <script src="admin-atualizacoes.js?v=5"></script>
-<script src="admin-importar-unidade.js?v=1"></script>
+<script src="admin-importar-unidade.js?v=2"></script>
 <script src="quadro-tutor.js?v=6"></script>
 <script src="admin-quadros.js?v=1"></script>
 <script src="admin-transcricoes.js?v=2"></script>
@@ -66831,16 +66831,18 @@ No primeiro acesso, a plataforma vai pedir para você criar a sua senha nova.`;
       if(prep.conferencia.erros.length){ const e = new Error(prep.conferencia.erros[0]); e.lista = prep.conferencia.erros; throw e; }
       return { groups: groups, gemeas: groups.filter(function(g){ return !!_ueBankFindGroupTwinByText('true_false', g.questions || [], g); }).length };
     },
-    // Grava grupo a grupo e devolve os grupos no formato do bloco. aoCriar({ questao, textos }) registra os números
-    // ANTES de eles existirem no banco: se a resposta se perder no caminho, o desfazer ainda acha tudo. Se o grupo
-    // já estava no Banco, os números registrados não são usados e o desfazer não acha nada com eles.
+    // Grava grupo a grupo e devolve os grupos no formato do bloco. aoCriar({ questao, textos, depoisDe }) registra
+    // cada grupo ANTES de ele existir no banco: se a resposta se perder no caminho, o desfazer ainda acha tudo. O id
+    // da questão é escolhido aqui; o do texto de apoio é o banco que numera, então ele é achado pelo conteúdo, entre
+    // os criados depois do último que existia. Grupo que já estava no Banco não cria nada com esses dados.
     ubiqueGravar: async function(prep, subjectId, aoCriar){
       const out = [];
+      const ult = await questoes().from('reference_texts').select('id').order('id', { ascending: false }).limit(1);
+      if(ult.error) throw new Error(ult.error.message);
+      const depoisDe = ult.data.length ? Number(ult.data[0].id) : 0;
       for(const g of prep.groups){
         g._idNovo = crypto.randomUUID();
-        const textos = (g.reference_texts || []).filter(function(t){ return t.id == null || String(t.id).trim() === ''; });
-        textos.forEach(function(t){ t._idNovo = crypto.randomUUID(); });
-        aoCriar({ questao: g._idNovo, textos: textos.map(function(t){ return t._idNovo; }) });
+        aoCriar({ questao: g._idNovo, depoisDe: depoisDe, textos: (g.reference_texts || []).map(function(t){ return String(t.body || '').trim(); }).filter(Boolean) });
         const r = await _ueBankCreateGroupFromInline(g, subjectId, g._examId, null);
         const falhou = (r.childErrors || []).concat((r.avisos || []).filter(function(x){ return /não consegui gravar/i.test(x); }));
         if(falhou.length) throw new Error(falhou[0]);
@@ -66864,8 +66866,20 @@ No primeiro acesso, a plataforma vai pedir para você criar a sua senha nova.`;
         if(existe.error) throw new Error(existe.error.message);
         if(existe.data.length && !(await _ueDesfazerGrupoNovo(c.questao, []))) throw new Error('uma questão Ubique ficou no Banco');
         if(c.textos.length){
-          const tx = await questoes().from('reference_texts').delete().in('id', c.textos);
-          if(tx.error) throw new Error(tx.error.message);
+          const novos = await questoes().from('reference_texts').select('id,text').gt('id', c.depoisDe);
+          if(novos.error) throw new Error(novos.error.message);
+          const ids = novos.data.filter(function(t){ return c.textos.indexOf(t.text) >= 0; }).map(function(t){ return t.id; });
+          if(ids.length){
+            // só os que ficaram sem questão nenhuma
+            const lig = await questoes().from('question_reference_texts').select('reference_text_id').in('reference_text_id', ids);
+            if(lig.error) throw new Error(lig.error.message);
+            const usados = lig.data.map(function(x){ return String(x.reference_text_id); });
+            const soltos = ids.filter(function(id){ return usados.indexOf(String(id)) < 0; });
+            if(soltos.length){
+              const tx = await questoes().from('reference_texts').delete().in('id', soltos).select('id');
+              if(tx.error) throw new Error(tx.error.message);
+            }
+          }
         }
         if(Array.isArray(questionsCache)) questionsCache = questionsCache.filter(function(q){ return String(q.id) !== String(c.questao); });
       }
@@ -74825,7 +74839,6 @@ No primeiro acesso, a plataforma vai pedir para você criar a sua senha nova.`;
       const body = (r.body || '').trim();
       if(!body && !(r.image || '').trim()) continue; // pula vazio
       const rt = await questoes().from('reference_texts').insert({
-        ...(r._idNovo ? { id: r._idNovo } : {}),   // id escolhido por quem chama (importação da unidade pronta)
         exam_id:   examId,
         year:      year,
         label:     r.label    || null,

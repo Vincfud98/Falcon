@@ -243,7 +243,7 @@
     if(un.blocos.length) erros.push('Esta unidade já tem ' + plural(un.blocos.length, 'bloco', 'blocos') + '. A importação só entra em unidade vazia.');
     if(!un.mat) erros.push('Não achei a matéria desta unidade. Confira o capítulo dela em "propriedades", na lista de unidades.');
     if(erros.length) parar(erros);
-    var nomeMat = un.mat.name || un.mat.title || '';
+    var nomeMat = un.mat.subject || '';
     if(norma(nomeMat) !== norma(p.materia)) erros.push('O arquivo é de ' + p.materia + ', e esta unidade é de ' + nomeMat + '.');
     if(norma(un.u.title) !== norma(p.titulo)) erros.push('O arquivo é da unidade "' + p.titulo + '", e a unidade aberta se chama "' + un.u.title + '". Se abriu a unidade certa, corrija o nome dela em "propriedades", na lista de unidades.');
     if(p.capitulo && norma(un.cap.title) !== norma(p.capitulo)) erros.push('O arquivo é do capítulo "' + p.capitulo + '", e esta unidade está no capítulo "' + un.cap.title + '".');
