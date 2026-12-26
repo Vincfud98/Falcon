@@ -9946,6 +9946,20 @@ html[data-theme="light"]{ --border:rgba(156,125,46,.18); --bg-elevated:#ffffff; 
 .alert-body{ flex:1; display:flex; flex-direction:column; gap:.25rem; min-width:0; }
 .alert-title{ font-family:var(--serif); font-weight:500; font-size:1rem; color:var(--text); line-height:1.3; }
 .alert-text{ color:var(--text-dim); }
+/* Importar unidade pronta (admin-importar-unidade.js) */
+#ueImportarUnidadeBtn[hidden], .iu-modal .btn[hidden]{ display:none; }
+.iu-modal{ max-width:680px; max-height:90vh; display:flex; flex-direction:column; }
+.iu-corpo{ display:flex; flex-direction:column; gap:1rem; min-height:0; }
+.iu-dica{ margin:0; color:var(--text-dim); font-size:.88rem; }
+.iu-arquivo{ display:flex; align-items:center; gap:.8rem; flex-wrap:wrap; }
+.iu-arquivo .s-body{ margin:0; color:var(--text-dim); font-size:.85rem; overflow-wrap:anywhere; }
+.iu-lista{ margin:.2rem 0 0; padding-left:1.1rem; display:flex; flex-direction:column; gap:.25rem; }
+.iu-success{ border-color:var(--green-border); background:var(--green-lo); } .iu-success .alert-icon, .iu-success .alert-title{ color:var(--green); }
+.iu-error{ border-color:var(--red-border); background:var(--red-lo); } .iu-error .alert-icon, .iu-error .alert-title{ color:var(--red); }
+.iu-warn{ border-color:var(--amber-border); background:var(--amber-lo); } .iu-warn .alert-icon, .iu-warn .alert-title{ color:var(--amber); }
+.iu-tabela{ width:100%; border-collapse:collapse; margin-top:1rem; font-size:.85rem; }
+.iu-tabela th, .iu-tabela td{ text-align:left; vertical-align:top; padding:.55rem .4rem; border-bottom:1px solid var(--border); font-weight:400; color:var(--text-dim); }
+.iu-tabela th{ color:var(--text); white-space:nowrap; padding-right:1.2rem; }
 .sl-visita{ align-items:center; margin-bottom:1.6rem; }
 .sl-visita[hidden]{ display:none; }
 .sl-pref[hidden]{ display:none; }
@@ -19493,6 +19507,7 @@ button.sl-chip.is-on{ border-color:var(--accent); color:var(--accent); backgroun
 
 <script src="raiox-render.js?v=6"></script>
 <script src="admin-atualizacoes.js?v=5"></script>
+<script src="admin-importar-unidade.js?v=1"></script>
 <script src="quadro-tutor.js?v=6"></script>
 <script src="admin-quadros.js?v=1"></script>
 <script src="admin-transcricoes.js?v=2"></script>
@@ -66690,6 +66705,8 @@ No primeiro acesso, a plataforma vai pedir para você criar a sua senha nova.`;
     ueRenderSidebar();
     ueRenderBlockTypeButtons();
     document.getElementById('ueBlocksList').innerHTML = '<div class="loading">Carregando blocos…</div>';
+    // importação de unidade pronta que parou no meio neste navegador: conclui ou desfaz antes de mostrar
+    if(window.ImportarUnidade){ await window.ImportarUnidade.aoAbrirEditor(unitId); if(ueCurrentUnitId !== unitId) return; }
     await Promise.all([ ueLoadSections(), ueLoadBlocks(), ueLoadDownloads(), loadSources(), loadAuthors(), loadSourceAuthors(), ueRecsCarregar() ]);
     // Referências: re-sincroniza o snapshot (autor etc.) com o banco de obras
     // (ex.: autor linkado DEPOIS de a obra ser adicionada ao bloco). Aqui só
@@ -66796,6 +66813,69 @@ No primeiro acesso, a plataforma vai pedir para você criar a sua senha nova.`;
     if(_ueCurrentSectionId != null) ueDeleteSection(_ueCurrentSectionId);
   };
   window.ueMoveSection = function(id, dir){ ueMoveSection(id, dir); };
+  // Ponte do editor para a importação da unidade pronta (admin-importar-unidade.js, 26/12/2026).
+  window._ueImportacaoUnidade = {
+    tipos: Array.from(new Set(UE_BLOCK_TYPES.map(function(t){ return t.type; }))),
+    unidadeAberta: function(){ return ueCurrentUnitId; },
+    nomeDaUnidade: function(id){ const u = (unitsCache || []).find(function(x){ return String(x.id) === String(id); }); return (u && u.title) || ''; },
+    reabrir: function(id){ return openUnitEditor(id); },
+    topicoDoEdital: function(codigo, subjectId){ return _ueResolverTemasEdital([codigo], subjectId, 'da unidade')[0]; },
+    // Questões Ubique do arquivo: confere tudo, sem gravar. Devolve { groups, gemeas } ou lança (com .lista).
+    ubiquePreparar: async function(json, subjectId){
+      const parsed = _ueOqParseImportJSON(JSON.stringify(json));
+      const groups = (parsed.groups || []).slice();
+      groups.forEach(function(g){ if(!g.concurso) g.concurso = parsed.concurso || ''; });
+      if(groups.some(function(g){ return String(g.origin || '').trim() || (g.questions || []).some(function(q){ return q.type !== 'true_false'; }); })) throw new Error('As questões Ubique do arquivo precisam ser de Certo ou errado e sem código de prova.');
+      await Promise.all([loadQuestions(), loadTfItems(), loadTfItemComments()]);
+      const prep = _ueImportPreparar(groups, subjectId);
+      if(prep.conferencia.erros.length){ const e = new Error(prep.conferencia.erros[0]); e.lista = prep.conferencia.erros; throw e; }
+      return { groups: groups, gemeas: groups.filter(function(g){ return !!_ueBankFindGroupTwinByText('true_false', g.questions || [], g); }).length };
+    },
+    // Grava grupo a grupo e devolve os grupos no formato do bloco. aoCriar({ questao, textos }) registra os números
+    // ANTES de eles existirem no banco: se a resposta se perder no caminho, o desfazer ainda acha tudo. Se o grupo
+    // já estava no Banco, os números registrados não são usados e o desfazer não acha nada com eles.
+    ubiqueGravar: async function(prep, subjectId, aoCriar){
+      const out = [];
+      for(const g of prep.groups){
+        g._idNovo = crypto.randomUUID();
+        const textos = (g.reference_texts || []).filter(function(t){ return t.id == null || String(t.id).trim() === ''; });
+        textos.forEach(function(t){ t._idNovo = crypto.randomUUID(); });
+        aoCriar({ questao: g._idNovo, textos: textos.map(function(t){ return t._idNovo; }) });
+        const r = await _ueBankCreateGroupFromInline(g, subjectId, g._examId, null);
+        const falhou = (r.childErrors || []).concat((r.avisos || []).filter(function(x){ return /não consegui gravar/i.test(x); }));
+        if(falhou.length) throw new Error(falhou[0]);
+        const ref = r.refs[0];
+        if(!ref || !ref.itemIds || ref.itemIds.length !== (g.questions || []).length) throw new Error('Uma questão Ubique entrou incompleta no Banco.');
+        if(!r.wasExisting){
+          // texto de apoio e matéria que não entram só geram aviso no console do painel: aqui são conferidos
+          const q = questoes(), esperados = (g.reference_texts || []).filter(function(t){ return String(t.body || '').trim() || String(t.image || '').trim() || (t.id != null && String(t.id).trim()); }).length;
+          const lig = await q.from('question_reference_texts').select('reference_text_id').eq('question_id', ref.id);
+          if(lig.error || lig.data.length < esperados) throw new Error('O texto de uma questão Ubique não entrou no Banco.');
+          const mat = await q.from('question_subjects').select('subject_id').eq('question_id', ref.id);
+          if(mat.error || !mat.data.length) throw new Error('A matéria de uma questão Ubique não entrou no Banco.');
+        }
+        out.push({ id: 'g' + (out.length + 1), bank_question_id: String(ref.id), bank_item_ids: ref.itemIds.map(String) });
+      }
+      return out;
+    },
+    ubiqueDesfazer: async function(criados){
+      for(const c of criados){
+        const existe = await questoes().from('questions').select('id').eq('id', c.questao);
+        if(existe.error) throw new Error(existe.error.message);
+        if(existe.data.length && !(await _ueDesfazerGrupoNovo(c.questao, []))) throw new Error('uma questão Ubique ficou no Banco');
+        if(c.textos.length){
+          const tx = await questoes().from('reference_texts').delete().in('id', c.textos);
+          if(tx.error) throw new Error(tx.error.message);
+        }
+        if(Array.isArray(questionsCache)) questionsCache = questionsCache.filter(function(q){ return String(q.id) !== String(c.questao); });
+      }
+    },
+    // Etiquetas do edital e listas do painel em dia depois de importar (o mesmo que o painel faz ao vincular uma unidade).
+    atualizarPainel: async function(){
+      await _ueRecomputeEditalTags();
+      await Promise.all([loadQuestions(), loadTfItems(), loadTfItemComments(), loadReferenceTexts(), loadQuestionRefs(), loadQuestionSubjects()]);
+    },
+  };
   window.ueOpenImportJSON = function(){ ueOpenImportJSON(); };
   window.ueImportJSONPreview = function(){ ueImportJSONPreview(); };
   window.ueImportJSONConfirm = function(){ ueImportJSONConfirm(); };
@@ -67574,6 +67654,8 @@ No primeiro acesso, a plataforma vai pedir para você criar a sua senha nova.`;
   function ueRenderSectionsNav(){
     const el = document.getElementById('ueSectionsNav');
     if(!el) return;
+    const btUnidade = document.getElementById('ueImportarUnidadeBtn');
+    if(btUnidade){ const mt = _ueMateriaDaUnidade(); btUnidade.hidden = !(mt && mt.natureza === 'idioma' && !ueAllBlocksCache.length); }
     if(!ueSectionsCache.length){
       el.innerHTML = '<p class="card-body" style="margin:0;color:var(--text-mute);font-style:italic;font-size:.8rem">Nenhuma seção.</p>';
       return;
@@ -74743,6 +74825,7 @@ No primeiro acesso, a plataforma vai pedir para você criar a sua senha nova.`;
       const body = (r.body || '').trim();
       if(!body && !(r.image || '').trim()) continue; // pula vazio
       const rt = await questoes().from('reference_texts').insert({
+        ...(r._idNovo ? { id: r._idNovo } : {}),   // id escolhido por quem chama (importação da unidade pronta)
         exam_id:   examId,
         year:      year,
         label:     r.label    || null,
@@ -75633,6 +75716,9 @@ No primeiro acesso, a plataforma vai pedir para você criar a sua senha nova.`;
       // MC já existente = 1 questão; reusa como está (sem duplicar opções).
     } else {
       const ins = await questoes().from('questions').insert({
+        // _idNovo: id escolhido por quem chama (importação da unidade pronta), para achar e desfazer o grupo
+        // mesmo se a resposta do banco se perder no caminho. Sem ele, o banco escolhe, como sempre.
+        ...(g._idNovo ? { id: g._idNovo } : {}),
         type:             qType,
         enunciado:        enunciado || null,
         origin:           code || null,
@@ -75817,6 +75903,40 @@ No primeiro acesso, a plataforma vai pedir para você criar a sua senha nova.`;
   }
   /* IMPORT-CONFERE-FIM */
 
+  // O que toda importação resolve ANTES de gravar: o concurso de cada grupo, o tema do edital de cada item e a
+  // conferência dos itens C/E contra o banco. Lança Error se faltar algo. Usada pelo "Importar tudo" e pela
+  // importação da unidade pronta (admin-importar-unidade.js).
+  function _ueImportPreparar(groups, subjectId){
+    // Concurso de cada grupo (e de cada discursiva com concurso próprio)
+    const concursosUsados = {};            // examId → fonte
+    const avisos = [];
+    for(const g of groups){
+      const rg = _ueResolverConcurso({ explicito: g.concurso, origin: g.origin, subjectId: subjectId });
+      g._examId = rg.examId; concursosUsados[rg.examId] = rg.fonte; if(rg.aviso) avisos.push(rg.aviso);
+      for(const q of (Array.isArray(g.questions) ? g.questions : [])){
+        if(q.type !== 'essay' || !(q.concurso || /^\[[a-z]+:#/i.test(String(q.origin || '')))) continue;
+        const rq = _ueResolverConcurso({ explicito: q.concurso || g.concurso, origin: q.origin || g.origin, subjectId: subjectId });
+        q._examId = rq.examId; concursosUsados[rq.examId] = rq.fonte; if(rq.aviso) avisos.push(rq.aviso);
+      }
+    }
+    // Tema do edital por item (código inexistente aborta tudo)
+    for(const g of groups){
+      const gTemas = Array.isArray(g.temas) ? g.temas : [];
+      for(const q of (Array.isArray(g.questions) ? g.questions : [])){
+        const codigos = (Array.isArray(q.temas) && q.temas.length) ? q.temas : gTemas;
+        const rotulo = q.origin || g.origin || ('"' + String(q.statement || q.command || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) + '…"');
+        if(q.type === 'true_false' && !codigos.length){
+          throw new Error('Item sem tema do edital: ' + rotulo + '. Preencha "temas" com o código do tema no edital da matéria (ex.: ["2.3.13"]), no item ou no grupo. Nada foi importado.');
+        }
+        q._temaIds = _ueResolverTemasEdital(codigos, subjectId, rotulo);
+      }
+    }
+    // Itens C/E conferidos contra o banco inteiro (09/10/2026): grupo achado pelo código dos itens quando o do
+    // grupo não existe; item que já está em outro grupo para tudo, sem gravar nada.
+    groups.forEach(function(g){ delete g._grupoBanco; });
+    return { concursosUsados: concursosUsados, avisos: avisos, conferencia: _ueImportConferirItens(groups) };
+  }
+
   // Desfaz um grupo NOVO que falhou no meio da gravação (09/10/2026): apaga a questão, que leva junto
   // em cascata itens, alternativas, ligações e temas, e os textos de apoio criados nesta tentativa.
   // Sem isso o grupo ficava vazio no banco e a próxima tentativa o achava pelo código e falhava igual.
@@ -75982,41 +76102,11 @@ No primeiro acesso, a plataforma vai pedir para você criar a sua senha nova.`;
       return;
     }
 
-    // Concurso de cada grupo (e de cada discursiva com concurso próprio), resolvido
-    // ANTES de gravar qualquer coisa: um erro aqui não deixa importação pela metade.
-    const concursosUsados = {};            // examId → fonte
-    const avisosConcurso = [];
-    try{
-      for(const g of groups){
-        const rg = _ueResolverConcurso({ explicito: g.concurso, origin: g.origin, subjectId: subjectId });
-        g._examId = rg.examId; concursosUsados[rg.examId] = rg.fonte; if(rg.aviso) avisosConcurso.push(rg.aviso);
-        for(const q of (Array.isArray(g.questions) ? g.questions : [])){
-          if(q.type !== 'essay' || !(q.concurso || /^\[[a-z]+:#/i.test(String(q.origin || '')))) continue;
-          const rq = _ueResolverConcurso({ explicito: q.concurso || g.concurso, origin: q.origin || g.origin, subjectId: subjectId });
-          q._examId = rq.examId; concursosUsados[rq.examId] = rq.fonte; if(rq.aviso) avisosConcurso.push(rq.aviso);
-        }
-      }
-    }catch(e){ show('<span style="color:var(--red)">' + esc(e.message) + '</span>', false); return; }
-
-    // Tema do edital por item: resolvido ANTES de gravar qualquer coisa (código inexistente aborta tudo).
-    try{
-      for(const g of groups){
-        const gTemas = Array.isArray(g.temas) ? g.temas : [];
-        for(const q of (Array.isArray(g.questions) ? g.questions : [])){
-          const codigos = (Array.isArray(q.temas) && q.temas.length) ? q.temas : gTemas;
-          const rotulo = q.origin || g.origin || ('"' + String(q.statement || q.command || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) + '…"');
-          if(q.type === 'true_false' && !codigos.length){
-            throw new Error('Item sem tema do edital: ' + rotulo + '. Preencha "temas" com o código do tema no edital da matéria (ex.: ["2.3.13"]), no item ou no grupo. Nada foi importado.');
-          }
-          q._temaIds = _ueResolverTemasEdital(codigos, subjectId, rotulo);
-        }
-      }
-    }catch(e){ show('<span style="color:var(--red)">' + esc(e.message) + '</span>', false); return; }
-
-    // Itens C/E conferidos contra o banco inteiro ANTES de gravar (09/10/2026): grupo achado pelo código
-    // dos itens quando o do grupo não existe; item que já está em outro grupo para tudo, sem gravar nada.
-    groups.forEach(function(g){ delete g._grupoBanco; });
-    const conferencia = _ueImportConferirItens(groups);
+    // Concurso, tema do edital e conferência contra o banco, ANTES de gravar: um erro aqui não deixa
+    // importação pela metade.
+    let concursosUsados, avisosConcurso, conferencia;
+    try{ const prep = _ueImportPreparar(groups, subjectId); concursosUsados = prep.concursosUsados; avisosConcurso = prep.avisos; conferencia = prep.conferencia; }
+    catch(e){ show('<span style="color:var(--red)">' + esc(e.message) + '</span>', false); return; }
     if(conferencia.erros.length){
       show('<span style="color:var(--red)"><strong>Nada foi importado.</strong> ' + conferencia.erros.length + (conferencia.erros.length === 1 ? ' item precisa' : ' itens precisam') + ' de correção no JSON:</span>'
         + '<ul style="margin:.3rem 0 0;padding-left:1.2rem;font-size:.74rem;color:var(--red)">'
@@ -79582,6 +79672,7 @@ No primeiro acesso, a plataforma vai pedir para você criar a sua senha nova.`;
             <button class="btn btn-ghost btn-sm" onclick="ueRenameCurrentSection()" title="Renomear seção">✎ renomear</button>
             <button class="btn btn-ghost btn-sm" style="color:var(--red)" onclick="ueDeleteCurrentSection()" title="Apagar seção">🗑 apagar</button>
             <button class="btn btn-ghost btn-sm" onclick="ueOpenImportJSON()" title="Importar JSON">⇪ Importar JSON</button>
+            <button class="btn btn-sm" id="ueImportarUnidadeBtn" onclick="ImportarUnidade.abrir()" title="Enche a unidade vazia com o arquivo pronto: seções, textos, treinos, questões e comentários" hidden>Importar unidade pronta</button>
             <button class="btn btn-ghost btn-sm" id="ueTogglePreviewBtn" onclick="ueTogglePreview()" title="Mostra ou esconde a pré-visualização de todos os blocos">Ocultar preview</button>
           </div>
           <div id="ueBlockTypeBtns" style="display:flex;gap:.4rem;flex-wrap:wrap"></div>
