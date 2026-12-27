@@ -139,7 +139,9 @@ async function conteudo(unit, S, op, t){
     const conta = { fig: 0 }, doBloco = b => cx.querySelector('#block-' + CSS.escape(String(b.id)));
     S.forEach(s => { s.veus = []; s.blocos.forEach(b => { const r = (TX.has(b.type) || TB.has(b.type)) && doBloco(b); if(r) trataTexto(r, op, s.veus); }); });
     try{ notas(cx, unit, op); }catch(e){ console.warn('[baixar texto] comentários:', e); }
-    const origem = location.origin + location.pathname.replace(/[^/]*$/, ''), link = b => { try{ const h = window._blocoHref ? window._blocoHref(unit.id, null, b.id) : ''; return h ? origem + h : ''; }catch(_){ return ''; } };
+    // o endereço de cada bloco sai do número da unidade no banco; na árvore ela é "u732"
+    const idBanco = window.Util && Util.unitDbId ? Util.unitDbId(unit) : unit.id;
+    const origem = location.origin + location.pathname.replace(/[^/]*$/, ''), link = b => { try{ const h = window._blocoHref ? window._blocoHref(idBanco, null, b.id) : ''; return h ? origem + h : ''; }catch(_){ return ''; } };
     const blocos = new Map((unit.groups || []).flatMap(g => g.blocks || []).map(b => [String(b.id), b])); let nt = 0;
     S.forEach(s => { let h = ''; s.gabs = []; let abriu = false; s.blocos.forEach(b => { const r = (TX.has(b.type) || TB.has(b.type)) && doBloco(b);
         if(b.type === 'keypoints' && r) h += '<section class="tx-kp"><h3 class="tx-kp-t">' + (s.apendice && limpa(b.title) ? esc(limpa(b.title)) : t.kpt || 'UbiResumo') + '</h3>' + (b.intro ? '<p>' + esc(limpa(b.intro)) + '</p>' : '') + r.firstElementChild.innerHTML + '</section>';
