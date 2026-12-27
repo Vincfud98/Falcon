@@ -26865,6 +26865,21 @@ function _refHtmlForRender(raw){
 }
 window._refHtmlForRender = _refHtmlForRender;
 
+// O texto de apoio de um grupo, com o título e a fonte (campos do Banco), como na prova: o título em cima e a fonte
+// embaixo. Só quando o próprio corpo ainda não os traz, para não repetir nas questões importadas com eles dentro.
+// Usado pela tela da questão e pelo "Baixar texto para estudo" das unidades de idioma.
+function _textoDeApoio(g){
+  const LB = window.LearningBlocks || {}, sanitize = LB.sanitizeRichHTML ? LB.sanitizeRichHTML : function(x){ return x; };
+  // HTML direto sanitizado (desescapa antes se veio escapado — ver _refHtmlForRender)
+  const corpo = sanitize(_refHtmlForRender(g.reference_text || ''));
+  const meta = g.reference_meta || null;
+  const plano = x => String(x || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+  const corpoPlano = meta ? plano(corpo) : '';
+  const titulo = (meta && meta.title && corpoPlano.indexOf(plano(meta.title)) !== 0) ? meta.title : '';
+  const fonte = meta ? [meta.author, meta.source].filter(Boolean).join('. ') : '';
+  return { corpo, titulo, fonte: fonte && !corpoPlano.includes(plano(meta.source || meta.author)) ? fonte : '' };
+}
+
 function renderQuizReference(g){
   if(!g) return '';
 
@@ -26878,21 +26893,9 @@ function renderQuizReference(g){
 
   if(!refText && !refImage && !legacyTxt && !legacyMedia) return '';
 
-  const LB = window.LearningBlocks || {};
-  const sanitize = LB.sanitizeRichHTML ? LB.sanitizeRichHTML : function(x){ return x; };
-
   let textHTML = '';
   if(refText){
-    // HTML direto sanitizado (desescapa antes se veio escapado — ver _refHtmlForRender)
-    const corpo = sanitize(_refHtmlForRender(refText));
-    // Título e fonte do texto (campos do Banco), como na prova: o título em cima e a fonte embaixo. Só
-    // quando o próprio corpo ainda não os traz, para não repetir nas questões importadas com eles dentro.
-    const meta = g.reference_meta || null;
-    const plano = x => String(x || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
-    const corpoPlano = meta ? plano(corpo) : '';
-    const titulo = (meta && meta.title && corpoPlano.indexOf(plano(meta.title)) !== 0) ? meta.title : '';
-    const fonte = meta ? [meta.author, meta.source].filter(Boolean).join('. ') : '';
-    const mostraFonte = fonte && !corpoPlano.includes(plano(meta.source || meta.author)) ? fonte : '';
+    const { corpo, titulo, fonte: mostraFonte } = _textoDeApoio(g);
     textHTML = (titulo || mostraFonte)
       ? '<div class="q-ref-text">' + (titulo ? '<div class="q-ref-title">' + Util.esc(titulo) + '</div>' : '')
         + '<div class="q-ref-text-html">' + corpo + '</div>'
@@ -75759,7 +75762,7 @@ const TextCompiler = (function(){
 // Baixar texto para estudo com layout (pasta texto/): capa e folhas no estilo da matéria, ou o Limpo. Por enquanto só os
 // administradores (pedido do dono, 16/12/2026): para o aluno segue o TextCompiler acima, até ele mandar liberar.
 const TextoLayout = {
-  V: 18,   // mudou algo em texto/: suba aqui
+  V: 19,   // mudou algo em texto/: suba aqui
   // liberado a todos os alunos em 19/12/2026 (o chefe aprovou; novidade 16); visitante segue com o texto simples
   podeVer(){ try{ return !!(window.Auth && Auth.getUser && Auth.getUser()) && !(typeof Visitante !== 'undefined' && Visitante.ativo && Visitante.ativo()) && !window.__embed; }catch(_){ return false; } },
   api: {
@@ -75769,6 +75772,15 @@ const TextoLayout = {
     quemEnsina(unit, m){
       try{ return (_profsDaUnidade(unit, m).profs || []).filter(function(p){ return p && p.name; }).map(function(p){ return { nome: p.name, trat: p.tratamento || '' }; }); }
       catch(_){ return []; }
+    },
+    // unidades de idioma (27/12/2026): quantas questões o bloco tem, para o aviso que leva à plataforma
+    questoes(b){ return normalizeQuizBlock(b).reduce(function(s, g){ return s + g.items.length; }, 0); },
+    // e o texto de prova da Abertura, com o ano e a fonte; o ano só quando a questão é mesmo de uma prova do CACD
+    textos(b){
+      return normalizeQuizBlock(b).filter(function(g){ return g.reference_text; }).map(function(g){
+        const t = _textoDeApoio(g), it = g.items[0], o = it && !_questaoInedita(it) && window.LearningBlocks && LearningBlocks.parseQuestionOrigin ? LearningBlocks.parseQuestionOrigin(it.origin) : null;
+        return { titulo: t.titulo, html: t.corpo, fonte: t.fonte, ano: o && o.exam === 'CACD' ? o.year : '' };
+      });
     }
   },
   // a matéria é a do módulo desta unidade: quem chega por link ou pela busca pode estar com outra matéria aberta
@@ -75779,6 +75791,8 @@ const TextoLayout = {
   },
   async abrir(unit, m, materia){
     materia = this.materiaDe(m, materia);
+    // idiomas: o texto da Abertura vem do banco de questões, que pode ainda estar chegando
+    if(/^L[íi]ngua /i.test(materia) && window._ensureQBank) await window._ensureQBank();
     const J = await import('./texto/janela.js?v=' + this.V);
     J.abrir({ unit: unit, materia: materia, modulo: (m && (m.title || m.label)) || '', quem: this.api.quemEnsina(unit, m), admin: !!(window.Auth && Auth.isAdmin && Auth.isAdmin()), api: this.api });
   }

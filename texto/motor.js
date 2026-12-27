@@ -3,6 +3,7 @@
 // index.html chama: const M = await import('./texto/motor.js?v=N'); await M.baixar({ unit, materia, modulo, quem, modo, capa, equipe, w })
 const V = new URL(import.meta.url).search;
 const B = await import('./base.js' + V), { paginador, arruma } = await import('./paginas.js' + V);
+const T = await import('./treinos.js' + V);
 const { esc, limpa, curta, uri, qr, ICO, HL, HLCSS, BASE, FONTES, LOGO } = B;
 
 // ── que folha é a desta matéria (e, nas Histórias e na Geografia, a deste módulo)
@@ -36,10 +37,10 @@ const temTexto = b => b.type === 'keypoints' ? (b.items || []).some(i => limpa(i
 const quadros = b => [].concat(campo(b, 'items') || campo(b, 'tables') || []).filter(t => t && (t.rows || []).some(r => Array.isArray(r) && r.length));
 const ehApendice = t => /^[\d\s.)–-]*ap[êe]ndice\b/i.test(limpa(t));
 // as seções que têm o que ler; a videoaula de uma seção só de vídeo entra no começo da seção seguinte
-function secoes(unit){
-  const S = []; let solto = [];
-  (unit.groups || []).forEach(g => { const ap = ehApendice(g.title), bl = (g.blocks || []).filter(b => b && (TX.has(b.type) ? temTexto(b) : TB.has(b.type) ? quadros(b).length : NAP.has(b.type) && (!ap || b.type === 'video')));
-    if(!bl.length) return; if(!bl.some(b => TX.has(b.type) || TB.has(b.type))){ solto.push(...bl.filter(b => b.type === 'video')); return; }
+function secoes(unit, lingua){
+  const S = []; let solto = []; const extra = b => lingua && (T.ehTreino(b) || T.ehQuestoes(b));
+  (unit.groups || []).forEach(g => { const ap = ehApendice(g.title), bl = (g.blocks || []).filter(b => b && (TX.has(b.type) ? temTexto(b) : TB.has(b.type) ? quadros(b).length : extra(b) || (NAP.has(b.type) && (!ap || b.type === 'video'))));
+    if(!bl.length) return; if(!bl.some(b => TX.has(b.type) || TB.has(b.type))){ solto.push(...bl.filter(b => b.type === 'video' || extra(b))); return; }
     if(ap && solto.length && S.length){ S[S.length - 1].blocos.push(...solto); solto = []; }
     S.push({ titulo: limpa(g.title) || 'Seção', apendice: ap, blocos: solto.concat(bl) }); solto = []; });
   if(!S.some(s => s.blocos.some(b => TX.has(b.type)))) return [];
@@ -139,11 +140,17 @@ async function conteudo(unit, S, op, t){
     S.forEach(s => { s.veus = []; s.blocos.forEach(b => { const r = (TX.has(b.type) || TB.has(b.type)) && doBloco(b); if(r) trataTexto(r, op, s.veus); }); });
     try{ notas(cx, unit, op); }catch(e){ console.warn('[baixar texto] comentários:', e); }
     const origem = location.origin + location.pathname.replace(/[^/]*$/, ''), link = b => { try{ const h = window._blocoHref ? window._blocoHref(unit.id, null, b.id) : ''; return h ? origem + h : ''; }catch(_){ return ''; } };
-    S.forEach(s => { let h = ''; s.blocos.forEach(b => { const r = (TX.has(b.type) || TB.has(b.type)) && doBloco(b);
+    const blocos = new Map((unit.groups || []).flatMap(g => g.blocks || []).map(b => [String(b.id), b])); let nt = 0;
+    S.forEach(s => { let h = ''; s.gabs = []; let abriu = false; s.blocos.forEach(b => { const r = (TX.has(b.type) || TB.has(b.type)) && doBloco(b);
         if(b.type === 'keypoints' && r) h += '<section class="tx-kp"><h3 class="tx-kp-t">' + (s.apendice && limpa(b.title) ? esc(limpa(b.title)) : t.kpt || 'UbiResumo') + '</h3>' + (b.intro ? '<p>' + esc(limpa(b.intro)) + '</p>' : '') + r.firstElementChild.innerHTML + '</section>';
         else if(b.type === 'text' && r){ const ti = limpa(b.title), igual = !ti || ti === s.titulo || ti === s.nome, corpo = r.firstElementChild; intertitulos(corpo); if(t.capit){ const p = corpo.querySelector(':scope>.tb-paragraph:first-child>p,:scope>.tx-int:first-child+.tb-paragraph>p'); if(p && p.textContent.length > 170 && /^[\s“"'(]*[A-Za-zÀ-ú]/.test(p.textContent)){ p.classList.add('capit'); notasDaCapitular(p); } }
           h += (igual ? '' : '<h3 class="tx-sub">' + esc(ti).replace(/^([\d.]+)\s/, '<span>$1</span> ') + '</h3>') + '<div class="tx-c"' + (corpo.lang ? ' lang="' + esc(corpo.lang) + '"' : '') + '>' + corpo.innerHTML + '</div>'; }
         else if(TB.has(b.type)){ if(r) h += '<h3 class="tx-sub">' + esc(limpa(b.title) || 'Tabelas') + '</h3>' + r.innerHTML; }
+        else if(T.ehTreino(b)){ const x = T.treino(b, ++nt, blocos), l = link(b); if(x.gab) s.gabs.push(x.gab);
+          if(!abriu){ abriu = true; h += '<h3 class="tx-sub tr-t">Treinos</h3>' + aviso('treino', l, '<b>Faça também na plataforma.</b> Lá cada resposta é corrigida, com a explicação e o atalho para rever a regra. <i>Abra na plataforma.</i>', l ? qr(l) : '').replace('data-atomo', 'data-atomo data-titulo'); }
+          h += x.html; }
+        else if(T.ehQuestoes(b)){ if(s.n === 1 && !s.num && API.textos) h += T.textoAbertura(API.textos(b), op.idioma);
+          const n = API.questoes ? API.questoes(b) : 0, l = link(b); if(n) h += aviso('questoes', l, '<b>' + esc(semFim(b.title) || 'Questões') + '.</b> ' + n + (n > 1 ? ' itens' : ' item') + ' com gabarito comentado. <i>Resolva na plataforma.</i>', l ? qr(l) : ''); }
         else h += naPlataforma(b, link(b), op, conta, t); });
       s.html = h; });
     return { mat }; }
@@ -227,7 +234,7 @@ async function letras(doc, w){
 const imagens = (L, w, diz) => { let n = 0; const ok = () => { n++; if(diz) diz(n, L.length); }; return Promise.all(L.map(im => (im.complete ? Promise.resolve() : ateh(new Promise(r => { im.addEventListener('load', r, { once: true }); im.addEventListener('error', r, { once: true }); }), 20000, w)).then(ok))); };
 
 export async function baixar(op){
-  const { unit, w } = op; API = op.api || {}; const S = secoes(unit); if(!S.length) return { vazio: true };
+  const { unit, w } = op; API = op.api || {}; const S = secoes(unit, tema(op.materia, op.modulo) === 'correio'); if(!S.length) return { vazio: true };
   corLivre = {}; const equipe = !!op.equipe, L = window.CompileLicenca;
   const corpoTxt = S.flatMap(s => s.blocos).filter(b => TX.has(b.type)).map(b => String(b.id) + ':' + String(b.title || '')).join('|');
   const ident = op.ident || await API.identidade('texto', 'unidade:' + unit.id, corpoTxt), lic = L.montar(ident), em = new Date(lic.emitidoEm || Date.now()), d2 = n => String(n).padStart(2, '0');
@@ -241,7 +248,7 @@ export async function baixar(op){
   // o código curto, para os lugares em que ele é desenho (nota, processo, tarja)
   u.codCurto = lic.codigo ? lic.codigo.replace(/^([A-Za-z]+)-?/, '$1 ').split('-')[0].slice(0, 9) : 'FLC ' + num; u.cpfTxt = u.cpf ? ' · CPF ' + u.cpf : '';
   const qual = op.modo === 'limpo' ? 'limpo' : tema(u.materia, u.modulo), t = (await import('./' + qual + '.js' + V)).default(u, op);
-  const cop = { equipe, czk: t.czk, traco: 0, autor: (window.MOCK_USER && (window.MOCK_USER.nickname || window.MOCK_USER.name)) || '', nota: t.nota || (n => '<aside class="tx-nota"><i>' + n.data + (n.hora ? ' · ' + n.hora : '') + '</i><span>' + esc(n.texto) + '</span></aside>') };
+  const cop = { equipe, idioma: (/^L[íi]ngua (Inglesa|Espanhola|Francesa)/i.exec(op.materia || '') || ['', ''])[1].toLowerCase().replace(/^(ing|esp|fra).*/, (_, x) => ({ ing: 'en', esp: 'es', fra: 'fr' })[x]), czk: t.czk, traco: 0, autor: (window.MOCK_USER && (window.MOCK_USER.nickname || window.MOCK_USER.name)) || '', nota: t.nota || (n => '<aside class="tx-nota"><i>' + n.data + (n.hora ? ' · ' + n.hora : '') + '</i><span>' + esc(n.texto) + '</span></aside>') };
   const { mat } = await conteudo(unit, S, cop, t), cad = caderno(unit);
   const just = document.documentElement.getAttribute('data-alinhamento') === 'justificado';
   const livres = Object.entries(corLivre).map(([c, v]) => /^#[0-9a-f]{3,8}$/i.test(v) ? B.cssGrifo(c, v) : '').join(''), marcaImg = (lic.marca.match(/src="(data:[^"]+)"/) || [])[1];
@@ -249,11 +256,11 @@ export async function baixar(op){
   // o fecho do tema; se ele não couber no pé da folha, entra só a linha com as respostas (o paginador escolhe)
   const fecho = s => { const f = t.fim ? t.fim(s.veus, s) : respostas(s.veus); return f + (/ data-ou/.test(f) ? '<div class="tx-rs" data-atomo data-senao><b>O que você ocultou:</b><span>' + s.veus.map((x, i) => (i + 1) + '. ' + x).join(' &nbsp;&nbsp; ') + '</span></div>' : ''); };
   const secHtml = S.map(s => '<section class="tx-s">' + marcaTitulo(t.abre ? t.abre({ num: s.num, titulo: s.nome, n: s.n, apendice: s.apendice }) : '<header class="tx-h"><span>' + (s.num ? 'Seção ' + s.num : s.apendice ? 'Material de apoio' : 'Seção') + '</span><h2>' + esc(s.nome) + '</h2></header>') + '<div class="tx-fluxo">' + s.html + '</div>' + (s.apendice && !s.veus.length ? '' : fecho(s)) + '</section>').join('') +
-    (cad ? '<section class="tx-s">' + marcaTitulo(t.abre ? t.abre({ num: '', titulo: 'Meu caderno', n: S.length + 1, caderno: true }) : '<header class="tx-h"><span>Suas anotações</span><h2>Meu caderno</h2></header>') + '<div class="tx-fluxo">' + cad + '</div></section>' : '');
+    (cad ? '<section class="tx-s">' + marcaTitulo(t.abre ? t.abre({ num: '', titulo: 'Meu caderno', n: S.length + 1, caderno: true }) : '<header class="tx-h"><span>Suas anotações</span><h2>Meu caderno</h2></header>') + '<div class="tx-fluxo">' + cad + '</div></section>' : '') + T.gabarito(S, t);
   if(w.closed) return { fechou: true };
   const doc = w.document, nomeArq = 'Unidade ' + num + ' · ' + titulo + (equipe ? ' (cópia da equipe)' : '');
   doc.open(); doc.write('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">' + lic.metaTags + '<meta name="viewport" content="width=860"><title>' + esc(nomeArq) + '</title>' + [FONTES].concat(t.fontes || []).map(f => '<link rel="stylesheet" href="' + esc(f) + '">').join('') +
-    '<style>' + (mat ? UbqMath.cssDocumento() : '') + BASE + HLCSS + livres + (t.css || '') + (marcaImg ? '.pg-wm{background:url(' + marcaImg + ') center/contain no-repeat}' : '') + '</style></head><body><!-- ' + lic.forense + ' -->' +
+    '<style>' + (mat ? UbqMath.cssDocumento() : '') + BASE + T.TRCSS + HLCSS + livres + (t.css || '') + (marcaImg ? '.pg-wm{background:url(' + marcaImg + ') center/contain no-repeat}' : '') + '</style></head><body><!-- ' + lic.forense + ' -->' +
     '<div id="espera">' + LOGO + '<span>Preparando as folhas do seu texto</span><i><b></b></i><small></small></div><div class="bx"><span>As folhas estão prontas.</span><button type="button" onclick="window.print()">Salvar em PDF ou imprimir</button></div>' +
     '<main id="folhas"' + (just ? ' class="just"' : '') + '></main><div id="molde"' + (just ? ' class="just"' : '') + '><div class="pg"><div class="pg-corpo">' + secHtml + '</div></div></div></body></html>'); doc.close();
   await ateh(new Promise(r => { if(doc.readyState === 'complete') r(); else w.addEventListener('load', r, { once: true }); }), 12000, w);
@@ -267,7 +274,7 @@ export async function baixar(op){
   // o número da folha assenta na mesma linha do rodapé, seja qual for a letra do tema
   const base = el => { const x = doc.createElement('span'); x.style.cssText = 'display:inline-block;width:0;height:0'; el.appendChild(x); const y = x.getBoundingClientRect().bottom; x.remove(); return y; }, ny = base(prova.pg.querySelector('.tx-pe>span')) - base(prova.pg.querySelector('.pg-n'));
   if(Math.abs(ny) > .3 && Math.abs(ny) < 14) casa.style.setProperty('--ny', ny.toFixed(1) + 'px');
-  prova.pg.remove(); ajustaCapa(capa, w); cabeTitulo(molde, w); if(mat) colaFormulas(molde, doc); tabelas(molde, w); arruma(molde);
+  const altoFolha = prova.corpo.clientHeight; prova.pg.remove(); ajustaCapa(capa, w); cabeTitulo(molde, w); if(mat) colaFormulas(molde, doc); tabelas(molde, w); arruma(molde); T.folhasGabarito(molde, altoFolha);
   // a medida das imagens fica escrita, para a folha não depender de elas carregarem de novo
   molde.querySelectorAll('img').forEach(im => { const r = im.getBoundingClientRect(); if(r.width > 2 && r.height > 2){ im.style.width = r.width.toFixed(1) + 'px'; im.style.height = r.height.toFixed(1) + 'px'; } });
   const P = paginador({ doc, faz }); P.comeca(1); const secs = [...molde.children], total = molde.textContent.length || 1; let feito = 0, t0 = performance.now();
