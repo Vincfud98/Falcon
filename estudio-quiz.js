@@ -240,7 +240,8 @@
       Q.cDir = api.sb.channel('aovivo-dir:' + Q.pl.canal_dir, { config: { private: true } }).on('broadcast', { event: '*' }, function(m){
         try{ doDir(m && m.event, (m && m.payload) || {}); }catch(e){ console.error('[quiz] dir', e); }
         repassar('dir', m);
-      }).subscribe();
+      // o canal passou a ouvir (ou voltou, depois de uma queda): quem entrou ou respondeu antes disso só está no servidor
+      }).subscribe(function(st){ if(st === 'SUBSCRIBED') agendarVer(0); });
       if(Q.pl.canal) Q.cPub = api.sb.channel('aovivo:' + Q.pl.canal, { config: { private: true } }).on('broadcast', { event: '*' }, function(m){
         try{ doPub(m && m.event); }catch(e){ console.error('[quiz] pub', e); }
         repassar('pub', m);
