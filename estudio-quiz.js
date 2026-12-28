@@ -87,6 +87,10 @@
       porQuiz: null,       // o que quem dirige mudou NESTE quiz, neste computador: { id, ng, vis } (volta depois de recarregar)
       enqAberta: false,    // há enquete aberta (aba Enquete): a próxima pergunta espera
       pergAvisada: null,
+      va: 0,               // quando foi a última escolha sobre o quadro deste quiz (escondido, gravação, resposta sozinha)
+      outra: null,         // a escolha que outra pessoa que dirige mandou: { id, va, vis, ng, soz }
+      lida: '',            // o último aviso de outra pessoa que dirige que me fez ler o servidor
+      convMeu: false,      // o próximo quadro mandado à sala é de algo que EU fiz
     };
     lerLocal();
 
@@ -97,7 +101,7 @@
         if(d && typeof d === 'object'){
           if(d.monta && Array.isArray(d.monta.perguntas)) Q.monta = Object.assign(Q.monta, d.monta, { perguntas: d.monta.perguntas.slice(0, MAX_PERG) });
           if(typeof d.ng === 'boolean') Q.ng = d.ng;
-          if(d.porQuiz && d.porQuiz.id != null) Q.porQuiz = { id: d.porQuiz.id, ng: d.porQuiz.ng, vis: d.porQuiz.vis };
+          if(d.porQuiz && d.porQuiz.id != null) Q.porQuiz = { id: d.porQuiz.id, ng: d.porQuiz.ng, vis: d.porQuiz.vis, va: Number(d.porQuiz.va) || 0 };
           if(d.descartado) Q.descartado = String(d.descartado);
         }
       }catch(_){}
@@ -105,7 +109,7 @@
     }
     // ng guardado é a escolha para o PRÓXIMO quiz; a mudança durante um quiz fica em porQuiz
     function gravarLocal(){ try{ localStorage.setItem(CHAVE, JSON.stringify({ monta: Q.monta, ng: Q.ngPadrao, porQuiz: Q.porQuiz, descartado: Q.descartado || '' })); }catch(_){} }
-    function lembrarQuiz(){ if(Q.quiz){ Q.porQuiz = { id: Q.quiz.id, ng: Q.ng, vis: Q.vis }; gravarLocal(); } }
+    function lembrarQuiz(va){ if(Q.quiz){ Q.va = va || agoraServ(); Q.porQuiz = { id: Q.quiz.id, ng: Q.ng, vis: Q.vis, va: Q.va }; gravarLocal(); } }
 
     // ── o servidor ──
     function ErroQuiz(codigo, detalhe){ this.codigo = codigo; this.detalhe = detalhe || ''; this.message = NOMES_ERRO[codigo] || detalhe || codigo; }
@@ -158,7 +162,8 @@
       });
     }
     function aplicarQuiz(qz){
-      const fAntes = fase(), idAntes = Q.quiz ? String(Q.quiz.id) : '';
+      const fAntes = fase(), idAntes = Q.quiz ? String(Q.quiz.id) : '', ordAntes = ordemAtual();
+      const placar = fAntes === 'pergunta' ? fotoPlacar() : null;
       Q.quiz = qz && typeof qz === 'object' && qz.estado ? qz : null;
       const p = pergPub(), pid = p ? String(p.id) : null;
       if(pid !== Q.pid){ Q.pid = pid; Q.n = 0; Q.lit = new Set(); Q.fimTempo = false; Q.todos = false; Q.autoFeito = false; }
@@ -171,6 +176,15 @@
           const meu = Q.porQuiz && String(Q.porQuiz.id) === String(Q.quiz.id) ? Q.porQuiz : null;
           Q.ng = meu && typeof meu.ng === 'boolean' ? meu.ng : typeof Q.quiz.na_gravacao === 'boolean' ? Q.quiz.na_gravacao : Q.ngPadrao;
           Q.vis = meu && typeof meu.vis === 'boolean' ? meu.vis : true;
+          Q.va = meu ? meu.va : 0;
+          Q.antes = null; Q.seq = {};
+          adotar();
+        }
+        // a resposta apareceu (mostrada aqui ou por outra pessoa que dirige): o ranking anima a partir do placar de antes
+        else if(placar && ordemAtual() === ordAntes && (fase() === 'resposta' || fase() === 'ranking')){
+          Q.antes = { mapa: placar, ordem: ordAntes };
+          const g = gabaritoAtual();
+          if(g) pessoas().forEach(function(x){ const id = String(x.id); Q.seq[id] = x.resposta_atual === g ? (Q.seq[id] || 0) + 1 : 0; });
         }
       }
       else Q.ng = Q.ngPadrao;
@@ -206,7 +220,7 @@
         if(d.quiz && Q.descartado && String(d.quiz.id) === Q.descartado) aplicarQuiz(null); else aplicarQuiz(d.quiz);
         avisarPlateia({ enquete: d.enquete || null, sinais: d.sinais || null });
         Q.erroCarga = '';
-      }catch(e){ Q.erroCarga = e.codigo === 'nao_publicada' || e.codigo === 'acao_desconhecida' ? e.message : (Q.carregou ? '' : e.message); }
+      }catch(e){ Q.lida = ''; Q.erroCarga = e.codigo === 'nao_publicada' || e.codigo === 'acao_desconhecida' ? e.message : (Q.carregou ? '' : e.message); }
       Q.carregou = true; Q.carregando = false;
       ouvir(); pintar(); painel(); mandarConv();
     }
@@ -281,9 +295,10 @@
     async function fazer(rotulo, fn){
       if(Q.ocupado) return;
       Q.ocupado = rotulo; Q.minhaAte = Date.now() + 4000; painel();
-      try{ await fn(); }
+      let fiz = false;
+      try{ await fn(); fiz = true; }
       catch(e){ toast('O quiz não andou: ' + (e && e.message ? e.message : String(e)), true); if(e && e.codigo === 'estado_invalido') agendarVer(0); }
-      finally{ Q.ocupado = ''; Q.minhaAte = Date.now() + 2500; painel(); pintar(); mandarConv(); }
+      finally{ Q.ocupado = ''; Q.minhaAte = Date.now() + 2500; painel(); pintar(); mandarConv(false, fiz); }
     }
     function tempoS(){ const m = Q.monta; return m.tempoTipo === 'livre' ? null : m.tempoTipo === 'outro' ? m.tempoOutro : m.tempo; }
     function abrirSala(){
@@ -297,8 +312,9 @@
         });
         if(d.plateia && d.plateia.codigo) aplicarPlateia(d.plateia); else aplicarPlateia(await chamar('plateia', { evento: evento }));
         avisarPlateia();
-        Q.seq = {}; Q.antes = null; Q.descartado = '';
+        Q.descartado = '';
         aplicarQuiz(d.quiz);
+        lembrarQuiz();   // as escolhas com que lancei valem para todos os que dirigem
         ouvir();
         if(api.S.aba !== 'quiz') api.irAba('quiz');
         toast('A sala do quiz está aberta: o código aparece no quadro. Quando todos entrarem, clique em Começar.');
@@ -315,14 +331,7 @@
       return m;
     }
     function revelar(){
-      return fazer('revelar', async function(){
-        const antes = fotoPlacar(), ordem = ordemAtual();
-        const d = await chamar('revelar', { quiz: Q.quiz.id });
-        aplicarQuiz(d.quiz);
-        Q.antes = { mapa: antes, ordem: ordem };
-        const g = gabaritoAtual();
-        if(g) pessoas().forEach(function(p){ const id = String(p.id); Q.seq[id] = p.resposta_atual === g ? (Q.seq[id] || 0) + 1 : 0; });
-      });
+      return fazer('revelar', async function(){ const d = await chamar('revelar', { quiz: Q.quiz.id }); aplicarQuiz(d.quiz); });
     }
     function verRanking(){ return fazer('ranking', async function(){ const d = await chamar('ranking', { quiz: Q.quiz.id }); aplicarQuiz(d.quiz); }); }
     function encerrar(semPerguntar){
@@ -359,7 +368,7 @@
         + '<div class="jan-pe"><button class="btn" type="button" data-fechar="1">Cancelar</button><button class="btn btn-danger" type="button" data-qz="fecharPlateiaSim">Fechar a plateia</button></div>');
     }
     // o quiz que acabou sai do quadro e da aba (o servidor ainda o devolve por 30 min: fica marcado como descartado)
-    function outroQuiz(){ if(Q.quiz) Q.descartado = String(Q.quiz.id); aplicarQuiz(null); Q.antes = null; Q.seq = {}; gravarLocal(); pintar(); painel(); mandarConv(true); }
+    function outroQuiz(){ if(Q.quiz) Q.descartado = String(Q.quiz.id); aplicarQuiz(null); Q.antes = null; Q.seq = {}; gravarLocal(); pintar(); painel(); mandarConv(true, true); }
     function proximoPasso(){
       const f = fase();
       if(abreProxima()){
@@ -434,6 +443,7 @@
       if(!Q.quiz) return null;
       const f = fase(), ps = pessoas(), p = pergPub();
       const vm = {
+        id: String(Q.quiz.id), va: Q.va, soz: !!Q.monta.sozinho,   // para quem mais dirige
         f: f, vis: !!Q.vis, ng: !!Q.ng, cod: Q.pl ? String(Q.pl.codigo || '') : '', tot: total(), modo: Q.quiz.modo || 'vel', ts: Q.quiz.tempo_s == null ? null : Number(Q.quiz.tempo_s),
         ag: agoraServ(), np: ps.length, ps: ps.slice(0, MAX_CHIPS).map(function(x){ return [String(x.id), String(x.apelido || '')]; }),
       };
@@ -644,18 +654,23 @@
       }
     }
 
-    // ── a sala: o principal manda o quadro do quiz aos convidados com conta ──
-    function mandarConv(imediato){
-      if(!api.dirige() || !api.sala.ligada() || !api.sala.dentro() || !api.sala.souPrincipal()) return;
+    // ── a sala: o quadro do quiz vai a todos os que têm conta ──
+    // Quem conta o andamento (quem entrou, quantos responderam) é o principal. Quem dirige sem ser o principal manda o que
+    // ELE fez (lançou, avançou, tirou do quadro). Quem só assiste desenha o que chega; quem dirige lê o servidor (deOutro).
+    const semQuadro = function(){ return { f: '', desc: Q.descartado || '' }; };
+    function mandarConv(imediato, meu){
+      if(!api.dirige() || !api.sala.ligada() || !api.sala.dentro()) return;
+      if(meu) Q.convMeu = true;
+      if(!api.sala.souPrincipal() && !Q.convMeu) return;
       if(Q.convT && !imediato) return;
       const falta = imediato ? 0 : Math.max(0, 700 - (Date.now() - Q.convUlt));
       clearTimeout(Q.convT);
       Q.convT = setTimeout(function(){
-        Q.convT = null; Q.convUlt = Date.now();
+        Q.convT = null; Q.convUlt = Date.now(); Q.convMeu = false;
         // o QR vai à parte (é o maior pedaço) e só quando o código muda
         const k = Q.quiz && Q.pl ? String(Q.pl.codigo || '') : '';
         if(k && Q.qrMandado !== k){ Q.qrMandado = k; mandarQr(); }
-        api.sala.enviar('qz', construir() || { f: '' }, { assunto: 'qz', so: 'equipe' });
+        api.sala.enviar('qz', construir() || semQuadro(), { assunto: 'qz', so: 'equipe' });
       }, falta);
     }
     function mandarQr(para){
@@ -664,13 +679,41 @@
     }
     function receber(tipo, o, de){
       if(tipo !== 'qz' && tipo !== 'qzqr') return false;
-      if(api.dirige() || !api.sala.dirigeUid(de) || !o || typeof o !== 'object') return true;
+      if(!api.sala.dirigeUid(de) || !o || typeof o !== 'object') return true;
+      if(api.dirige()){ if(tipo === 'qz') deOutro(o); return true; }
       if(tipo === 'qzqr'){ if(o.qr && o.qr.d) Q.convQr = { n: Number(o.qr.n) || 0, d: String(o.qr.d) }; pintar(); return true; }
       const fAntes = Q.conv ? Q.conv.f : '';
       Q.conv = limparConv(o);
       if(Q.conv.ag) Q.convOff = Q.conv.ag - Date.now();
       if(Q.conv.f !== fAntes){ Q.animar = true; abaConvidadoVisivel(); }
       pintar(); painelLogo();
+      return true;
+    }
+    // ── o quiz é um só para todos os que dirigem (27/12) ──
+    // O aviso da sala diz que outra pessoa que dirige mexeu no quiz. O que é do servidor (o quiz, a pergunta, o código) eu
+    // leio de novo lá, e a leitura liga o tempo real; o que é só do quadro (escondido, fora da gravação, resposta sozinha,
+    // tirado) vale a última escolha, de quem for. Sem isto, quem já estava na sala não via o quiz lançado depois.
+    const ondeEsta = function(o){ return o.f ? [o.id, o.f, o.p ? o.p.o : '', o.cod].join('|') : ''; };
+    function deOutro(o){
+      const vm = limparConv(o), n = function(v){ return Number(v) || 0; };
+      vm.id = String(o.id == null ? '' : o.id).slice(0, 40);
+      const desc = String(o.desc == null ? '' : o.desc).slice(0, 40), va = n(o.va);
+      let mudou = false;
+      if(vm.f && vm.id && va > (Q.outra ? Q.outra.va : 0)) Q.outra = { id: vm.id, va: va, vis: vm.vis, ng: vm.ng, soz: !!o.soz };
+      if(desc && desc !== Q.descartado && (Q.quiz ? String(Q.quiz.id) === desc : n(desc) > n(Q.descartado))){
+        Q.descartado = desc; mudou = !!Q.quiz;
+        if(Q.quiz){ aplicarQuiz(null); Q.antes = null; Q.seq = {}; }
+        gravarLocal();
+      }
+      if(adotar()) mudou = true;
+      if(mudou){ pintar(); painel(); if(api.sala.souPrincipal()) mandarConv(true); }
+      const dela = ondeEsta(vm);
+      if(dela !== ondeEsta(construir() || {}) && dela !== Q.lida && !(vm.f && vm.id === Q.descartado)){ Q.lida = dela; agendarVer(0); }
+    }
+    function adotar(){
+      const o = Q.outra;
+      if(!o || !Q.quiz || String(Q.quiz.id) !== o.id || o.va <= Q.va) return false;
+      Q.vis = o.vis; Q.ng = o.ng; Q.monta.sozinho = o.soz; lembrarQuiz(o.va);
       return true;
     }
     // a aba Quiz de quem só assiste aparece enquanto há quiz no quadro (o estúdio reavalia as abas a cada redesenho; aqui
@@ -867,7 +910,7 @@
       else if(ac === 'encerrar') encerrar(false);
       else if(ac === 'encerrarSim'){ api.fechar(); encerrar(true); }
       else if(ac === 'tirarSim') tirar(b.dataset.id);
-      else if(ac === 'vis'){ Q.vis = !Q.vis; lembrarQuiz(); pintar(); painel(); mandarConv(true); }
+      else if(ac === 'vis'){ Q.vis = !Q.vis; lembrarQuiz(); pintar(); painel(); mandarConv(true, true); }
       else if(ac === 'fecharPlateia') fecharPlateia();
       else if(ac === 'fecharPlateiaSim'){ api.fechar(); fazer('plateia', async function(){ await chamar('plateia_fechar', { evento: evento }); soltarCanais(); Q.pl = null; aplicarQuiz(null); avisarPlateia(); toast('A plateia fechou: o código não vale mais.'); }); }
       else if(ac === 'csv') csv();
@@ -908,10 +951,10 @@
       if(k === 'ng'){
         Q.ng = !Q.ng;
         if(Q.quiz) lembrarQuiz(); else { Q.ngPadrao = Q.ng; gravarLocal(); }
-        pintar(); mandarConv(true);
+        pintar(); mandarConv(true, true);
         if(Q.quiz) toast(Q.ng ? 'O quadro do quiz entra na gravação.' : 'O quadro do quiz fica fora da gravação: só quem está na sala vê.');
       }
-      else if(k === 'rankingCada' || k === 'sozinho'){ Q.monta[k] = !Q.monta[k]; gravarLocal(); if(k === 'sozinho' && Q.monta.sozinho && fase() === 'pergunta' && (Q.todos || Q.fimTempo)) autoRevelar(); }
+      else if(k === 'rankingCada' || k === 'sozinho'){ Q.monta[k] = !Q.monta[k]; gravarLocal(); if(k === 'sozinho' && Q.quiz){ lembrarQuiz(); mandarConv(true, true); } if(k === 'sozinho' && Q.monta.sozinho && fase() === 'pergunta' && (Q.todos || Q.fimTempo)) autoRevelar(); }
       api.renderPainel();
     }
 
@@ -940,13 +983,16 @@
     return {
       aba: { id: 'quiz', rotulo: 'Quiz', visivel: visivel, render: renderAba },
       receber: receber,
-      // quem chega na sala (com conta) recebe o quadro do quiz de quem é o principal
+      // quem chega na sala (com conta) recebe o quadro do quiz de quem é o principal; se quem chega também dirige (pode
+      // passar a ser o principal), recebe de todos os que dirigem
       aoChegar: function(uid){
-        if(!api.dirige() || !api.sala.souPrincipal() || !Q.quiz || /^[vq]-/.test(String(uid || ''))) return;
-        api.sala.enviar('qz', construir(), { para: [uid] });
-        mandarQr(uid);
+        if(!api.dirige() || /^[vq]-/.test(String(uid || '')) || !(api.sala.souPrincipal() || api.sala.dirigeUid(uid))) return;
+        if(!Q.quiz && !Q.descartado) return;
+        api.sala.enviar('qz', construir() || semQuadro(), { para: [uid] });
+        if(Q.quiz) mandarQr(uid);
       },
-      aoSala: function(st){ if(st === 'dentro' && api.dirige()){ Q.qrMandado = ''; mandarConv(true); } },
+      // entrei na sala (ou voltei): o servidor diz como o quiz está agora, e só depois de ler eu mando a todos
+      aoSala: function(st){ if(st === 'dentro' && api.dirige()){ Q.qrMandado = ''; if(Q.quiz) mandarConv(true); if(Q.carregou) agendarVer(0); } },
       // alguém entrou ou saiu da sala; se eu passei a ser o principal, os convidados passam a receber de mim
       aoPessoas: function(){ if(api.dirige() && Q.quiz && api.sala.souPrincipal()) mandarConv(); },
       aoRender: function(){

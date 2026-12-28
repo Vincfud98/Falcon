@@ -321,6 +321,9 @@
       offset: 0, ocupado: '', erro: '', carregou: false, carregando: false, verUlt: 0, verT: null, minhaAte: 0,
       pubT: null, pubUlt: 0, plaT: null, plaUlt: 0, painelT: null, painelPend: false, quizPerg: false, chave: '', layout: '', cams: [],
       qrMandado: '', hist: [],
+      mcVa: 0,               // quando foi a última escolha de "código no quadro" (vale a mais nova, de quem dirige)
+      lida: '',              // o último aviso de outra pessoa que dirige que me fez ler o servidor
+      plaMeu: false,         // o próximo aviso à sala é de algo que EU fiz
     };
     // o convidado com conta responde na aba Enquete e manda sinais embaixo do quadro
     const conv = Respondente({
@@ -341,11 +344,11 @@
             if(Array.isArray(m.opcoes) && m.opcoes.length >= 2) E.monta.opcoes = m.opcoes.slice(0, MAX_OPS).map(function(x){ return String(x || '').slice(0, 80); });
             E.monta.muda = !!m.muda;
           }
-          E.mc = !!d.mc;
+          E.mc = !!d.mc; E.mcVa = Number(d.mcVa) || 0;
         }
       }catch(_){}
     }
-    function gravarLocal(){ try{ localStorage.setItem(CHAVE, JSON.stringify({ monta: E.monta, mc: E.mc })); }catch(_){} }
+    function gravarLocal(){ try{ localStorage.setItem(CHAVE, JSON.stringify({ monta: E.monta, mc: E.mc, mcVa: E.mcVa })); }catch(_){} }
     const chamar = function(acao, corpo){ return chamarEF(api.sb, acao, corpo, function(ag){ E.offset = ag - Date.now(); }); };
     const agoraServ = function(){ return Date.now() + E.offset; };
 
@@ -381,7 +384,7 @@
         aplicarPlateia(d.plateia); aplicarEnq(d.enquete); aplicarSinais(d.sinais);
         if((E.pl ? E.pl.codigo : '') !== tinha) avisarPlateia();
         E.erro = '';
-      }catch(e){ if(!E.carregou) E.erro = e.message; }
+      }catch(e){ E.lida = ''; if(!E.carregou) E.erro = e.message; }
       E.carregou = true; E.carregando = false;
       tudo();
     }
@@ -450,9 +453,10 @@
     async function fazer(rotulo, fn){
       if(E.ocupado) return;
       E.ocupado = rotulo; E.minhaAte = Date.now() + 4000; painel(true);
-      try{ await fn(); }
+      let fiz = false;
+      try{ await fn(); fiz = true; }
       catch(e){ toast('A enquete não andou: ' + (e && e.message ? e.message : String(e)), true); if(e && (e.codigo === 'enquete_invalida' || e.codigo === 'quiz_em_pergunta')) agendarVer(0); }
-      finally{ E.ocupado = ''; E.minhaAte = Date.now() + 2500; tudo(); }
+      finally{ E.ocupado = ''; E.minhaAte = Date.now() + 2500; tudo(); if(fiz) mandarPla(true, true); }
     }
     function lancar(){
       const m = E.monta, pergunta = limparTxt(m.pergunta, 200);
@@ -512,19 +516,22 @@
       }, Math.max(0, PUB_MS - (Date.now() - E.pubUlt)));
     }
 
-    // ── a sala: o principal manda a todos (convidados e visitas) a enquete pública e o código ──
+    // ── a sala: a enquete pública e o código vão a todos (convidados e visitas). Quem conta o andamento é o principal;
+    //    quem dirige sem ser o principal manda o que ELE fez. Quem dirige lê o servidor (deOutro). ──
     function publica(e){
       if(!e) return null;
       return { id: e.id, tipo: e.tipo, pergunta: e.pergunta, opcoes: e.opcoes || null, muda_voto: !!e.muda_voto, estado: e.estado, no_quadro: !!e.no_quadro, resultado: e.no_quadro ? e.resultado || null : null };
     }
-    function pacotePla(){ return { ab: !!E.pl, si: !!E.sin.ligados, cod: E.pl ? String(E.pl.codigo || '') : '', mc: !!E.mc, pr: presentes(), en: publica(E.enq) }; }
+    function pacotePla(){ return { ab: !!E.pl, si: !!E.sin.ligados, cod: E.pl ? String(E.pl.codigo || '') : '', mc: !!E.mc, mcv: E.mcVa, pr: presentes(), en: publica(E.enq) }; }
     const pacoteQr = function(){ return { cod: String(E.pl.codigo || ''), qr: { n: Number(E.pl.qr.n) || 0, d: String(E.pl.qr.d || '') } }; };
-    function mandarPla(imediato){
-      if(!api.dirige() || !api.sala.ligada() || !api.sala.dentro() || !api.sala.souPrincipal()) return;
+    function mandarPla(imediato, meu){
+      if(!api.dirige() || !api.sala.ligada() || !api.sala.dentro()) return;
+      if(meu) E.plaMeu = true;
+      if(!api.sala.souPrincipal() && !E.plaMeu) return;
       if(E.plaT && !imediato) return;
       clearTimeout(E.plaT);
       E.plaT = setTimeout(function(){
-        E.plaT = null; E.plaUlt = Date.now();
+        E.plaT = null; E.plaUlt = Date.now(); E.plaMeu = false;
         api.sala.enviar('pla', pacotePla(), { assunto: 'pla' });
         // o QR vai à parte, uma vez por código (é grande e não muda)
         if(E.mc && E.pl && E.pl.qr && E.qrMandado !== E.pl.codigo){ E.qrMandado = E.pl.codigo; api.sala.enviar('plaqr', pacoteQr(), { assunto: 'plaqr' }); }
@@ -532,8 +539,24 @@
     }
     function receber(tipo, o, de){
       if(tipo !== 'pla' && tipo !== 'plaqr') return false;
-      if(!api.dirige() && api.sala.dirigeUid(de)) conv.receber(tipo, o);
+      if(!api.sala.dirigeUid(de)) return true;
+      if(!api.dirige()) conv.receber(tipo, o);
+      else if(tipo === 'pla' && o && typeof o === 'object') deOutro(o);
       return true;
+    }
+    // ── a enquete é uma só para todos os que dirigem (27/12), como o quiz: outra pessoa que dirige mexeu nela. O que é do
+    //    servidor eu leio de novo lá (e a leitura liga o tempo real); "código no quadro" vale a última escolha. Sem isto,
+    //    quem já estava na sala não via a enquete lançada depois. ──
+    const ondeEsta = function(ab, cod, en, si){ return [ab ? String(cod || '') : '', en ? en.id : '', en ? en.estado : '', en && en.no_quadro ? 1 : 0, si ? 1 : 0].join('|'); };
+    function deOutro(o){
+      const mcv = Number(o.mcv) || 0;
+      if(mcv > E.mcVa || (mcv === E.mcVa && !api.sala.souPrincipal())){
+        const muda = E.mc !== !!o.mc;
+        E.mc = !!o.mc; E.mcVa = mcv;
+        if(muda){ gravarLocal(); pintar(); painel(); if(api.sala.souPrincipal()) mandarPla(true); }
+      }
+      const en = o.en && typeof o.en === 'object' ? o.en : null, dela = ondeEsta(o.ab, o.cod, en, o.si !== false);
+      if(dela !== ondeEsta(!!E.pl, E.pl && E.pl.codigo, E.enq, E.sin.ligados) && dela !== E.lida){ E.lida = dela; agendarVer(0); }
     }
 
     // ── o quadro: o resultado (quando está no quadro) e o código (quando "Mostrar o código no quadro") ──
@@ -865,7 +888,7 @@
     function alternar(k){
       if(!api.dirige()) return;
       if(k === 'muda'){ E.monta.muda = !E.monta.muda; gravarLocal(); api.renderPainel(); }
-      else if(k === 'mc'){ E.mc = !E.mc; gravarLocal(); pintar(); mandarPla(true); api.renderPainel(); toast(E.mc ? 'O código aparece no canto do quadro.' : 'O código saiu do quadro.'); }
+      else if(k === 'mc'){ E.mc = !E.mc; E.mcVa = agoraServ(); gravarLocal(); pintar(); mandarPla(true, true); api.renderPainel(); toast(E.mc ? 'O código aparece no canto do quadro.' : 'O código saiu do quadro.'); }
       else if(k === 'sinais' && !E.ocupado) ligarSinais(!E.sin.ligados);
     }
 
@@ -878,14 +901,16 @@
     return {
       aba: { id: 'enquete', rotulo: 'Enquete', visivel: visivel, render: renderAba },
       receber: receber,
-      // quem chega na sala (convidado ou visita) recebe a enquete e o código de quem é o principal
+      // quem chega na sala (convidado ou visita) recebe a enquete e o código de quem é o principal; se quem chega também
+      // dirige (pode passar a ser o principal), recebe de todos os que dirigem
       aoChegar: function(uid){
-        if(!api.dirige() || !api.sala.souPrincipal() || /^q-/.test(String(uid || ''))) return;
+        if(!api.dirige() || /^q-/.test(String(uid || '')) || !(api.sala.souPrincipal() || api.sala.dirigeUid(uid))) return;
         if(!E.pl && !E.enq) return;
         api.sala.enviar('pla', pacotePla(), { para: [uid] });
         if(E.mc && E.pl && E.pl.qr) api.sala.enviar('plaqr', pacoteQr(), { para: [uid] });
       },
-      aoSala: function(st){ if(st === 'dentro' && api.dirige()){ E.qrMandado = ''; mandarPla(true); } pintarSinais(); },
+      // entrei na sala (ou voltei): mando o que sei; o quiz lê o servidor ao entrar e avisa (estudio:plateia)
+      aoSala: function(st){ if(st === 'dentro' && api.dirige()){ E.qrMandado = ''; if(E.pl || E.enq) mandarPla(true); } pintarSinais(); },
       aoPessoas: function(){ if(api.dirige() && api.sala.souPrincipal()) mandarPla(); },
       aoRender: function(){ pintar(); pintarSinais(); },
       // as câmeras mudaram de lugar: o resultado procura de novo o espaço livre
