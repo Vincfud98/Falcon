@@ -187,8 +187,8 @@
     $('#vsCorpo').innerHTML = '<div class="vs-entrada">'
       + '<div class="vs-col-cam"><div class="espera-cam vs-previa"><span class="cam-ini" id="vsPreviaIni"></span><video autoplay muted playsinline id="vsPrevia" hidden></video></div>'
       + '<div class="vs-previa-bts" id="vsPreviaBts"></div><p class="dica" id="vsPreviaDica"></p><div id="vsAparelhos"></div></div>'
-      + '<form class="vs-col-form" id="vsForm" novalidate><span class="lab">Convite para uma gravação</span><h1>Entrar na sala</h1>'
-      + '<p class="sub"><b>' + esc(i.dono_nome || 'Um professor da Falcon') + '</b> chamou você para <b>' + esc(i.titulo || 'uma gravação') + '</b>' + (i.quando ? ', ' + esc(quando(i.quando)) : '') + '. Lá dentro você vê o quadro (a aula, os slides, a tela) e as pessoas da sala; quem dirige decide quando você entra e quando aparece na gravação.</p>'
+      + '<form class="vs-col-form" id="vsForm" novalidate><span class="lab">' + (X.publico ? 'Aula ao vivo' : 'Convite para uma gravação') + '</span><h1>Entrar na sala</h1>'
+      + '<p class="sub"><b>' + esc(i.dono_nome || 'Um professor da Falcon') + '</b> chamou você para <b>' + esc(i.titulo || (X.publico ? 'uma aula' : 'uma gravação')) + '</b>' + (i.quando ? ', ' + esc(quando(i.quando)) : '') + '. Lá dentro você vê o quadro (a aula, os slides, a tela) e as pessoas da sala; quem dirige decide quando você entra e quando aparece na gravação.</p>'
       + (X.sessao ? '' : '<div class="seg vs-modo" role="tablist" aria-label="Como entrar">'
         + '<button type="button" role="tab" data-va="modo" data-m="sem" aria-selected="' + (X.modo === 'sem') + '"' + (X.modo === 'sem' ? ' class="on"' : '') + '>Entrar sem conta</button>'
         + '<button type="button" role="tab" data-va="modo" data-m="conta" aria-selected="' + (X.modo === 'conta') + '"' + (X.modo === 'conta' ? ' class="on"' : '') + '>Tenho conta</button></div>')
@@ -433,7 +433,7 @@
   function fimPara(o){
     const live = X.info.forma === 'transmissao', aberta = X.plateia || (!live && !!o.ab);
     const convite = aberta && !X.sessao && window.ConviteFalcon && window.ConviteFalcon.cabe();
-    aviso('A ' + (live ? 'transmissão' : o.ab ? 'aula' : 'gravação') + ' terminou', '<p>Obrigado por ' + (aberta ? 'assistir' : 'participar') + (convite && X.nome ? ', ' + esc(X.nome) : '') + '.</p>' + (convite ? '<div id="vsConvite"></div>' : ''),
+    aviso('A ' + (live ? 'transmissão' : o.ab ? 'aula' : 'gravação') + ' terminou', '<p>Obrigado por ' + (X.plateia ? 'assistir' : 'participar') + (convite && X.nome ? ', ' + esc(X.nome) : '') + '.</p>' + (convite ? '<div id="vsConvite"></div>' : ''),
       convite || !aberta ? '' : '<a class="btn btn-primary" href="/">' + (X.sessao ? 'Ir para a Falcon' : 'Conhecer a Falcon') + '</a>');
     if(convite) window.ConviteFalcon.montar($('#vsConvite'), { sb: sb, via: X.publico ? 'pagina' : 'link', evento: X.evento, codigo: X.codigo, apelido: X.nome });
   }

@@ -3534,7 +3534,7 @@
     // ── ENCERRAR PARA TODOS (28/12, SQL 270): quem assiste vê que a aula terminou (e, sem conta, o convite para conhecer a
     //    Falcon), o código do celular deixa de valer e a página do evento passa a dizer que a aula já aconteceu. Numa
     //    transmissão, "Encerrar a transmissão" já cuida de quem assiste; aqui entram a sala e o celular, na saída. ──
-    const publicoAgora = function(){ return { sala: visitasNaSala().length + S.sala.plateia.length, cel: Extras.plateia() }; };
+    const publicoAgora = function(){ return { sala: visitasNaSala().length + S.sala.plateia.length, cel: Extras.plateiaAberta() }; };
     const nomeDoDia = function(){ return transmissao() ? 'transmissão' : S.ev.tipo === 'ao_vivo' ? 'aula' : 'gravação'; };
     // true = a pergunta abriu (ou a sala está sendo encerrada) e a saída espera
     function perguntarFim(saindo){
@@ -3542,8 +3542,9 @@
       const p = publicoAgora(), n = nomeDoDia();
       if(!p.sala && !p.cel) return false;
       if(saindo && transmissao() && S.ev.encerrada_em && !p.sala){ encerrarParaTodos(true); return true; }   // já encerrada: só falta o celular
-      const quem = [p.sala ? (p.sala === 1 ? '1 pessoa na sala' : p.sala + ' pessoas na sala') : '', p.cel ? p.cel + ' pelo celular' : ''].filter(Boolean).join(' e ');
-      janela('<span class="lab">' + (saindo ? 'Sair do estúdio' : 'Sala') + '</span><h2>Encerrar a ' + n + ' para todos?</h2><p class="sub">Ainda há ' + quem + '. Encerrando, cada um vê que a ' + n + ' terminou' + (p.cel ? ', e o código do celular deixa de valer' : '') + '.'
+      // pelo celular não há como saber quem ainda está olhando: diz só que a participação está aberta
+      const sala = p.sala ? 'Ainda há ' + (p.sala === 1 ? '1 pessoa na sala' : p.sala + ' pessoas na sala') : '', quem = sala + (sala && p.cel ? ', e a ' : p.cel ? 'A ' : '') + (p.cel ? 'participação pelo celular está aberta' : '');
+      janela('<span class="lab">' + (saindo ? 'Sair do estúdio' : 'Sala') + '</span><h2>Encerrar a ' + n + ' para todos?</h2><p class="sub">' + quem + '. Encerrando, cada um vê que a ' + n + ' terminou' + (p.cel ? ', e o código do celular deixa de valer' : '') + '.'
         + (S.ev.tipo === 'ao_vivo' ? ' Quem entrou sem conta recebe o convite para conhecer a Falcon.' : '') + (saindo ? ' Se for só uma pausa sua, saia sem encerrar.' : '') + '</p>'
         + '<div class="jan-pe"><button class="btn" type="button" data-fechar="1">' + (saindo ? 'Ficar' : 'Cancelar') + '</button>' + (saindo ? '<button class="btn" type="button" data-acao="sairSem">Sair sem encerrar</button>' : '')
         + '<button class="btn btn-danger" type="button" data-acao="' + (saindo ? 'fimSair' : 'fimTodos') + '">' + (saindo ? 'Encerrar e sair' : 'Encerrar para todos') + '</button></div>');
@@ -4572,7 +4573,7 @@
       iniciar: iniciar, abas: abas, renderAba: renderAba, receber: receber,
       aoChegar: function(uid){ cada('aoChegar', function(h){ h.aoChegar(uid); }); },
       aoPlateia: function(){ cada('aoPlateia', function(h){ h.aoPlateia(); }); },
-      plateia: function(){ let n = 0; cada('plateia', function(h){ n = Math.max(n, Number(h.plateia()) || 0); }); return n; },
+      plateiaAberta: function(){ let v = false; cada('plateiaAberta', function(h){ v = v || !!h.plateiaAberta(); }); return v; },
       aoEncerrar: function(){ const L = []; cada('aoEncerrar', function(h){ L.push(Promise.resolve(h.aoEncerrar()).catch(function(e){ console.warn('[estúdio] encerrar', e && e.message); })); }); return Promise.all(L); },
       fala: function(f){ cada('fala', function(h){ h.fala(f); }); },
       aoSala: function(st){ cada('aoSala', function(h){ h.aoSala(st); }); },
