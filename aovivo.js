@@ -1,7 +1,8 @@
 /* Falcon · Ao vivo: a plateia pelo celular (08/12/2026).
    Quem assiste a uma aula do Estúdio abre falcon.grupoubique.com.br/aovivo, digita o código que aparece no quadro (ou lê
    o QR code, que já traz ?c=<código>) e um apelido. Não precisa de conta. Com o mesmo código: o quiz de Certo ou Errado,
-   a enquete, a nuvem de palavras e os sinais (aplauso, entendi, dúvida, mais devagar, repete; 09/12/2026).
+   a enquete, a nuvem de palavras e os sinais (aplauso, entendi, dúvida, mais devagar, repete; 09/12/2026;
+   não estou ouvindo, 28/12/2026).
    Contrato com o servidor: Falcon-cacd-moldes/estudio/aovivo-contrato.md (função estudio-aovivo: entrar, estado,
    responder, votar, sinal; tempo real: canal PRIVADO "aovivo:<canal>" do Supabase, só para ouvir (desde 09/12 só o
    servidor fala nele), com os eventos quiz, pergunta, fechada, resposta, ranking, fim, expulso, fechada_plateia,
@@ -47,8 +48,9 @@
     duvida: sv('<circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.6"/><circle cx="12" cy="16.8" r=".6"/>'),
     devagar: sv('<path d="M3 17a9 9 0 0 1 18 0"/><path d="M12 17l-4.6-4.2"/><path d="M5.7 10.4l1 .9M12 8v1.4M18.3 10.4l-1 .9"/><circle cx="12" cy="17" r="1.1"/><path d="M3 20.5h18"/>'),
     repete: sv('<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.2v4.1h4.1"/>'),
+    som: sv('<path d="M4 9.5v5h3.4L12 18.5v-13L7.4 9.5z"/><path d="M15.8 9.6l4.6 4.8M20.4 9.6l-4.6 4.8"/>'),
   };
-  const SINAIS = [['aplauso', 'Aplauso'], ['entendi', 'Entendi'], ['duvida', 'Dúvida'], ['devagar', 'Mais devagar'], ['repete', 'Repete']];
+  const SINAIS = [['aplauso', 'Aplauso'], ['entendi', 'Entendi'], ['duvida', 'Dúvida'], ['devagar', 'Mais devagar'], ['repete', 'Repete'], ['som', 'Não estou ouvindo']];
 
   // ── guardar no aparelho (sem localStorage, como na janela anônima do Safari, fica só na memória) ──
   const memoria = {};

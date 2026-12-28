@@ -78,7 +78,7 @@
       const ic = (window.EstudioEnquete && window.EstudioEnquete.IC) || {};
       const c = function(k, n, t, forte){ return '<span class="rx-s-c' + (n ? ' tem' : '') + (forte ? ' forte' : '') + '">' + (ic[k] || '') + t + '<b>' + n + '</b></span>'; };
       return '<div class="rx rx-sinais" aria-hidden="true"><div class="rx-s-bar"><span class="rx-s-t">Sinais · último minuto</span><div class="rx-s-l">'
-        + c('aplauso', 3, 'Aplauso') + c('entendi', 5, 'Entendi') + c('duvida', 1, 'Dúvida') + c('devagar', 4, 'Mais devagar', true) + c('repete', 0, 'Repete') + '</div>'
+        + c('aplauso', 3, 'Aplauso') + c('entendi', 5, 'Entendi') + c('duvida', 1, 'Dúvida') + c('devagar', 4, 'Mais devagar', true) + c('repete', 0, 'Repete') + c('som', 0, 'Não estou ouvindo') + '</div>'
         + '<span class="rx-s-al">4 pessoas pediram mais devagar no último minuto (de 18 na plateia).</span></div>'
         + '<span class="rx-tp-nota">Só quem dirige vê. Nunca entra na gravação.</span></div>';
     },
@@ -105,8 +105,8 @@
         'Palavra ofensiva na nuvem: clique no X dela, na aba. Ela sai e não volta nesta pergunta.',
         'Depois, "Encerrar" e "Nova pergunta". Em "Ver e baixar a planilha" ficam todas as perguntas da aula; em Gravações, cada gravação tem "Baixar as enquetes".'],
       ve: 'O resultado: todos, quando você põe no quadro. Antes disso, só você.', grava: ['sim', 'Entra quando está no quadro.'], ir: { aba: 'enquete' } },
-    { id: 'sinais', ic: 'sinais', t: 'Sinais da plateia', r: 'Aplauso, Entendi, Dúvida, Mais devagar e Repete, sem ninguém interromper.',
-      que: 'Com a plateia aberta, quem está no celular ou na sala manda sinais com um toque. Ninguém sabe quem mandou. Você vê só a contagem do último minuto, numa faixa embaixo do quadro. O aviso acende quando 1 em cada 5 pessoas pede mais devagar, marca dúvida ou pede para repetir.',
+    { id: 'sinais', ic: 'sinais', t: 'Sinais da plateia', r: 'Aplauso, Entendi, Dúvida, Mais devagar, Repete e Não estou ouvindo, sem ninguém interromper.',
+      que: 'Com a plateia aberta, quem está no celular ou na sala manda sinais com um toque. Ninguém sabe quem mandou. Você vê só a contagem do último minuto, numa faixa embaixo do quadro. O aviso acende quando 1 em cada 5 pessoas avisa que não está ouvindo, pede mais devagar, marca dúvida ou pede para repetir.',
       como: ['A plateia abre quando você lança a primeira enquete, abre o quiz ou clica em "Abrir a plateia agora", na aba Enquete.',
         'Os sinais já vêm ligados. A faixa aparece embaixo do quadro, só para você.',
         'Para tirar os botões dos celulares e da sala, desligue "Sinais ligados", na aba Enquete.'],
@@ -195,8 +195,8 @@
       que: 'Quem dirige pode lançar uma enquete (escolher uma opção) ou uma nuvem de palavras (mandar até 3 palavras). Você responde de dentro do estúdio. O resultado aparece quando quem dirige põe no quadro.',
       como: ['A aba Enquete aparece sozinha quando a pergunta abre.', 'Escolha a opção, ou escreva as palavras, e clique em Enviar.', 'Se quem dirige deixou mudar o voto, aparece "Mudar o voto" até a pergunta encerrar.'],
       ve: 'O resultado: todos, quando quem dirige põe no quadro. A sua resposta não aparece com o seu nome.', grava: ['sim', 'O resultado entra no vídeo quando está no quadro.'], ir: { aba: 'enquete' } },
-    { id: 'sinais', ic: 'sinais', t: 'Mandar um sinal', r: 'Avise quem dirige sem interromper: dúvida, mais devagar, repete.',
-      que: 'Com a plateia aberta, os botões Aplauso, Entendi, Dúvida, Mais devagar e Repete aparecem embaixo do quadro. Ninguém vê quem mandou: quem dirige vê só quantos sinais chegaram no último minuto.',
+    { id: 'sinais', ic: 'sinais', t: 'Mandar um sinal', r: 'Avise quem dirige sem interromper: dúvida, mais devagar, repete, não estou ouvindo.',
+      que: 'Com a plateia aberta, os botões Aplauso, Entendi, Dúvida, Mais devagar, Repete e Não estou ouvindo aparecem embaixo do quadro. Ninguém vê quem mandou: quem dirige vê só quantos sinais chegaram no último minuto.',
       como: ['Clique no sinal, embaixo do quadro.', 'Cada botão volta depois de 3 segundos.'],
       ve: 'Só quem dirige, e só a contagem.', grava: ['nao', 'Não entra no vídeo.'] },
   ];

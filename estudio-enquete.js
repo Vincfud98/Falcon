@@ -7,10 +7,10 @@
    (window.EstudioEnquete.Respondente, abaixo). Ninguém vê o resultado até quem dirige pôr no quadro; no quadro ele
    entra na gravação, como o quiz. Uma coisa por vez: enquete aberta segura a pergunta do quiz, e pergunta do quiz
    aberta segura a enquete (o servidor confere os dois lados).
-   Os SINAIS (aplauso, entendi, dúvida, mais devagar, repete) são anônimos; só quem dirige vê a contagem do último
-   minuto, numa faixa embaixo do quadro, fora da gravação. O aviso acende quando 1 em cada 5 presentes pede mais
-   devagar, marca dúvida ou pede para repetir no mesmo minuto.
-   O servidor é a função estudio-aovivo v1.1 (contrato: Falcon-cacd-moldes/estudio/aovivo-contrato.md). Os canais do
+   Os SINAIS (aplauso, entendi, dúvida, mais devagar, repete, não estou ouvindo) são anônimos; só quem dirige vê a contagem do último
+   minuto, numa faixa embaixo do quadro, fora da gravação. O aviso acende quando 1 em cada 5 presentes avisa que não
+   está ouvindo, pede mais devagar, marca dúvida ou pede para repetir no mesmo minuto.
+   O servidor é a função estudio-aovivo v1.2 (contrato: Falcon-cacd-moldes/estudio/aovivo-contrato.md). Os canais do
    tempo real são do módulo do quiz (um canal por nome no Supabase); ele repassa o que chega pelo evento
    'estudio:aovivo' e avisa a plateia pelo 'estudio:plateia' (este módulo também avisa, quando abre ou fecha a plateia).
    Na sala, o principal (quem dirige e responde a quem chega) manda a todos, convidados e visitas, a mensagem 'pla':
@@ -35,10 +35,11 @@
     duvida: svg('<circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.6"/><circle cx="12" cy="16.8" r=".6"/>'),
     devagar: svg('<path d="M3 17a9 9 0 0 1 18 0"/><path d="M12 17l-4.6-4.2"/><path d="M5.7 10.4l1 .9M12 8v1.4M18.3 10.4l-1 .9"/><circle cx="12" cy="17" r="1.1"/><path d="M3 20.5h18"/>'),
     repete: svg('<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.2v4.1h4.1"/>'),
+    som: svg('<path d="M4 9.5v5h3.4L12 18.5v-13L7.4 9.5z"/><path d="M15.8 9.6l4.6 4.8M20.4 9.6l-4.6 4.8"/>'),
   };
-  const SINAIS = [['aplauso', 'Aplauso'], ['entendi', 'Entendi'], ['duvida', 'Dúvida'], ['devagar', 'Mais devagar'], ['repete', 'Repete']];
-  const PEDEM = { devagar: 'pediram mais devagar', duvida: 'marcaram dúvida', repete: 'pediram para repetir' };
-  const PEDE1 = { devagar: 'pediu mais devagar', duvida: 'marcou dúvida', repete: 'pediu para repetir' };
+  const SINAIS = [['aplauso', 'Aplauso'], ['entendi', 'Entendi'], ['duvida', 'Dúvida'], ['devagar', 'Mais devagar'], ['repete', 'Repete'], ['som', 'Não estou ouvindo']];
+  const PEDEM = { som: 'avisaram que não estão ouvindo', devagar: 'pediram mais devagar', duvida: 'marcaram dúvida', repete: 'pediram para repetir' };
+  const PEDE1 = { som: 'avisou que não está ouvindo', devagar: 'pediu mais devagar', duvida: 'marcou dúvida', repete: 'pediu para repetir' };
   const NOMES_ERRO = {
     so_quem_dirige: 'só quem dirige a gravação lança a enquete.',
     sem_login: 'a sua sessão venceu. Recarregue a página.',
@@ -675,7 +676,7 @@
       return f;
     }
     function contagem(){
-      const ag = agoraServ(), c = { aplauso: 0, entendi: 0, duvida: 0, devagar: 0, repete: 0 };
+      const ag = agoraServ(), c = { aplauso: 0, entendi: 0, duvida: 0, devagar: 0, repete: 0, som: 0 };
       E.sin.lista = E.sin.lista.filter(function(x){ return ag - x[1] < MINUTO; });
       E.sin.lista.forEach(function(x){ if(c[x[0]] != null) c[x[0]]++; });
       return c;

@@ -18,7 +18,7 @@
    a função estudio-ingresso renova a MESMA entrada com o "segredo" que entregou na chegada (não volta à sala de espera).
    09/12 (enquete e sinais, SQL 221 + função estudio-aovivo v1.1): quando quem dirige lança uma enquete ou uma nuvem de
    palavras, ela aparece no alto da coluna das pessoas e a pessoa responde ali, sem código; com a plateia aberta, os
-   sinais (aplauso, entendi, dúvida, mais devagar, repete) ficam embaixo da coluna. O resultado ela vê no vídeo do
+   sinais (aplauso, entendi, dúvida, mais devagar, repete, não estou ouvindo) ficam embaixo da coluna. O resultado ela vê no vídeo do
    quadro, quando quem dirige põe no quadro. A peça que responde é a mesma do convidado no estúdio
    (window.EstudioEnquete.Respondente, em estudio-enquete.js); ela entra na plateia com o "segredo" desta entrada. */
 (function(){
