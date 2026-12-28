@@ -272,7 +272,7 @@
   const CSS = [
     '.m26{position:fixed;inset:0;z-index:3100;display:grid;place-items:center;background:#07080a;color:#f4efe6;font:300 16px/1.5 ' + SA + ';opacity:0;transition:opacity .4s}.m26.on{opacity:1}',
     '.m26 *{box-sizing:border-box;min-width:0;font-variant-numeric:lining-nums!important}.m26 [hidden]{display:none!important}.m26 p{margin:0}.m26 button{font:inherit;color:inherit;cursor:pointer}',
-    '.m26 :focus-visible{outline:2px solid #f1dcae;outline-offset:2px}',
+    '.m26 :focus-visible{outline:2px solid #f1dcae;outline-offset:2px}.m26 .m26-palco:focus-visible{outline:none}',
     '.m26-palco{position:relative;width:min(430px,100vw);height:min(780px,96dvh);overflow:hidden;border-radius:14px;background:#07080a;-webkit-user-select:none;user-select:none}',
     '@media(max-width:560px){.m26-palco{width:100vw;height:100dvh;border-radius:0}}',
     '.m26-barras{position:absolute;left:14px;right:14px;top:calc(12px + env(safe-area-inset-top));display:flex;gap:4px;z-index:6}.m26-barras i{flex:1;height:3px;border-radius:2px;background:rgba(255,255,255,.25);overflow:hidden}.m26-barras i::after{content:"";display:block;height:100%;width:var(--p,0%);background:#fff}',
@@ -312,7 +312,7 @@
     '.m26-res .modal-body>.m26-erro{color:var(--red,#d46a6a);font-size:.9rem;margin:0 0 .8rem}.m26-pe{position:sticky;bottom:0;display:flex;justify-content:flex-end;gap:.6rem;flex-wrap:wrap;padding:.8rem 0 1.2rem;background:var(--bg-card)}.m26-res .modal-body{padding-bottom:0}',
     '.m26-cartao ul{list-style:none;margin:.2rem 0 0;padding:0}.m26-cartao li{border-bottom:1px solid var(--border)}.m26-cartao li:last-child{border-bottom:0}.m26-cartao li>span,.m26-cartao li label{display:flex;align-items:center;gap:.75rem;min-height:44px;padding:.35rem 0;font-size:1rem;color:var(--text);overflow-wrap:anywhere}.m26-cartao li label{cursor:pointer}',
     '.m26-cartao li input{width:20px;height:20px;flex:none;accent-color:var(--accent);color-scheme:dark}html[data-theme="light"] .m26-cartao li input{color-scheme:light}.m26-cartao li.ok span.t{color:var(--text-dim);text-decoration:line-through}.m26-cartao li>span::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent);flex:none}',
-    '.m26-cab{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}.m26-cab .perf-chart-title{margin:0}.m26-cartao p{margin:.5rem 0 0;color:var(--text-dim);font-size:.92rem;line-height:1.55}',
+    '.m26-ed{background:none;border:0;padding:.5rem 0}.m26-cab{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}.m26-cab .perf-chart-title{margin:0}.m26-cartao p{margin:.5rem 0 0;color:var(--text-dim);font-size:.92rem;line-height:1.55}',
     'body.tem-abas .m26-dez{bottom:calc(16px + 62px + env(safe-area-inset-bottom))!important}',
     '.m26-dez{position:fixed;left:50%;bottom:calc(34px + env(safe-area-inset-bottom));z-index:3001;width:min(560px,calc(100vw - 32px));transform:translateX(-50%);display:flex;flex-wrap:wrap;align-items:center;gap:12px 14px;background:var(--bg-card);border:1px solid var(--accent-border);border-radius:4px;padding:16px 18px;box-shadow:0 20px 60px rgba(0,0,0,.45);font-family:var(--sans)}.m26-dez p{flex:1 1 220px;margin:0;font-size:.94rem;color:var(--text-dim)}.m26-dez b{display:block;font:500 1.35rem/1.2 var(--serif);color:var(--text)}'
   ].join('\n');
@@ -572,7 +572,7 @@
     const M = !!r && marcar();
     if(irAoCartao){ irAoCartao = false; requestAnimationFrame(function(){ el.scrollIntoView({ behavior: parado() ? 'auto' : 'smooth', block: 'center' }); }); }
     el.className = 'perf-chart-card m26-cartao'; el.hidden = false;
-    el.innerHTML = '<div class="m26-cab"><div class="perf-chart-title">Resoluções para ' + ANO + '</div><button type="button" class="rt-btn rt-btn-ghost" data-m26-ed>' + (r ? 'Editar' : 'Escrever') + '</button></div>'
+    el.innerHTML = '<div class="m26-cab"><div class="perf-chart-title">Resoluções para ' + ANO + '</div>' + (r ? '<button type="button" class="rt-link m26-ed" data-m26-ed>Editar</button>' : '<button type="button" class="rt-btn" data-m26-ed>Escrever</button>') + '</div>'
       + (r ? (M ? '<p>Marque o que você cumpriu.</p>' : '') + '<ul>' + r.metas.map(function(t, k){ const f = !!(r.cumpridas || [])[k]; return M ? '<li class="' + (f ? 'ok' : '') + '"><label><input type="checkbox" data-k="' + k + '"' + (f ? ' checked' : '') + '><span class="t">' + esc(t) + '</span></label></li>' : '<li><span>' + esc(t) + '</span></li>'; }).join('') + '</ul>'
         : '<p>Escreva até três metas para o ano. Só você vê, e em dezembro você marca o que cumpriu.</p>');
     $('[data-m26-ed]', el).onclick = function(){ resolucoes(); };
