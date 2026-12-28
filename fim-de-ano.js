@@ -1,10 +1,11 @@
 /* Fim de ano na Falcon (pedido do dono, 19/12/2026): enfeites de Natal (guirlanda com pisca-pisca na barra do alto,
    gorro no falcão e nas fotos dos professores, neve por trás) e fogos de Ano Novo.
    NO AR PARA TODOS (dono 20/12/2026): Natal de 20 a 31/12 (guirlanda, gorros, neve, laço no sino, bola no cronômetro,
-   estrelinhas no acerto e as caixinhas da história diplomática); Ano Novo de 1º a 10/1 (botão Soltar fogos e, desde
+   estrelinhas no acerto e as caixinhas da história diplomática); Ano Novo de 1º a 7/1 (botão Soltar fogos e, desde
    28/12/2026, O meu 2026 e as resoluções: a faixa no Início e o cartão depois dos fogos; as telas moram em
-   meu-2026.js). O index.html
-   só carrega este arquivo nesses dias. Cada um desliga na engrenagem (Aa) ou na Conta.
+   meu-2026.js). De 8 a 31/1 (dono 28/12/2026), só a comemoração de quem entra pela primeira vez no ano: o quadro
+   "Feliz 2027" com os fogos e o cartão, uma vez por conta, sem botão, faixa nem controles; em fevereiro, nada. O
+   index.html só carrega este arquivo nesses dias. Cada um desliga na engrenagem (Aa) ou na Conta.
    PRÉVIA: administrador com ?fimdeano=1 no endereço vê tudo junto, com o painel (o presente fica só na prévia).
    Os desenhos (guirlanda, neve, fogos) ficam em window.FimDeAno; as telas "natal" e "anonovo" das Novidades usam. */
 (function(){
@@ -15,12 +16,14 @@
   const ler = function(k, pad){ try{ const v = localStorage.getItem('fa_' + k); return v == null ? pad : v === '1'; }catch(_){ return pad; } };
   const gravar = function(k, v){ try{ localStorage.setItem('fa_' + k, v ? '1' : '0'); }catch(_){ } };
   const vivo = function(el){ return !!(el && el.isConnected); };
-  // as datas (dono 20/12/2026): Natal até 31/12, Ano Novo de 1º a 10/1, no relógio do aparelho
-  const NATAL_INI = new Date(2026, 11, 20), ANO_INI = new Date(2027, 0, 1), ANO_FIM = new Date(2027, 0, 11);
+  // as datas (dono 20 e 28/12/2026): Natal até 31/12, Ano Novo de 1º a 7/1, e até 31/1 só a primeira entrada do ano,
+  // no relógio do aparelho
+  const NATAL_INI = new Date(2026, 11, 20), ANO_INI = new Date(2027, 0, 1), ANO_FIM = new Date(2027, 0, 8), JAN_FIM = new Date(2027, 1, 1);
   let PREVIA = false, faseAtual = '';
-  function fase(){ const a = new Date(); return (a >= NATAL_INI && a < ANO_INI) ? 'natal' : ((a >= ANO_INI && a < ANO_FIM) ? 'anonovo' : ''); }
+  function fase(){ const a = new Date(); return (a >= NATAL_INI && a < ANO_INI) ? 'natal' : ((a >= ANO_INI && a < ANO_FIM) ? 'anonovo' : ((a >= ANO_FIM && a < JAN_FIM) ? 'janeiro' : '')); }
   function emNatal(){ return PREVIA || faseAtual === 'natal'; }
   function emAnoNovo(){ return PREVIA || faseAtual === 'anonovo'; }
+  function enfeitado(){ return emNatal() || emAnoNovo(); }   // tem o que ligar e desligar na engrenagem e na Conta
   // a escolha que a engrenagem liga e desliga: no Natal, os enfeites; no Ano Novo, o botão dos fogos
   function chave(){ return emNatal() ? 'natal' : 'anonovo'; }
 
@@ -347,16 +350,16 @@
   // mesmo"). Com a barra lateral recolhida ela continua (dono 20/12): só para quando a pessoa desliga a neve.
   // a mesma escolha na engrenagem (Aa) e na Conta
   function poeEngrenagem(){
-    const pop = $('#displayPrefsPopover'); if(!pop || $('#faDp', pop)) return;
+    const pop = $('#displayPrefsPopover'); if(!pop || !enfeitado() || $('#faDp', pop)) return;
     pop.insertAdjacentHTML('beforeend', '<div class="dp-section" id="faDp"><div class="dp-label">Enfeites de fim de ano</div><div class="ff-ctrl"><button class="lm-btn" data-fa-e="1">Ligados</button><button class="lm-btn" data-fa-e="0">Desligados</button></div></div>');
     $$('[data-fa-e]', pop).forEach(function(b){ b.addEventListener('click', function(ev){ ev.stopPropagation(); gravar(chave(), b.getAttribute('data-fa-e') === '1'); aplicar(); }); });
     pintarControles();   // já abre marcando a escolha atual
   }
   function poeConta(){
-    if(!/^#\/conta\/?$/.test(location.hash) || $('#faConta')) return;
+    if(!enfeitado() || !/^#\/conta\/?$/.test(location.hash) || $('#faConta')) return;
     const ref = $('.acc-tutor-lic'); if(!ref) return;
     const sw = function(k, txt){ return '<label class="acc-sw"><input type="checkbox" data-fa-c="' + k + '"><span class="acc-sw-track" aria-hidden="true"><span class="acc-sw-thumb"></span></span><span>' + txt + '</span></label>'; };
-    const ajuda = PREVIA ? 'Prévia: para os alunos, o Natal vai de 20 a 31/12 e os fogos, de 1º a 10/1.' : (emNatal() ? 'Os enfeites saem sozinhos em 1º de janeiro.' : 'O botão sai sozinho em 11 de janeiro.');
+    const ajuda = PREVIA ? 'Prévia: para os alunos, o Natal vai de 20 a 31/12 e os fogos, de 1º a 7/1.' : (emNatal() ? 'Os enfeites saem sozinhos em 1º de janeiro.' : 'O botão sai sozinho em 8 de janeiro.');
     ref.insertAdjacentHTML('afterend', '<section class="account-fields-section" id="faConta" style="margin-top:1.2rem"><div class="field"><span class="acc-lic-tit">Enfeites de fim de ano</span>'
       + (emNatal() ? sw('natal', 'Enfeites de Natal: a guirlanda na barra do alto, o gorro no falcão e as estrelinhas quando você acerta') + sw('neve', 'Neve no fundo, caindo por trás de tudo, também do texto') : '')
       + (emAnoNovo() ? sw('anonovo', 'O botão Soltar fogos, no canto da tela') : '')
@@ -380,14 +383,14 @@
     const veu = document.createElement('div'); veu.className = 'fa-veu'; if(!op.noQuadro) document.body.appendChild(veu);
     const cv = document.createElement('canvas'); cv.id = 'faFogos'; document.body.appendChild(cv);
     requestAnimationFrame(function(){ veu.classList.add('on'); });
-    fogos(cv, { tela: true, fim: function(){ cv.style.opacity = '0'; veu.classList.remove('on'); setTimeout(function(){ cv.remove(); veu.remove(); if(emAnoNovo()) depoisDoQuadro(); }, 1200); } });
+    fogos(cv, { tela: true, fim: function(){ cv.style.opacity = '0'; veu.classList.remove('on'); setTimeout(function(){ cv.remove(); veu.remove(); if(emAnoNovo() || faseAtual === 'janeiro') depoisDoQuadro(); }, 1200); } });
   }
   // o cartão "O meu 2026 | Minhas resoluções" espera o aluno fechar o quadro das Novidades
   function depoisDoQuadro(){
     if(!document.body.classList.contains('nv-aberto')){ depois(); return; }
     const t = setInterval(function(){ if(!document.body.classList.contains('nv-aberto')){ clearInterval(t); setTimeout(depois, 400); } }, 400);
   }
-  // botão "Soltar fogos" no canto, junto do "?" e da bolinha do cronômetro: de 1º a 10/1 (e na prévia)
+  // botão "Soltar fogos" no canto, junto do "?" e da bolinha do cronômetro: de 1º a 7/1 (e na prévia)
   function poeBotaoFogos(){
     let b = $('#faBtFogos'); const quer = emAnoNovo() && ler('anonovo', true);
     if(!quer){ if(b) b.remove(); return; }
@@ -424,7 +427,7 @@
     comM26(function(M){ Promise.all([M.carrega(), M.temMetas()]).then(function(r){ if(!r[0]) return; situacao = { pode: r[0].pode, metas: r[1] }; f(situacao); }); });
   }
   window.addEventListener('m26:metas', function(){ situacao = null; const v = $('.fa-m26bar'); if(v) v.remove(); });
-  // faixa no Início, de 1º a 10/1: quem tem estudo registrado abre O meu 2026; quem não tem, as resoluções (até escrever)
+  // faixa no Início, de 1º a 7/1: quem tem estudo registrado abre O meu 2026; quem não tem, as resoluções (até escrever)
   let faixaPedida = 0;
   function poeFaixaAno(){
     const hero = $('.ini-page > .ini-hero'), ja = $('.fa-m26bar');
@@ -679,7 +682,7 @@
     });
   }
 
-  // virada com a página aberta (meia-noite de 31/12 e de 10/1): sai o Natal, entra o Ano Novo; os controles mudam
+  // virada com a página aberta (meia-noite de 31/12 e de 7/1): sai o Natal, entra o Ano Novo; os controles mudam
   function trocaFase(antes){
     if(!emNatal()){ $$('.fa-guir, .fa-gorro, .fa-laco, #faNeve, .fa-calbar:not(.fa-m26bar)').forEach(function(x){ x.remove(); }); G = null; }
     $$('#faConta, #faDp').forEach(function(x){ x.remove(); });
