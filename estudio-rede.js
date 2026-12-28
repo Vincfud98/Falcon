@@ -79,7 +79,9 @@
     const avisarPessoas = function(){ emitir('pessoas'); };
     let platT = null;
     const avisarPlateia = function(){ if(!platT) platT = setTimeout(function(){ platT = null; emitir('plateia'); }, 1000); };
-    // o que esta tela quer receber de cada um (só na transmissão; na aula, quem escolhe é o RealtimeKit, como sempre)
+    // o que esta tela quer receber de cada um (só na transmissão; na aula, quem escolhe é o RealtimeKit, como sempre).
+    // O que já foi pedido se lê nas listas dele (videoSubscribed, audioSubscribed), nunca em manualProducerConfig: essa
+    // ficha já nasce toda marcada, mesmo sem pedido nenhum (teste real de 28/12: o quadro não chegava a ninguém)
     const quadroNoAr = function(){ return Array.from(P.joined.values()).some(function(p){ return ehQuadro(p) && p.videoEnabled; }); };
     function pedirFaixas(){
       if(!escolher || saiu) return;
@@ -87,7 +89,8 @@
       P.joined.forEach(function(p){
         if(ehPlateia(p)) return;
         const quer = ehQuadro(p) ? ['video'] : escolher === 'todos' ? ['audio', 'video', 'screenshareAudio', 'screenshareVideo'] : ar ? ['audio', 'screenshareAudio'] : [];
-        const tem = p.manualProducerConfig || {}, falta = quer.filter(function(k){ return !tem[k]; });
+        const temV = P.videoSubscribed.has(p.id), temA = P.audioSubscribed.has(p.id);
+        const falta = quer.filter(function(k){ return /video/i.test(k) ? !temV : !temA; });
         if(falta.length) (grupos[falta.join()] = grupos[falta.join()] || []).push(p.id);
       });
       Object.keys(grupos).forEach(function(k){ P.subscribe(grupos[k], k.split(',')).catch(function(e){ console.warn('[sala] faixas', e && e.message); }); });
