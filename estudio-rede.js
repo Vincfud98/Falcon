@@ -15,7 +15,13 @@
    Legendas (08/12): a transcrição da sala (meeting.ai, evento "transcript") sai como o evento 'fala'.
    Saída de propósito (08/12): a entrada que o estúdio fechou (sair(), para entrar de novo quando as legendas ligam ou
    desligam) não avisa mais nada. Antes, o "áudio desligado" que a própria saída dispara virava 'calado' ("quem dirige
-   desligou o seu microfone") e a pessoa voltava com o microfone desligado (teste real de 08/12). */
+   desligou o seu microfone") e a pessoa voltava com o microfone desligado (teste real de 08/12).
+   A PLATEIA DE UMA TRANSMISSÃO (28/12, SQL 269): quem só assiste (preset "...-plateia") entra na sala, mas não é
+   "pessoa": sai de pessoas(), vem por plateia() e avisa pelo evento 'plateia' (juntando as chegadas de cada segundo), para
+   uma sala com cem pessoas assistindo não redesenhar o estúdio cem vezes. Na transmissão, conectar recebe
+   { escolher: 'todos' | 'plateia' }: o RealtimeKit, sozinho, só entrega os 9 primeiros que entraram (4 no celular), e
+   quem dirige poderia ficar de fora; no modo MANUAL dele, cada tela diz o que quer: o estúdio e quem vai falar, todos
+   os que têm câmera ou microfone; a plateia, o vídeo do quadro e, com o quadro no ar, o som de quem fala. */
 (function(){
   'use strict';
   const SDK = 'vendor/realtimekit-2.2.0.js';
@@ -39,6 +45,10 @@
   // o Quadro da sala (o vídeo do quadro para quem entrou pelo link): não é pessoa
   const ehQuadro = function(p){ return /^q-/.test(String(p.customParticipantId || '')); };
 
+  // a plateia de uma transmissão: só vê e ouve
+  const ehPlateia = function(p){ return /-plateia$/.test(String(p.presetName || '')); };
+  const MUITOS = 20;   // daqui para cima, a mensagem "para as visitas" vai para todos: quem não é visita não usa
+
   // uma pessoa da sala, como o estúdio enxerga
   function pessoaDe(p){
     const tela = p.screenShareTracks || {};
@@ -51,14 +61,15 @@
     };
   }
 
-  async function conectar(token){
+  async function conectar(token, opcoes){
+    const escolher = opcoes && (opcoes.escolher === 'todos' || opcoes.escolher === 'plateia') ? opcoes.escolher : '';
     await carregar();
     const ouvintes = {};
     // depois de sair() (saída de propósito), esta entrada fica calada: nada do que a saída dispara chega ao estúdio
     const emitir = function(ev){ if(saiu) return; const a = Array.prototype.slice.call(arguments, 1); (ouvintes[ev] || []).slice().forEach(function(f){ try{ f.apply(null, a); }catch(e){ console.error('[sala]', ev, e); } }); };
     const meeting = await window.RealtimeKitClient.init({
       authToken: token,
-      defaults: { audio: false, video: false, mediaConfiguration: { screenshare: { frameRate: { ideal: 30, max: 30 }, selfBrowserSurface: 'exclude' } } },
+      defaults: { audio: false, video: false, viewMode: escolher ? 'MANUAL' : 'ACTIVE_GRID', mediaConfiguration: { screenshare: { frameRate: { ideal: 30, max: 30 }, selfBrowserSurface: 'exclude' } } },
     });
     const eu = meeting.self, P = meeting.participants;
     let saiu = false, enviados = [];   // a hora das últimas mensagens (o limite por segundo)
@@ -66,8 +77,24 @@
 
     // ── quem está ──
     const avisarPessoas = function(){ emitir('pessoas'); };
-    P.joined.on('participantJoined', avisarPessoas);
-    P.joined.on('participantLeft', avisarPessoas);
+    let platT = null;
+    const avisarPlateia = function(){ if(!platT) platT = setTimeout(function(){ platT = null; emitir('plateia'); }, 1000); };
+    // o que esta tela quer receber de cada um (só na transmissão; na aula, quem escolhe é o RealtimeKit, como sempre)
+    const quadroNoAr = function(){ return Array.from(P.joined.values()).some(function(p){ return ehQuadro(p) && p.videoEnabled; }); };
+    function pedirFaixas(){
+      if(!escolher || saiu) return;
+      const ar = escolher === 'todos' || quadroNoAr(), grupos = {};
+      P.joined.forEach(function(p){
+        if(ehPlateia(p)) return;
+        const quer = ehQuadro(p) ? ['video'] : escolher === 'todos' ? ['audio', 'video', 'screenshareAudio', 'screenshareVideo'] : ar ? ['audio', 'screenshareAudio'] : [];
+        const tem = p.manualProducerConfig || {}, falta = quer.filter(function(k){ return !tem[k]; });
+        if(falta.length) (grupos[falta.join()] = grupos[falta.join()] || []).push(p.id);
+      });
+      Object.keys(grupos).forEach(function(k){ P.subscribe(grupos[k], k.split(',')).catch(function(e){ console.warn('[sala] faixas', e && e.message); }); });
+    }
+    P.joined.on('participantJoined', function(p){ if(p && ehPlateia(p)){ avisarPlateia(); return; } pedirFaixas(); avisarPessoas(); });
+    P.joined.on('participantLeft', function(p){ if(p && ehPlateia(p)) avisarPlateia(); else avisarPessoas(); });
+    if(escolher === 'plateia') P.joined.on('videoUpdate', pedirFaixas);   // o quadro entrou no ar: agora, o som também
     P.joined.on('videoUpdate', avisarPessoas);
     P.joined.on('audioUpdate', avisarPessoas);
     P.joined.on('screenShareUpdate', avisarPessoas);
@@ -77,7 +104,7 @@
 
     // ── o estado da minha entrada: esperando, dentro, fora ──
     eu.on('waitlisted', function(){ emitir('estado', 'esperando'); });
-    eu.on('roomJoined', function(){ emitir('estado', 'dentro'); emitir('pessoas'); emitir('espera'); });
+    eu.on('roomJoined', function(){ pedirFaixas(); emitir('estado', 'dentro'); emitir('pessoas'); emitir('espera'); emitir('plateia'); });
     eu.on('roomLeft', function(x){
       const st = (x && x.state) || 'left';
       if(saiu) return;
@@ -122,7 +149,7 @@
         const todos = Array.from(P.joined.values());
         const quer = todos.filter(m.so === 'visitas' ? ehVisita : function(p){ return !ehVisita(p) && !ehQuadro(p); });
         // para todos (sem lista) só quando a mensagem é da equipe e só há equipe na sala
-        para = m.so === 'equipe' && quer.length === todos.length ? null : quer.map(function(p){ return p.id; });
+        para = (m.so === 'equipe' && quer.length === todos.length) || (m.so === 'visitas' && quer.length > MUITOS) ? null : quer.map(function(p){ return p.id; });
         if(para && !para.length){ tique = setTimeout(bombear, 0); return; }   // ninguém para receber: não gasta a vez
       }
       enviados.push(agora);
@@ -180,7 +207,10 @@
     const conn = {
       eu: function(){ return { peer: eu.id, uid: eu.customParticipantId || eu.userId || eu.id, preset: eu.presetName || '' }; },
       estado: function(){ const st = eu.roomState; return st === 'joined' ? 'dentro' : st === 'waitlisted' ? 'esperando' : st === 'init' ? 'entrando' : 'fora'; },
-      pessoas: function(){ return Array.from(P.joined.values()).filter(function(p){ return !ehQuadro(p); }).map(pessoaDe); },
+      pessoas: function(){ return Array.from(P.joined.values()).filter(function(p){ return !ehQuadro(p) && !ehPlateia(p); }).map(pessoaDe); },
+      // quem só assiste (transmissão)
+      plateia: function(){ return Array.from(P.joined.values()).filter(ehPlateia).map(function(p){ return { peer: p.id, uid: p.customParticipantId || p.id, nome: p.name || '', foto: p.picture || '' }; }); },
+      ehPlateia: function(uid){ return Array.from(P.joined.values()).some(function(p){ return ehPlateia(p) && (p.customParticipantId || p.id) === uid; }); },
       // o vídeo do quadro (para quem entrou pelo link): o do Quadro da sala que estiver mandando imagem
       quadro: function(){ const q = Array.from(P.joined.values()).find(function(p){ return ehQuadro(p) && p.videoEnabled && p.videoTrack; }); return q ? q.videoTrack : null; },
       espera: function(){ return Array.from(P.waitlisted.values()).map(function(p){ return { peer: p.id, uid: p.customParticipantId || p.id, nome: p.name || '', foto: p.picture || '' }; }); },
@@ -192,7 +222,7 @@
       on: function(ev, fn){ (ouvintes[ev] = ouvintes[ev] || []).push(fn); },
       sair: async function(){
         if(saiu) return;
-        saiu = true; clearTimeout(tique);
+        saiu = true; clearTimeout(tique); clearTimeout(platT);
         try{ await meeting.leave(); }catch(_){}
       },
     };

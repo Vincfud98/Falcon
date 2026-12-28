@@ -101,6 +101,10 @@
     '.est-modal .est-cap-ed{display:flex;gap:.6rem;align-items:center;margin-bottom:.35rem}',
     '.est-modal .est-cap-ed .t{font-family:var(--mono);font-size:.74rem;color:var(--accent);min-width:3.6em}',
     '.est-modal .est-cap-ed input{flex:1}',
+    '.est-modal .est-pag{margin:0 0 1.2rem;padding:1rem 1.1rem .2rem;border:1px solid var(--accent-border-soft);border-radius:var(--radius-lg,4px);background:var(--bg-sunken,transparent)}',
+    '.est-modal .est-pag .check{margin:0 0 1rem}',
+    '.est-modal .est-link{display:flex;gap:.6rem;align-items:center;margin:0 0 .5rem}',
+    '.est-modal .est-link code{flex:1;min-width:0;padding:.55rem .7rem;border:1px solid var(--accent-border-soft);border-radius:var(--radius,3px);background:var(--bg-card);font-family:var(--mono);font-size:.74rem;color:var(--text);overflow-wrap:anywhere}',
     '.est-modal .est-msg{font-size:.78rem;color:var(--red)}',
     '@media (max-width:720px){.est-modal .est-grade{grid-template-columns:1fr}.est .est-ac .btn{margin:.3rem 0 0}}'
   ].join('\n');
@@ -110,6 +114,7 @@
     lixo: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
     baixar: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
     play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg>',
+    copiar: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="1"/><path d="M5 15H4V4h11v1"/></svg>',
     x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
     aviso: '<svg class="alert-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.01"/></svg>',
     atualizar: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg>',
@@ -162,7 +167,7 @@
     T.carregando = true; T.erro = '';
     if(!T.eventos) pintar(el);
     try{
-      let qe = conteudo().from('estudio_eventos').select('id, tipo, titulo, descricao, subject_id, unit_id, quando, abre_com, professor_id, criado_em').order('criado_em', { ascending: false }).limit(500);
+      let qe = conteudo().from('estudio_eventos').select('id, tipo, titulo, descricao, subject_id, unit_id, quando, abre_com, professor_id, criado_em, forma, publica, slug, dura_min, quem_entra, mostra_convidados, encerrada_em').order('criado_em', { ascending: false }).limit(500);
       let qg = conteudo().from('estudio_gravacoes').select('id, evento_id, titulo, descricao, subject_id, unit_id, situacao, caminho, mime, tamanho, duracao_seg, largura, altura, capitulos, erro, professor_id, criado_em, atualizado_em, estudio_vimeo(*)').order('criado_em', { ascending: false }).limit(500);
       if(c.modo === 'visita' && c.professorId != null){ qe = qe.eq('professor_id', c.professorId); qg = qg.eq('professor_id', c.professorId); }
       const pedidos = [qe, qg, T.modo === 'equipe' ? conteudo().rpc('estudio_espaco') : null, c.modo !== 'visita' ? conteudo().rpc('estudio_meus_convites') : null];
@@ -413,11 +418,13 @@
     h += '<div class="table-wrap"><table><thead><tr><th>Evento</th><th>Quando</th>' + (T.modo === 'equipe' ? '<th>Professor</th>' : '') + '<th>Gravações</th><th></th></tr></thead><tbody>';
     evs.forEach(function(e){
       const onde = [nomeMateria(c, e.subject_id), nomeUnidade(c, e.subject_id, e.unit_id)].filter(Boolean).join(' · ');
-      h += '<tr data-ev="' + e.id + '"><td><span class="est-tit">' + esc(e.titulo) + '</span>' + (onde ? '<span class="est-sub">' + esc(onde) + '</span>' : '') + '</td>'
+      h += '<tr data-ev="' + e.id + '"><td><span class="est-tit">' + esc(e.titulo) + '</span>'
+        + (e.tipo === 'ao_vivo' ? ' <span class="est-chip' + (e.publica ? ' ok' : '') + '" title="' + (e.publica ? 'A página do evento está no ar' : 'A página do evento está desligada') + '">' + (e.forma === 'transmissao' ? 'Transmissão' : 'Aula ao vivo') + '</span>' : '') + (onde ? '<span class="est-sub">' + esc(onde) + '</span>' : '') + '</td>'
         + '<td class="est-num-c">' + (e.quando ? esc(data(e.quando, true)) : 'Quando quiser') + '<span class="est-sub">criado em ' + esc(data(e.criado_em)) + '</span></td>'
         + (T.modo === 'equipe' ? '<td>' + esc(nomeProf(c, e.professor_id)) + '</td>' : '')
         + '<td class="est-num-c">' + (nGrav[e.id] || 0) + '</td>'
         + '<td class="est-ac">' + (ler ? '' : '<button type="button" class="btn btn-sm" data-est="entrar" data-id="' + e.id + '">Entrar no estúdio</button>'
+          + (e.publica && e.slug ? '<a class="est-ico" href="' + esc(enderecoPagina(e.slug)) + '" target="_blank" rel="noopener" title="Ver a página do evento" aria-label="Ver a página do evento">' + IC.externo + '</a><button type="button" class="est-ico" data-est="copiarPag" data-id="' + e.id + '" title="Copiar o link da página" aria-label="Copiar o link da página">' + IC.copiar + '</button>' : '')
           + '<button type="button" class="est-ico" data-est="editarEv" data-id="' + e.id + '" title="Editar o evento" aria-label="Editar o evento">' + IC.editar + '</button>'
           + '<button type="button" class="est-ico perigo" data-est="apagarEv" data-id="' + e.id + '" title="Apagar o evento (as gravações ficam)" aria-label="Apagar o evento">' + IC.lixo + '</button>') + '</td></tr>';
     });
@@ -483,6 +490,21 @@
   }
   function paraLocal(iso){ if(!iso) return ''; const d = new Date(iso), z = function(n){ return String(n).padStart(2, '0'); }; return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + 'T' + z(d.getHours()) + ':' + z(d.getMinutes()); }
 
+  // ── a página do evento (SQL 269): o endereço para divulgar uma aula ao vivo ou uma transmissão ──
+  const enderecoPagina = function(slug){ return location.origin + '/evento/' + slug; };
+  async function copiarPagina(slug, b){
+    try{ await navigator.clipboard.writeText(enderecoPagina(slug)); toast('Link da página copiado.'); }
+    catch(_){ toast('Não consegui copiar. O endereço é ' + enderecoPagina(slug), 'info'); }
+    if(b) b.blur();
+  }
+  const FORMAS = {
+    gravacao: 'Você entra no estúdio e grava, com ou sem convidados.',
+    aula: 'Quem entra pela página do evento passa pela sala de espera e participa, com câmera e microfone, se você deixar. Boa para turmas pequenas.',
+    transmissao: 'Como uma live: quem entra pela página do evento só assiste e escreve no chat. Você põe no ar quando quiser, dentro do estúdio.',
+  };
+  const formaDe = function(e){ return e && e.tipo === 'ao_vivo' ? (e.forma === 'transmissao' ? 'transmissao' : 'aula') : 'gravacao'; };
+  const DURACOES = [30, 45, 60, 90, 120, 150, 180, 240];
+
   // ── novo evento / editar evento ──
   function abrirEvento(modo, ev, aoSalvar){
     css();
@@ -492,14 +514,20 @@
     const e = ev || { tipo: 'gravacao', titulo: '', descricao: '', subject_id: mats.length === 1 ? mats[0].id : null, unit_id: null, quando: null, abre_com: 'unidade', professor_id: c.professorId };
     const j = modal(cabecalho('Estúdio', ev ? 'Editar o evento' : 'Novo evento')
       + '<div class="modal-body">'
-      + '<span class="est-lab">Tipo</span>' + seg('tipo', [['gravacao', 'Gravar uma aula'], ['ao_vivo', 'Aula ao vivo', 'Em breve']], e.tipo || 'gravacao')
+      + '<span class="est-lab">Tipo</span>' + seg('tipo', [['gravacao', 'Gravar uma aula'], ['aula', 'Aula ao vivo'], ['transmissao', 'Transmissão']], formaDe(e))
+      + '<p class="est-dica" id="estFormaTxt" style="margin:-.6rem 0 1.2rem">' + FORMAS[formaDe(e)] + '</p>'
       + '<div class="field"><label for="estTitulo">Título *</label><input class="field-input" id="estTitulo" maxlength="200" value="' + esc(e.titulo) + '" placeholder="ex.: Unidade 3 · A Política Externa Independente"></div>'
       + '<div class="field"><label for="estDesc">Descrição</label><textarea class="field-input" id="estDesc" maxlength="4000" placeholder="O que esta aula cobre (opcional)">' + esc(e.descricao || '') + '</textarea></div>'
       + '<div class="est-grade"><div class="field"><label for="estMat">Matéria</label><select class="field-input" id="estMat">' + (mats.length === 1 ? '' : '<option value="">Escolha…</option>') + mats.map(function(m){ return '<option value="' + esc(m.id) + '"' + (String(e.subject_id) === String(m.id) ? ' selected' : '') + '>' + esc(m.nome) + '</option>'; }).join('') + '</select></div>'
       + '<div class="field"><label for="estUni">Unidade</label><select class="field-input" id="estUni">' + opcoesUnidade(c, e.subject_id, e.unit_id) + '</select></div></div>'
       + (modo === 'equipe' ? '<div class="field"><label for="estProf">Professor</label><select class="field-input" id="estProf"><option value="">Equipe (sem professor)</option>' + (c.professores || []).map(function(p){ return '<option value="' + esc(p.id) + '"' + (String(e.professor_id) === String(p.id) ? ' selected' : '') + '>' + esc(p.nome) + '</option>'; }).join('') + '</select><p class="est-dica">O evento fica na sua lista; o professor escolhido aparece como o dono da aula.</p></div>' : '')
-      + '<span class="est-lab">Quando</span>' + seg('quando', [['agora', 'Quando eu quiser'], ['data', 'Marcar data e hora']], e.quando ? 'data' : 'agora')
+      + '<div id="estQuandoSeg"><span class="est-lab">Quando</span>' + seg('quando', [['agora', 'Quando eu quiser'], ['data', 'Marcar data e hora']], e.quando ? 'data' : 'agora') + '</div>'
       + '<div class="field" id="estQuandoBox"' + (e.quando ? '' : ' hidden') + '><label for="estQuando">Data e hora</label><input class="field-input" type="datetime-local" id="estQuando" value="' + esc(paraLocal(e.quando)) + '"></div>'
+      + '<div class="est-pag" id="estPag" hidden><span class="est-lab">Página do evento</span>' + seg('publica', [['sim', 'Ligada'], ['nao', 'Desligada']], ev && ev.tipo === 'ao_vivo' && !ev.publica ? 'nao' : 'sim')
+      + '<div id="estPagCorpo"><div id="estPagLink"></div>'
+      + '<div class="est-grade"><div class="field"><label for="estDura">Duração prevista</label><select class="field-input" id="estDura">' + DURACOES.concat(DURACOES.indexOf(e.dura_min || 60) < 0 ? [e.dura_min] : []).sort(function(a, b){ return a - b; }).map(function(m){ return '<option value="' + m + '"' + (m === (e.dura_min || 60) ? ' selected' : '') + '>' + (m < 60 ? m + ' minutos' : Math.floor(m / 60) + 'h' + (m % 60 ? String(m % 60).padStart(2, '0') : '')) + '</option>'; }).join('') + '</select></div>'
+      + '<div class="field"><label for="estQuem">Quem entra</label><select class="field-input" id="estQuem"><option value="todos">Qualquer pessoa</option><option value="contas"' + (e.quem_entra === 'contas' ? ' selected' : '') + '>Só quem tem conta</option></select></div></div>'
+      + '<label class="check"><input type="checkbox" id="estConv"' + (e.mostra_convidados ? ' checked' : '') + '><span class="check-box"><svg viewBox="0 0 24 24" fill="none"><path d="M20 6L9 17l-5-5"/></svg></span><span>Mostrar na página quem foi convidado para falar</span></label></div></div>'
       + '<span class="est-lab">O estúdio abre com</span>' + seg('abre', [['unidade', 'A unidade'], ['tela', 'A tela do computador'], ['camera', 'Só a câmera']], e.abre_com || 'unidade')
       + '<p class="est-dica" style="margin-top:-.6rem">Dá para trocar a qualquer momento dentro do estúdio. O estúdio funciona no Google Chrome ou no Microsoft Edge, no computador.</p>'
       + '</div><div class="modal-footer"><div class="est-msg" id="estMsg"></div><div class="modal-actions">'
@@ -510,9 +538,28 @@
       const b = x.target.closest('.est-seg .seg-btn');
       if(b && !b.disabled){
         b.parentElement.querySelectorAll('.seg-btn').forEach(function(o){ o.classList.toggle('is-active', o === b); });
-        if(b.parentElement.dataset.estSeg === 'quando') j.querySelector('#estQuandoBox').hidden = b.dataset.v !== 'data';
+        ajustar();
       }
+      const cp = x.target.closest('[data-est-copiar]'); if(cp) copiarPagina(cp.dataset.estCopiar, cp);
     });
+    // ao vivo pede data e mostra a página; gravar, não
+    function ajustar(){
+      const f = segValor(j, 'tipo'), vivo = f !== 'gravacao';
+      j.querySelector('#estFormaTxt').textContent = FORMAS[f];
+      j.querySelector('#estQuandoSeg').hidden = vivo;
+      j.querySelector('#estQuandoBox').hidden = !vivo && segValor(j, 'quando') !== 'data';
+      j.querySelector('#estPag').hidden = !vivo;
+      j.querySelector('#estPagCorpo').hidden = segValor(j, 'publica') !== 'sim';
+    }
+    const caixaLink = j.querySelector('#estPagLink');
+    caixaLink.innerHTML = ev && ev.slug ? '<div class="est-link"><code>' + esc(enderecoPagina(ev.slug).replace(/^https?:\/\//, '')) + '</code><button type="button" class="btn btn-ghost btn-sm" data-est-copiar="' + esc(ev.slug) + '">Copiar</button></div><p class="est-dica" id="estPagNum" style="margin:0 0 1rem"></p>'
+      : '<p class="est-dica" style="margin:0 0 1rem">O link para divulgar aparece aqui e na lista depois de salvar. Dá para entrar por ele de 10 minutos antes até o fim.</p>';
+    if(ev && ev.slug) conteudo().rpc('estudio_pagina', { p_evento: ev.id }).then(function(r){
+      const el = j.querySelector('#estPagNum'), d = r.data; if(!el || r.error || !d) return;
+      el.textContent = (d.vistas === 1 ? 'Aberta 1 vez' : 'Aberta ' + num(d.vistas) + ' vezes') + ' · ' + (d.lembretes === 1 ? '1 pessoa pediu' : num(d.lembretes) + ' pessoas pediram') + ' o lembrete por e-mail'
+        + (d.fase === 'dias' && d.cabem != null ? ' (cabem mais ' + num(d.cabem) + ' nesta data)' : '') + '.';
+    }, function(){});
+    ajustar();
     j.querySelector('#estMat').addEventListener('change', function(x){ j.querySelector('#estUni').innerHTML = opcoesUnidade(c, x.target.value, null); });
     j.querySelectorAll('[data-est-salvar]').forEach(function(b){
       b.addEventListener('click', async function(){
@@ -522,20 +569,32 @@
         if(!titulo){ msg.textContent = 'Dê um título ao evento.'; j.querySelector('#estTitulo').focus(); return; }
         const sid = j.querySelector('#estMat').value, uid = j.querySelector('#estUni').value;
         if(!sid && mats.length){ msg.textContent = 'Escolha a matéria.'; return; }
+        const forma = segValor(j, 'tipo') || 'gravacao', vivo = forma !== 'gravacao';
         let quando = null;
-        if(segValor(j, 'quando') === 'data'){
+        if(vivo || segValor(j, 'quando') === 'data'){
           const v = j.querySelector('#estQuando').value;
-          if(!v){ msg.textContent = 'Escolha a data e a hora, ou marque "Quando eu quiser".'; return; }
+          if(!v){ msg.textContent = vivo ? 'Escolha a data e a hora.' : 'Escolha a data e a hora, ou marque "Quando eu quiser".'; j.querySelector('#estQuando').focus(); return; }
           quando = new Date(v).toISOString();
         }
-        const linha = { tipo: 'gravacao', titulo: titulo, descricao: j.querySelector('#estDesc').value.trim() || null, subject_id: sid ? Number(sid) : null, unit_id: uid ? Number(uid) : null, quando: quando, abre_com: segValor(j, 'abre') || 'unidade' };
+        const pag = { forma: vivo ? forma : 'aula', publica: vivo && segValor(j, 'publica') === 'sim', dura_min: Number(j.querySelector('#estDura').value) || 60, quem_entra: j.querySelector('#estQuem').value, mostra_convidados: j.querySelector('#estConv').checked };
+        // data nova num evento já encerrado: ele volta a valer
+        if(ev && ev.encerrada_em && quando && new Date(quando) > new Date() && quando !== new Date(ev.quando || 0).toISOString()) pag.encerrar = false;
+        const linha = { tipo: vivo ? 'ao_vivo' : 'gravacao', titulo: titulo, descricao: j.querySelector('#estDesc').value.trim() || null, subject_id: sid ? Number(sid) : null, unit_id: uid ? Number(uid) : null, quando: quando, abre_com: segValor(j, 'abre') || 'unidade' };
         if(modo === 'equipe'){ const p = j.querySelector('#estProf').value; linha.professor_id = p ? Number(p) : null; }
         // a aba do estúdio abre já no clique (o Chrome bloqueia a janela aberta depois de esperar o banco)
         const aba = entrar ? window.open('', '_blank') : null;
         if(aba){ try{ aba.document.title = 'Abrindo o estúdio…'; aba.document.body.style.cssText = 'background:#0d0e11;color:#a9a29a;font:300 15px system-ui;display:grid;place-items:center;height:100vh;margin:0'; aba.document.body.textContent = 'Abrindo o estúdio…'; }catch(_){} }
         b.disabled = true;
+        // desligar a página vem antes: com ela no ar, o banco não deixa tirar a data
+        if(ev && ev.publica && !pag.publica){
+          const d = await conteudo().rpc('estudio_pagina_salvar', { p_evento: ev.id, p_dados: { publica: false } });
+          if(d.error){ b.disabled = false; if(aba) try{ aba.close(); }catch(_){} msg.textContent = 'Não desliguei a página: ' + d.error.message; return; }
+        }
         const r = ev ? await conteudo().from('estudio_eventos').update(linha).eq('id', ev.id).select('id').single()
                      : await conteudo().from('estudio_eventos').insert(linha).select('id').single();
+        // a página é gravada depois do evento (o endereço nasce do título e da data)
+        let rp = null;
+        if(!r.error && (vivo || (ev && ev.tipo === 'ao_vivo'))) rp = await conteudo().rpc('estudio_pagina_salvar', { p_evento: r.data.id, p_dados: pag });
         b.disabled = false;
         if(r.error){
           if(aba) try{ aba.close(); }catch(_){}
@@ -543,7 +602,9 @@
           return;
         }
         fecharModal();
-        toast(ev ? 'Evento salvo.' : 'Evento criado.');
+        if(rp && rp.error) toast('O evento foi salvo, mas a página não: ' + rp.error.message + '. Abra Editar e salve de novo.', 'error');
+        else if(pag.publica && !(ev && ev.publica)) toast('Evento salvo e página no ar. O link está na lista: Copiar link da página.');
+        else toast(ev ? 'Evento salvo.' : 'Evento criado.');
         if(entrar) abrirEstudio(r.data.id, aba);
         if(aoSalvar) aoSalvar(r.data.id);
         recarregarTodas();
@@ -769,6 +830,7 @@
       else if(ac === 'entrar' && ev) abrirEstudio(ev.id);
       else if(ac === 'entrarConv' && id) abrirEstudio(id);
       else if(ac === 'recusarConv' && id) confirmar(b, function(){ recusarConvite(id); }, 'Recusar?');
+      else if(ac === 'copiarPag' && ev && ev.slug) copiarPagina(ev.slug, b);
       else if(ac === 'editarEv' && ev) abrirEvento(T.modo, ev);
       else if(ac === 'apagarEv' && ev) confirmar(b, function(){ apagarEvento(ev); });
       else if(ac === 'assistir' && g) assistir(g);

@@ -338,6 +338,7 @@
       qrMandado: '', hist: [],
       mcVa: 0,               // quando foi a última escolha de "código no quadro" (vale a mais nova, de quem dirige)
       lida: '',              // o último aviso de outra pessoa que dirige que me fez ler o servidor
+      fechei: false,         // quem dirige fechou a plateia na mão nesta sessão
       plaMeu: false,         // o próximo aviso à sala é de algo que EU fiz
     };
     // o convidado com conta responde na aba Enquete e manda sinais embaixo do quadro
@@ -894,6 +895,7 @@
       else if(ac === 'fecharPlateia') fecharPlateia();
       else if(ac === 'fecharPlateiaSim'){
         api.fechar();
+        E.fechei = true;   // fechada na mão: a transmissão não abre outra sozinha
         fazer('plateia', async function(){ await chamar('plateia_fechar', { evento: evento }); E.pl = null; avisarPlateia(); toast('A plateia fechou: o código não vale mais.'); agendarVer(0); });
       }
       else if(ac === 'hist') abrirHist();
@@ -935,6 +937,8 @@
         api.sala.enviar('pla', pacotePla(), { para: [uid] });
         if(E.mc && E.pl && E.pl.qr) api.sala.enviar('plaqr', pacoteQr(), { para: [uid] });
       },
+      // transmissão com gente assistindo: a plateia (e com ela o chat) abre sozinha, uma vez
+      aoPlateia: function(){ if(!api.dirige() || E.pl || E.fechei || E.ocupado) return; if(E.carregou && !E.erro) abrirPlateia(); else if(!E.carregando) ver(); },
       // entrei na sala (ou voltei): mando o que sei; o quiz lê o servidor ao entrar e avisa (estudio:plateia)
       aoSala: function(st){ if(st === 'dentro' && api.dirige()){ E.qrMandado = ''; if(E.pl || E.enq) mandarPla(true); } pintarSinais(); },
       aoPessoas: function(){ if(api.dirige() && api.sala.souPrincipal()) mandarPla(); },

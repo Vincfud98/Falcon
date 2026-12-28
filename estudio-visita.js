@@ -20,7 +20,12 @@
    palavras, ela aparece no alto da coluna das pessoas e a pessoa responde ali, sem código; com a plateia aberta, os
    sinais (aplauso, entendi, dúvida, mais devagar, repete, não estou ouvindo) ficam embaixo da coluna. O resultado ela vê no vídeo do
    quadro, quando quem dirige põe no quadro. A peça que responde é a mesma do convidado no estúdio
-   (window.EstudioEnquete.Respondente, em estudio-enquete.js); ela entra na plateia com o "segredo" desta entrada. */
+   (window.EstudioEnquete.Respondente, em estudio-enquete.js); ela entra na plateia com o "segredo" desta entrada.
+   28/12 (a forma do evento, SQL 269 + função v1.6): quem vem pela PÁGINA DO EVENTO chega com p=1 no endereço. Numa
+   TRANSMISSÃO, essa pessoa só assiste, como numa live (X.plateia): com conta, entra direto com ela; sem conta, só o nome.
+   Não liga câmera nem microfone, não aparece para ninguém além de quem dirige (que vê quantos assistem), vê o quadro
+   grande e participa pelo chat, pela enquete e pelos sinais. Só ouve quem está no palco, e só com o quadro no ar: a
+   conversa de quem dirige antes de "Pôr no ar" não chega aqui. Numa AULA, p=1 entra como sempre (sala de espera). */
 (function(){
   'use strict';
   const LIVRE = 25000;                              // sem notícia de quem grava há 25 s: a gravação acabou
@@ -39,6 +44,7 @@
     erguer: '<svg class="ic" viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-4 0M14 10V4a2 2 0 0 0-4 0v2M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-6-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>',
     ajustes: '<svg class="ic" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>',
     som: '<svg class="ic" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>',
+    semSom: '<svg class="ic" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M23 9l-6 6M17 9l6 6"/></svg>',
     cheia: '<svg class="ic" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>',
     fechar: '<svg class="ic" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>',
     sairCheia: '<svg class="ic" viewBox="0 0 24 24"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>',
@@ -47,6 +53,7 @@
   const ERROS = {
     link_invalido: ['Este link não vale mais', '<p>Quem organiza a gravação trocou ou desligou o link. Peça o link novo a essa pessoa.</p>'],
     nao_configurado: ['A sala ainda não está ligada', '<p>A sala de vídeo da Falcon ainda não foi ligada, então a gravação ainda não abre. Avise quem chamou você; quando a sala estiver ligada, este mesmo link funciona.</p>'],
+    so_com_conta: ['Só para quem tem conta', '<p>Quem organiza deixou esta aula só para quem tem conta na Falcon. A conta é gratuita: crie a sua, ou entre com ela, e volte a este mesmo endereço.</p>'],
     muitas_entradas: ['Muitas entradas por este link', '<p>Este link foi usado muitas vezes em poucos minutos. Espere uns 10 minutos e tente de novo.</p>'],
     cloudflare: ['A sala não respondeu', '<p>A sala de vídeo não respondeu agora. Tente de novo em instantes.</p>'],
     falha: ['Não deu para entrar', '<p>Não consegui abrir a sala agora. Confira a internet e tente de novo.</p>'],
@@ -85,12 +92,12 @@
   }
   function cabecalho(){
     const i = X.info || {};
-    document.title = (i.titulo || 'Gravação') + ' · Estúdio · Falcon';
-    $('#vsTitulo').textContent = i.titulo || 'Gravação';
-    $('#vsSub').textContent = ['Gravação de ' + (i.dono_nome || 'um professor da Falcon'), i.materia || ''].filter(Boolean).join(' · ');
+    document.title = (i.titulo || (X.plateia ? 'Transmissão' : 'Gravação')) + ' · Estúdio · Falcon';
+    $('#vsTitulo').textContent = i.titulo || (X.plateia ? 'Transmissão' : 'Gravação');
+    $('#vsSub').textContent = [(X.plateia ? 'Transmissão de ' : 'Gravação de ') + (i.dono_nome || 'um professor da Falcon'), i.materia || ''].filter(Boolean).join(' · ');
     const dentro = X.fase === 'dentro';
     const eu = $('#vsEu'); eu.hidden = !dentro;
-    if(dentro) eu.textContent = 'Você: ' + X.nome + (X.cargo ? ' · ' + X.cargo : '') + (X.comConta ? '' : ' · sem conta');
+    if(dentro) eu.textContent = 'Você: ' + X.nome + (X.cargo ? ' · ' + X.cargo : '') + (X.comConta ? '' : X.plateia ? ' · convidado' : ' · sem conta');
     $('#vsSair').hidden = !(dentro || X.fase === 'esperando');
     pintarGrava();
   }
@@ -175,6 +182,7 @@
   function formulario(){
     X.fase = 'form';
     $('#vsCtrl').hidden = true;
+    if(X.plateia){ formularioPlateia(); return; }
     const i = X.info, conta = X.contaNome;
     $('#vsCorpo').innerHTML = '<div class="vs-entrada">'
       + '<div class="vs-col-cam"><div class="espera-cam vs-previa"><span class="cam-ini" id="vsPreviaIni"></span><video autoplay muted playsinline id="vsPrevia" hidden></video></div>'
@@ -191,6 +199,32 @@
     cabecalho();
     pintarPrevia();
     if(!X.cam && !X.ligando) ligarAparelhos();
+  }
+  // a transmissão: sem câmera nem microfone. Quem está com a conta aberta entra direto; senão, a conta vem primeiro e o
+  // convidado depois (pedido do dono, 28/12: quem tem conta usa a conta)
+  function formularioPlateia(){
+    const i = X.info;
+    if(X.sessao && X.contaNome){
+      $('#vsCorpo').innerHTML = '<div class="vs-aviso"><span class="lab">Transmissão ao vivo</span><p>Entrando como <b>' + esc(X.contaNome) + '</b>…</p></div>';
+      cabecalho(); pedirParaEntrar(); return;
+    }
+    const soConta = i.quem_entra === 'contas';
+    if(soConta) X.modo = 'conta';
+    $('#vsCorpo').innerHTML = '<div class="vs-entrada vs-so"><form class="vs-col-form" id="vsForm" novalidate><span class="lab">Transmissão ao vivo</span><h1>' + esc(i.titulo || 'Transmissão') + '</h1>'
+      + '<p class="sub">' + (i.dono_nome ? 'Com <b>' + esc(i.dono_nome) + '</b>' + (i.quando ? ', ' + esc(quandoBr(i.quando)) + ' (horário de Brasília)' : '') + '. ' : '') + 'Você assiste e participa pelo chat: ninguém vê nem ouve você.' + (soConta ? ' Esta transmissão é só para quem tem conta na Falcon.' : '') + '</p>'
+      + (X.sessao || soConta ? '' : '<div class="seg vs-modo" role="tablist" aria-label="Como entrar">'
+        + '<button type="button" role="tab" data-va="modo" data-m="conta" aria-selected="' + (X.modo === 'conta') + '"' + (X.modo === 'conta' ? ' class="on"' : '') + '>Tenho conta</button>'
+        + '<button type="button" role="tab" data-va="modo" data-m="sem" aria-selected="' + (X.modo === 'sem') + '"' + (X.modo === 'sem' ? ' class="on"' : '') + '>Sou convidado</button></div>')
+      + '<div id="vsModo">' + (X.modo === 'conta' && !X.sessao ? camposConta() : camposPlateia()) + '</div></form></div>';
+    $('#vsForm').addEventListener('submit', function(e){ e.preventDefault(); if(X.modo === 'conta' && !X.sessao) entrarComConta(); else pedirParaEntrar(); });
+    ligarCampos();
+    cabecalho();
+  }
+  function camposPlateia(){
+    return '<div class="field"><label for="vsNome">Seu nome</label><input class="inp" id="vsNome" maxlength="60" autocomplete="name" required value="' + esc(X.nome) + '" placeholder="Como aparece no chat"></div>'
+      + '<p class="dica">O nome aparece no chat, para todos. O que você escrever fica guardado com a aula.</p>'
+      + '<p class="vs-erro" id="vsErro" role="alert" hidden></p>'
+      + '<div class="vs-bts"><button class="btn btn-primary" type="submit" id="vsEntrar">Assistir</button></div>';
   }
   // sem conta (ou já logado numa conta que não é da equipe): o nome e o cargo
   function camposSemConta(conta){
@@ -227,7 +261,7 @@
     if(c) X.cargo = limpo(c.value, 80);
     X.modo = m;
     $$('.vs-modo button').forEach(function(b){ const on = b.dataset.m === m; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
-    $('#vsModo').innerHTML = m === 'conta' ? camposConta() : camposSemConta('');
+    $('#vsModo').innerHTML = m === 'conta' ? camposConta() : X.plateia ? camposPlateia() : camposSemConta('');
     ligarCampos();
   }
   async function entrarComConta(){
@@ -265,14 +299,14 @@
     if(X.entrando) return;
     const nome = X.contaNome ? X.contaNome : limpo($('#vsNome') && $('#vsNome').value, 60);
     const cargo = limpo($('#vsCargo') && $('#vsCargo').value, 80);
-    if(!nome){ erroForm('Escreva o seu nome: é como você aparece para a sala e na gravação.'); const n = $('#vsNome'); if(n) n.focus(); return; }
+    if(!nome){ erroForm(X.plateia ? 'Escreva o seu nome: é como você aparece no chat.' : 'Escreva o seu nome: é como você aparece para a sala e na gravação.'); const n = $('#vsNome'); if(n) n.focus(); return; }
     X.entrando = true;
     const b = $('#vsEntrar'); if(b){ b.disabled = true; b.textContent = 'Entrando…'; }
     try{ localStorage.setItem(GUARDA, JSON.stringify({ nome: X.contaNome ? '' : nome, cargo: cargo })); }catch(_){}
-    const d = await funcao({ acao: 'visitante', evento: X.evento, codigo: X.codigo, nome: nome, cargo: cargo });
+    const d = await funcao({ acao: 'visitante', evento: X.evento, codigo: X.codigo, nome: nome, cargo: cargo, publico: X.publico });
     X.entrando = false;
     if(!d.ok){
-      if(d.erro === 'sem_nome'){ if(b){ b.disabled = false; b.textContent = 'Pedir para entrar'; } erroForm('Escreva o seu nome: é como você aparece para a sala e na gravação.'); return; }
+      if(d.erro === 'sem_nome'){ if(b){ b.disabled = false; b.textContent = X.plateia ? 'Assistir' : 'Pedir para entrar'; } erroForm('Escreva o seu nome: é como você aparece para a sala e na gravação.'); return; }
       const e = ERROS[d.erro] || ERROS.falha;
       aviso(e[0], e[1], d.erro === 'link_invalido' ? '' : '<button class="btn" type="button" data-va="recarregar">Tentar de novo</button>');
       return;
@@ -285,7 +319,7 @@
   }
   async function conectar(){
     try{
-      const c = await window.EstudioRede.conectar(X.token);
+      const c = await window.EstudioRede.conectar(X.token, { escolher: X.info.forma !== 'transmissao' ? '' : X.plateia ? 'plateia' : 'todos' });
       X.conn = c;
       c.on('estado', mudouEstado);
       c.on('pessoas', atualizarPessoas);
@@ -304,8 +338,9 @@
     if(st === 'esperando'){ esperando(); return; }
     if(st === 'dentro'){ dentro(antes); return; }
     if(st === 'entrando') return;
-    if(st === 'expulso') aviso('Você saiu da sala', '<p>Quem dirige a gravação tirou você da sala.</p>');
+    if(st === 'expulso') aviso('Você saiu da sala', '<p>Quem dirige a ' + (X.plateia ? 'transmissão' : 'gravação') + ' tirou você da sala.</p>');
     else if(st === 'recusado') aviso('Não foi desta vez', '<p>Quem dirige a gravação não deixou entrar agora. Se foi engano, peça para abrirem a sala e entre de novo.</p>', btNovo);
+    else if(st === 'encerrada' && X.plateia) fimDaTransmissao();
     else if(st === 'encerrada') aviso('A sala foi encerrada', '<p>Quem dirige a gravação encerrou a sala. Obrigado por participar.</p>');
     else if(X.fase === 'dentro' || X.fase === 'esperando'){
       // caiu: tenta de novo sozinho, com o mesmo ingresso (quem já entrou não volta para a sala de espera)
@@ -335,6 +370,7 @@
   function dentro(antes){
     X.fase = 'dentro';
     X.chegada = performance.now();
+    if(X.plateia){ dentroPlateia(); return; }
     if(antes === 'esperando') toast('Você entrou na sala. Você começa fora do palco: a sala vê e ouve você; a gravação, não.');
     // sem o quadro no ar, as pessoas ocupam tudo; quando o quadro chega, ele fica grande e as pessoas vão para o lado
     $('#vsCorpo').innerHTML = '<div class="vs-sala" id="vsSala">'
@@ -348,7 +384,54 @@
     atualizarPessoas();
     mandarMidia();
     X.conn.enviar('oi', { v: 1 });
-    // a enquete e os sinais (a mesma peça do convidado no estúdio); fica a mesma ao trocar de ingresso
+    ligarPecas();
+    clearInterval(X.vigiaT); X.vigiaT = setInterval(vigiar, 2000);
+    clearInterval(X.falaT); X.falaT = setInterval(medirFala, 250);
+  }
+  // a transmissão: o quadro grande (ou o cartão de espera, no lugar dele) e, ao lado, a enquete, o chat e os sinais
+  function dentroPlateia(){
+    $('#vsCorpo').innerHTML = '<div class="vs-sala vs-live com-quadro" id="vsSala">'
+      + '<div class="vs-quadro" id="vsQuadro"><video autoplay muted playsinline id="vsQuadroV"></video><div class="vs-fora" id="vsFora" role="status"></div>'
+      + '<button class="btn btn-primary vs-ligar-som" type="button" data-va="ouvir" id="vsLigarSom" hidden>' + IC.som + 'Ligar o som</button>'
+      + '<button class="rbtn vs-cheia" type="button" data-va="cheia" id="vsCheia" title="Tela cheia" aria-label="Ver em tela cheia">' + IC.cheia + '</button></div>'
+      + '<div class="vs-lado" id="vsLado"><div class="vs-enq" id="vsEnq" hidden></div><div class="vs-lado-chat" id="vsLadoChat"></div><div class="vs-sin" id="vsSin" hidden></div></div>'
+      + '</div>';
+    $('#vsCtrl').hidden = false;
+    cabecalho();
+    ligarPecas();
+    atualizarPessoas();
+    pintarFora();
+    // muita gente entra ao mesmo tempo: cada um pede o estado num instante diferente, e só para quem é da equipe
+    pedirEstado(Math.random() * 3000);
+    clearInterval(X.vigiaT); X.vigiaT = setInterval(vigiar, 2000);
+  }
+  function pedirEstado(ms){
+    clearTimeout(X.oiT);
+    X.oiT = setTimeout(function(){ if(X.conn && X.fase === 'dentro'){ X.oiEm = Date.now(); X.conn.enviar('oi', { v: 1 }, { so: 'equipe', assunto: 'oi' }); } }, ms);
+  }
+  // o que aparece no lugar do quadro enquanto a transmissão não está no ar
+  function pintarFora(){
+    const f = $('#vsFora'); if(!f) return;
+    const no = X.noAr, t = X.info && X.info.quando ? new Date(X.info.quando) : null, falta = t ? t - Date.now() : 0;
+    f.hidden = no;
+    if(no) return;
+    const h = X.jaNoAr ? '<h2>A transmissão parou por um instante</h2><p>Quando ela voltar, a imagem volta sozinha.</p>'
+      : falta > 0 ? '<span class="lab">Ainda não começou</span><h2>Começa ' + esc(quandoBr(X.info.quando)) + '</h2><p>Horário de Brasília. Pode deixar esta página aberta: a imagem entra sozinha.</p>'
+      : '<span class="lab">Ainda não começou</span><h2>Já vai começar</h2><p>Pode deixar esta página aberta: a imagem entra sozinha.</p>';
+    if(f._h !== h){ f._h = h; f.innerHTML = '<div>' + h + '</div>'; }
+  }
+  // a hora de Brasília, esteja a pessoa onde estiver: "hoje, às 19h" ou "em 17 de dezembro, às 19h30"
+  function quandoBr(iso){
+    const d = new Date(iso), tz = { timeZone: 'America/Sao_Paulo' };
+    const dia = function(x){ return x.toLocaleDateString('pt-BR', Object.assign({ day: 'numeric', month: 'long' }, tz)); };
+    const h = d.toLocaleTimeString('pt-BR', Object.assign({ hour: '2-digit', minute: '2-digit' }, tz)).split(':');
+    return (dia(d) === dia(new Date()) ? 'hoje' : 'em ' + dia(d)) + ', às ' + Number(h[0]) + 'h' + (h[1] === '00' ? '' : h[1]);
+  }
+  function fimDaTransmissao(){
+    aviso('A transmissão terminou', '<p>Obrigado por assistir.</p>', '<a class="btn btn-primary" href="/">Conhecer a Falcon</a>');
+  }
+  // a enquete, os sinais e o chat (as mesmas peças do convidado no estúdio); ficam as mesmas ao trocar de ingresso
+  function ligarPecas(){
     if(!X.enq && window.EstudioEnquete){
       X.enq = window.EstudioEnquete.Respondente({
         sb: sb, evento: X.evento, toast: toast, onde: 'nesta tela',
@@ -365,8 +448,6 @@
     pintarEnq(true);
     legendasNaSala();
     chatNaSala();
-    clearInterval(X.vigiaT); X.vigiaT = setInterval(vigiar, 2000);
-    clearInterval(X.falaT); X.falaT = setInterval(medirFala, 250);
   }
   // as pessoas da sala (a pessoa guarda o que mandou em "eu": o nome, o cargo, se pediu para subir)
   function atualizarPessoas(){
@@ -378,7 +459,7 @@
       p.eu = v ? v.eu : null;
       novo.set(p.uid, p);
     });
-    if(performance.now() - X.chegada > 4000){
+    if(!X.plateia && performance.now() - X.chegada > 4000){
       // quem sai e volta de propósito (a troca das legendas) não vira aviso
       const volta = function(uid){ const t = X.voltam && X.voltam[uid]; return !!t && t > performance.now(); };
       novo.forEach(function(p, uid){ if(!antes.has(uid) && !volta(uid)) toast(nomeDe(uid) + ' entrou na sala.'); });
@@ -386,6 +467,8 @@
     }
     antes.forEach(function(p, uid){ if(!novo.has(uid) && X.grava && X.grava.por === uid) X.grava = null; });
     X.pessoas = novo;
+    // quem dirige chegou depois de mim (ou voltou): peço o palco de novo
+    if(X.plateia && X.v < 0 && Date.now() - (X.oiEm || 0) > 6000 && Array.from(novo.keys()).some(dirigeUid)) pedirEstado(Math.random() * 3000);
     pintarQuadro(); somDaSala(); pintarGrade(); pintarBarra(); pintarGrava();
   }
   // o quadro: o vídeo que o "Quadro da sala" (o computador de quem dirige) manda; o vídeo nasce uma vez e só troca a faixa
@@ -397,6 +480,12 @@
     if(tr){ if(v._track !== tr){ v._track = tr; v.srcObject = new MediaStream([tr]); v.play().catch(function(){}); } }
     else if(v._track){ v._track = null; v.srcObject = null; }
     const com = !!tr;
+    if(X.plateia){
+      if(com === X.noAr) return;
+      X.noAr = com; if(com) X.jaNoAr = true;
+      pintarFora(); somDaSala(); pintarBarra(); lugarDaLegenda();
+      return;
+    }
     if(sala.classList.contains('com-quadro') === com) return;
     sala.classList.toggle('com-quadro', com);
     if(!com && document.fullscreenElement) document.exitFullscreen().catch(function(){});
@@ -418,6 +507,7 @@
     const sn = X.enq.htmlSinais();
     if(sn !== sin._h){ sin._h = sn; sin.innerHTML = sn ? '<span class="sn-t">Mande um sinal<em>Ninguém vê quem mandou.</em></span><div class="sn-bts">' + sn + '</div>' : ''; }
     sin.hidden = !sn;
+    ladoDaLive();
     medirGrade();
   }
   // ── o chat e as perguntas numa gaveta ao lado das pessoas; no computador largo ela já vem aberta ──
@@ -425,19 +515,24 @@
   function chatNaSala(){
     const sala = $('#vsSala'); if(!sala) return;
     const on = chatOn(); let g = $('#vsChat');
-    if(on && X.chatAberto == null) X.chatAberto = window.innerWidth >= 1200 && !X.cadAberto;
+    if(on && X.chatAberto == null) X.chatAberto = X.plateia || (window.innerWidth >= 1200 && !X.cadAberto);
     if(on && X.chatAberto){
       if(!g){
         g = document.createElement('aside'); g.id = 'vsChat'; g.className = 'vs-cad vs-chat'; g.setAttribute('aria-label', 'Chat e perguntas da aula');
         g.innerHTML = '<div class="vs-cad-cab"><div class="vs-chat-abas" role="tablist"><button type="button" role="tab" data-va="chatAba" data-m="chat"></button><button type="button" role="tab" data-va="chatAba" data-m="perg"></button></div>'
           + '<button class="rbtn" type="button" data-va="chatFechar" title="Fechar o chat" aria-label="Fechar o chat">' + IC.fechar + '</button></div><div class="vs-chat-vaga" id="vsChatVaga"></div>';
-        sala.appendChild(g);
+        (X.plateia ? $('#vsLadoChat') : sala).appendChild(g);
       }
       X.chat.peca.montar($('#vsChatVaga'), X.chatAba);
     } else if(g){ X.chat.peca.soltar(); g.remove(); g = null; }
     X.chatEra = on;
     if(X.chat) X.chat.peca.aVista(g && !document.hidden ? X.chatAba : null);
-    chatRotulos(); medirGrade(); pintarBarra(); lugarDaLegenda();
+    ladoDaLive(); chatRotulos(); medirGrade(); pintarBarra(); lugarDaLegenda();
+  }
+  // na transmissão, a coluna do lado só ocupa espaço quando tem algo (a enquete, o chat ou os sinais)
+  function ladoDaLive(){
+    const l = $('#vsLado'); if(!l) return;
+    l.hidden = !($('#vsChat') || !$('#vsEnq').hidden || !$('#vsSin').hidden);
   }
   // chegou ou saiu alguma coisa: só as contas mudam (a gaveta e a barra ficam, com o cursor onde estava)
   function chatMudou(){
@@ -459,6 +554,7 @@
   function telaCheia(){
     const q = $('#vsQuadro'); if(!q) return;
     if(document.fullscreenElement) document.exitFullscreen().catch(function(){});
+    else if(!q.requestFullscreen && $('#vsQuadroV') && $('#vsQuadroV').webkitEnterFullscreen){ try{ $('#vsQuadroV').webkitEnterFullscreen(); }catch(_){ toast('O navegador não deixou abrir em tela cheia.', true); } }   // iPhone: só o vídeo abre em tela cheia
     else if(q.requestFullscreen) q.requestFullscreen().catch(function(){ toast('O navegador não deixou abrir em tela cheia.', true); });
   }
   function mudouTelaCheia(){
@@ -536,7 +632,7 @@
   // quem dirige ligou ou desligou as legendas: a MESMA entrada troca de ingresso (a fala desta pessoa passa a ser
   // transcrita, ou deixa de ser) e entra de novo, sem a sala de espera
   async function trocarIngresso(){
-    if(X.trocando || !X.segredo || !X.uid) return;
+    if(X.trocando || !X.segredo || !X.uid || X.plateia) return;   // a plateia não fala: não há voz dela para transcrever
     X.trocando = true;
     const d = await funcao({ acao: 'visitante', evento: X.evento, codigo: X.codigo, volta: { uid: X.uid, segredo: X.segredo } });
     X.trocando = false;
@@ -566,6 +662,11 @@
       // vale o mais novo (v começa em -1: o primeiro vale mesmo quando quem dirige ainda não mexeu em nada, v = 0)
       if(!dirigeUid(de) || !(Number(o.v) > X.v)) return;
       X.v = Number(o.v);
+      if(X.plateia){
+        X.palco = Array.isArray(o.palco) ? o.palco.slice(0, 4).map(String) : [];
+        if(o.fim){ fimDaTransmissao(); return; }
+        somDaSala(); return;
+      }
       const antes = noPalco(X.uid);
       X.palco = Array.isArray(o.palco) ? o.palco.slice(0, 4).map(String) : [];
       X.destaque = String(o.destaque || '');
@@ -610,11 +711,14 @@
       }
       legendasNaSala(); pintarBarra();
     }
-    else if(tipo === 'oi') mandarEu(true);
+    else if(tipo === 'oi'){
+      if(!X.plateia) mandarEu(true);
+      else if(dirigeUid(de)){ X.v = -1; pedirEstado(Math.random() * 3000); }   // quem dirige abriu o estúdio de novo: a contagem dele recomeça
+    }
     else if((tipo === 'pla' || tipo === 'plaqr') && X.enq && dirigeUid(de)) X.enq.receber(tipo, o);
   }
   function mandarEu(forcar){
-    if(!X.conn || X.fase !== 'dentro') return;
+    if(X.plateia || !X.conn || X.fase !== 'dentro') return;
     const o = { nome: X.nome, cargo: X.cargo, enq: { x: 50, y: 50, z: 1 }, espelho: !!X.espelho, pediu: !!X.pediu, pediuTela: !!X.pediuTela };
     const j = JSON.stringify(o);
     if(j === X.ultimoEu && !forcar) return;
@@ -622,7 +726,7 @@
     X.conn.enviar('eu', o, { assunto: 'eu' });
   }
   function mandarMidia(){
-    if(!X.conn || X.fase !== 'dentro') return;
+    if(X.plateia || !X.conn || X.fase !== 'dentro') return;
     const v = X.camOn && X.cam ? X.cam.getVideoTracks().find(function(t){ return t.readyState === 'live'; }) : null;
     const a = X.micOn && X.cam ? X.cam.getAudioTracks().find(function(t){ return t.readyState === 'live'; }) : null;
     X.conn.camera(v || null);
@@ -691,11 +795,16 @@
   function somDaSala(){
     const box = $('#vsSom'); if(!box) return;
     const quer = new Map();
-    X.pessoas.forEach(function(p, uid){ if(p.audio) quer.set(uid, p.audio); });
+    // a plateia só ouve o que está no ar: quem está no palco e o som das telas, com o quadro aparecendo
+    X.pessoas.forEach(function(p, uid){
+      if(X.plateia && !X.noAr) return;
+      if(p.audio && (!X.plateia || noPalco(uid))) quer.set('v:' + uid, p.audio);
+      if(p.telaAudio) quer.set('t:' + uid, p.telaAudio);   // o vídeo com som que alguém mostra na sala
+    });
     $$('audio', box).forEach(function(a){ const t = quer.get(a.dataset.k); if(!t || a._track !== t){ a.srcObject = null; a.remove(); } });
     quer.forEach(function(t, k){
       if(box.querySelector('audio[data-k="' + CSS.escape(k) + '"]')) return;
-      const a = document.createElement('audio'); a.dataset.k = k; a.autoplay = true; a._track = t; a.srcObject = new MediaStream([t]); box.appendChild(a);
+      const a = document.createElement('audio'); a.dataset.k = k; a.autoplay = true; a._track = t; a.srcObject = new MediaStream([t]); a.muted = !!X.semSom; box.appendChild(a);
       a.play().catch(function(){ X.somBloqueado = true; pintarBarra(); });
     });
   }
@@ -759,6 +868,7 @@
   // ── a barra de baixo e o aviso de gravação ──
   function pintarBarra(){
     const c = $('#vsCtrl'); if(!c || X.fase !== 'dentro') return;
+    if(X.plateia){ pintarBarraPlateia(c); return; }
     const no = noPalco(X.uid);
     c.innerHTML = '<div class="gr">' + botoesMidia() + '</div>'
       + '<div class="gr">' + (no ? '<span class="chip verde">No palco · você aparece e é ouvido na gravação</span>'
@@ -770,17 +880,29 @@
       + (X.somBloqueado ? '<button class="btn btn-sm btn-primary" type="button" data-va="ouvir">' + IC.som + 'Ouvir a sala</button>' : '')
       + '<button class="rbtn" type="button" data-va="ajustes" title="Câmera e microfone" aria-label="Câmera e microfone">' + IC.ajustes + '</button>';
   }
+  function pintarBarraPlateia(c){
+    const ls = $('#vsLigarSom'); if(ls) ls.hidden = !(X.somBloqueado && X.noAr);
+    c.innerHTML = '<div class="gr"><button class="rbtn ' + (X.semSom ? 'off' : '') + '" type="button" data-va="som" title="' + (X.semSom ? 'Ligar o som' : 'Tirar o som') + '" aria-label="' + (X.semSom ? 'Ligar o som' : 'Tirar o som') + '">' + (X.semSom ? IC.semSom : IC.som) + '</button>'
+      + '<span class="chip' + (X.noAr ? ' verde' : '') + '">' + (X.noAr ? 'Ao vivo' : 'Fora do ar') + '</span></div><div class="esp"></div>'
+      + (X.legendas && X.vista ? '<div class="gr"><button class="btn btn-sm" type="button" data-va="leg" aria-pressed="' + X.vista.legOn() + '" title="Ligar ou desligar a legenda na sua tela">' + window.EstudioLegendas.IC_CC + 'Legenda</button>'
+        + '<button class="btn btn-sm" type="button" data-va="cad" aria-pressed="' + !!X.cadAberto + '" title="Tudo o que já foi dito">Transcrição</button></div>' : '')
+      + (chatOn() ? '<div class="gr"><button class="btn btn-sm" type="button" data-va="chat" aria-pressed="' + !!X.chatAberto + '" title="Escrever para a sala e mandar perguntas">Chat e perguntas<span class="badge" id="vsChatN"' + (chatNovas() ? '' : ' hidden') + '>' + (chatNovas() || '') + '</span></button></div>' : '');
+  }
   function pintarGrava(){
     const st = $('#vsRec'); if(!st) return;
     const g = X.grava && Date.now() - X.grava.visto < LIVRE ? X.grava : null;
     st.hidden = !(g && X.fase === 'dentro');
     if(!g) return;
     st.className = 'rec-st ' + (g.st === 'pausado' ? 'pausado' : 'gravando');
-    $('#vsRecTxt').textContent = (g.st === 'pausado' ? 'Gravação em pausa' : 'Gravando') + (noPalco(X.uid) ? ' · você aparece' : ' · você não aparece');
+    $('#vsRecTxt').textContent = (g.st === 'pausado' ? 'Gravação em pausa' : 'Gravando') + (X.plateia ? '' : noPalco(X.uid) ? ' · você aparece' : ' · você não aparece');
   }
   function vigiar(){
     if(X.grava && Date.now() - X.grava.visto >= LIVRE) X.grava = null;
     pintarGrava();
+    if(X.plateia){
+      pintarFora();
+      if(X.v < 0 && Date.now() - (X.oiEm || 0) > 12000 && Array.from(X.pessoas.keys()).some(dirigeUid)) pedirEstado(Math.random() * 2000);   // ninguém respondeu: peço outra vez
+    }
   }
 
   // ── a janela de câmera e microfone (dentro da sala) ──
@@ -822,6 +944,7 @@
     if(a === 'apresentar'){ apresentar(b); return; }
     if(a === 'pararTela'){ pararTela('Você parou de apresentar a tela.'); return; }
     if(a === 'ouvir'){ liberarSom(); return; }
+    if(a === 'som'){ X.semSom = !X.semSom; $$('#vsSom audio').forEach(function(x){ x.muted = X.semSom; }); if(!X.semSom) liberarSom(); else pintarBarra(); return; }
     if(a === 'ajustes'){ abrirAjustes(); return; }
     if(a === 'leg' && X.vista){ X.vista.ligarLeg(!X.vista.legOn()); pintarBarra(); return; }
     // o caderno e o chat dividem o mesmo lugar: abrir um fecha o outro
@@ -839,7 +962,7 @@
     else if(t.id === 'vsMicSel'){ X.micId = t.value; ligarAparelhos(); }
   }
   function pararSala(){
-    clearInterval(X.vigiaT); clearInterval(X.falaT);
+    clearInterval(X.vigiaT); clearInterval(X.falaT); clearTimeout(X.oiT); X.noAr = false;
     if(X.chat){ X.chat.parar(); X.chat = null; }
     if(X.enq){ X.enq.parar(); X.enq = null; }
     const c = X.conn; X.conn = null; if(c) c.sair();
@@ -851,6 +974,7 @@
     fecharJanela();
   }
   function sair(){
+    if(X.plateia){ aviso('Você saiu da transmissão', '<p>Se quiser voltar, é só entrar de novo.</p>', btNovo); return; }
     aviso('Você saiu da gravação', '<p>Obrigado por participar. Se quiser voltar, use o mesmo link.</p>', btNovo);
   }
 
@@ -863,9 +987,10 @@
     const md = (o.sessao && o.sessao.user && o.sessao.user.user_metadata) || {};
     X = {
       evento: o.evento, codigo: o.codigo, sessao: o.sessao || null, info: null,
+      publico: !!o.publico, plateia: false, noAr: false, jaNoAr: false, semSom: false, oiT: null, oiEm: 0,
       contaNome: o.sessao ? limpo(md.full_name || md.name || '', 60) : '',
       nome: limpo(guardado.nome, 60), cargo: limpo(guardado.cargo, 80), foto: '', comConta: !!o.sessao,
-      uid: '', dono: '', token: '', fase: 'abrindo', modo: 'sem', entrando: false, quedas: 0,
+      uid: '', dono: '', token: '', fase: 'abrindo', modo: o.modo === 'conta' ? 'conta' : 'sem', entrando: false, quedas: 0,
       cam: null, camOn: true, micOn: true, camId: '', micId: '', cams: [], mics: [], espelho: espelho, semAparelho: '', ligando: false,
       conn: null, pessoas: new Map(), palco: [], destaque: '', v: -1, pediu: false, grava: null, somBloqueado: false,
       telaOk: [], pediuTela: false, minha: null,
@@ -883,6 +1008,7 @@
     const d = await funcao({ acao: 'visita', evento: o.evento, codigo: o.codigo });
     if(!d.ok){ const e = ERROS[d.erro] || ERROS.falha; aviso(e[0], e[1], d.erro === 'link_invalido' ? '' : '<button class="btn" type="button" data-va="recarregar">Tentar de novo</button>'); return; }
     X.info = d;
+    X.plateia = X.publico && d.forma === 'transmissao';
     if(d.ligada === false){ cabecalho(); const e = ERROS.nao_configurado; aviso(e[0], e[1]); return; }
     formulario();
   }

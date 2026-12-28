@@ -45,7 +45,7 @@ function arquivosDaPagina(html){
 // Páginas que não são o app e chegam por um endereço SEM ".html" (reescritas do firebase.json): cada uma guarda a sua
 // própria cópia. Sem isto, abrir /aovivo gravaria a página da plateia no lugar da página do app (e, sem rede, o
 // endereço /aovivo abriria o app). 08/12/2026.
-const PAGINAS_PROPRIAS = [/^aovivo(\/|$)/];
+const PAGINAS_PROPRIAS = [/^aovivo(\/|$)/, /^evento(\/|$)/];   // /evento/<nome>: a página do evento, 28/12/2026
 // Páginas públicas de fora do app que este service worker NÃO toca: vão sempre direto pela rede, sem cópia.
 // Sem isto, /simulado/<tema>/ era guardado como a página do app e, com a rede lenta, quem tem conta via a tela
 // inicial da Falcon no lugar do simulado (e o app, sem rede, abria o simulado). 28/12/2026.
