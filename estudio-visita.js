@@ -79,6 +79,7 @@
     document.addEventListener('focusout', saiuDoCampo);
     window.addEventListener('resize', function(){ medirGrade(); lugarDaLegenda(); });
     document.addEventListener('fullscreenchange', mudouTelaCheia);
+    document.addEventListener('visibilitychange', chatVoltou);
     window.addEventListener('pagehide', function(){ if(X && X.conn){ const c = X.conn; X.conn = null; c.sair(); } });
     $('#carregando').hidden = true;
   }
@@ -353,10 +354,17 @@
         sb: sb, evento: X.evento, toast: toast, onde: 'nesta tela',
         entrada: function(){ return X.uid && X.segredo ? { visita: { uid: X.uid, segredo: X.segredo } } : null; },
         mudou: pintarEnq,
+        entrou: function(d){ if(X && X.chat) X.chat.entrou(X.enq, d); },
+        fechou: function(){ if(X && X.chat) X.chat.fechou(); },
       });
+    }
+    // o chat e as perguntas (estudio-chat.js): usam a mesma entrada na plateia; ficam os mesmos ao trocar de ingresso
+    if(!X.chat && X.enq && window.EstudioChat){
+      X.chat = window.EstudioChat.Sala({ sb: sb, via: 'link', celular: window.matchMedia('(pointer:coarse)').matches, nome: function(){ return X.nome; }, mudou: chatMudou });
     }
     pintarEnq(true);
     legendasNaSala();
+    chatNaSala();
     clearInterval(X.vigiaT); X.vigiaT = setInterval(vigiar, 2000);
     clearInterval(X.falaT); X.falaT = setInterval(medirFala, 250);
   }
@@ -412,6 +420,42 @@
     sin.hidden = !sn;
     medirGrade();
   }
+  // ── o chat e as perguntas numa gaveta ao lado das pessoas; no computador largo ela já vem aberta ──
+  const chatOn = function(){ return !!(X && X.chat && X.chat.ativo()); };
+  function chatNaSala(){
+    const sala = $('#vsSala'); if(!sala) return;
+    const on = chatOn(); let g = $('#vsChat');
+    if(on && X.chatAberto == null) X.chatAberto = window.innerWidth >= 1200 && !X.cadAberto;
+    if(on && X.chatAberto){
+      if(!g){
+        g = document.createElement('aside'); g.id = 'vsChat'; g.className = 'vs-cad vs-chat'; g.setAttribute('aria-label', 'Chat e perguntas da aula');
+        g.innerHTML = '<div class="vs-cad-cab"><div class="vs-chat-abas" role="tablist"><button type="button" role="tab" data-va="chatAba" data-m="chat"></button><button type="button" role="tab" data-va="chatAba" data-m="perg"></button></div>'
+          + '<button class="rbtn" type="button" data-va="chatFechar" title="Fechar o chat" aria-label="Fechar o chat">' + IC.fechar + '</button></div><div class="vs-chat-vaga" id="vsChatVaga"></div>';
+        sala.appendChild(g);
+      }
+      X.chat.peca.montar($('#vsChatVaga'), X.chatAba);
+    } else if(g){ X.chat.peca.soltar(); g.remove(); g = null; }
+    X.chatEra = on;
+    if(X.chat) X.chat.peca.aVista(g && !document.hidden ? X.chatAba : null);
+    chatRotulos(); medirGrade(); pintarBarra(); lugarDaLegenda();
+  }
+  // chegou ou saiu alguma coisa: só as contas mudam (a gaveta e a barra ficam, com o cursor onde estava)
+  function chatMudou(){
+    if(!X || X.fase !== 'dentro') return;
+    if(chatOn() !== X.chatEra){ if(!chatOn()) X.chatAba = 'chat'; chatNaSala(); return; }
+    chatRotulos(); lugarDaLegenda();
+  }
+  const chatNovas = function(){ return chatOn() ? X.chat.peca.novas() : 0; };
+  function chatRotulos(){
+    const nv = chatNovas(), ab = chatOn() ? X.chat.peca.abertas() : 0;
+    $$('#vsChat [data-va="chatAba"]').forEach(function(b){
+      const c = b.dataset.m === 'chat';
+      b.innerHTML = window.EstudioChat.rotulo(c ? 'Chat' : 'Perguntas', c ? nv : ab, c ? 'mensagens novas' : 'perguntas abertas');
+      b.setAttribute('aria-selected', String(b.dataset.m === X.chatAba));
+    });
+    const n = $('#vsChatN'); if(n){ n.hidden = !nv; n.textContent = nv > 99 ? '99+' : String(nv); }
+  }
+  function chatVoltou(){ if(X && X.fase === 'dentro' && X.chat) X.chat.peca.aVista($('#vsChat') && !document.hidden ? X.chatAba : null); }
   function telaCheia(){
     const q = $('#vsQuadro'); if(!q) return;
     if(document.fullscreenElement) document.exitFullscreen().catch(function(){});
@@ -460,15 +504,19 @@
     const fs = document.fullscreenElement, q = $('#vsQuadro'), sala = $('#vsSala');
     const pai = fs && fs.id === 'vsQuadro' ? fs : (sala && q && sala.classList.contains('com-quadro') ? q : sala);
     if(pai && el.parentNode !== pai) pai.appendChild(el);
+    // com uma pergunta do chat no quadro (embaixo, na imagem), a legenda vai para o alto
+    const alto = pai === q && chatOn() && !!X.chat.peca.noQuadro();
+    el.classList.toggle('no-alto', alto);
     // no quadro, o vídeo fica inteiro dentro da caixa (object-fit: contain) e sobra uma faixa escura em cima e embaixo
     // (ou dos lados): a legenda se mede pela IMAGEM, como no quadro de quem dirige, e não pela caixa
     if(pai === q){
       const v = $('#vsQuadroV'), W = q.clientWidth, H = q.clientHeight;
       const ar = v && v.videoWidth && v.videoHeight ? v.videoWidth / v.videoHeight : 16 / 9;
       const w = Math.min(W, H * ar), h = Math.min(H, W / ar);
-      el.style.bottom = Math.round((H - h) / 2 + h * 0.045) + 'px';
+      const beira = Math.round((H - h) / 2 + h * 0.045) + 'px';
+      el.style.bottom = alto ? '' : beira; el.style.top = alto ? beira : '';
       el.style.width = Math.round(w * 0.76) + 'px';
-    } else { el.style.bottom = ''; el.style.width = ''; }
+    } else { el.style.bottom = ''; el.style.top = ''; el.style.width = ''; }
   }
   // quem chega atrasado vê o que já foi dito (as últimas 12 horas)
   async function carregarCaderno(){
@@ -717,6 +765,7 @@
         : '<span class="chip">Fora do palco · a gravação não pega você</span><button class="btn btn-sm" type="button" data-va="pedir">' + IC.erguer + (X.pediu ? 'Cancelar o pedido' : 'Pedir para subir') + '</button>') + botaoTela() + '</div>'
       + (X.legendas && X.vista ? '<div class="gr"><button class="btn btn-sm" type="button" data-va="leg" aria-pressed="' + X.vista.legOn() + '" title="Ligar ou desligar a legenda na sua tela">' + window.EstudioLegendas.IC_CC + 'Legenda</button>'
         + '<button class="btn btn-sm" type="button" data-va="cad" aria-pressed="' + !!X.cadAberto + '" title="O caderno da aula: tudo o que foi dito no palco">Transcrição</button></div>' : '')
+      + (chatOn() ? '<div class="gr"><button class="btn btn-sm" type="button" data-va="chat" aria-pressed="' + !!X.chatAberto + '" title="Escrever para a sala e mandar perguntas">Chat e perguntas<span class="badge" id="vsChatN"' + (chatNovas() ? '' : ' hidden') + '>' + (chatNovas() || '') + '</span></button></div>' : '')
       + '<div class="esp"></div>'
       + (X.somBloqueado ? '<button class="btn btn-sm btn-primary" type="button" data-va="ouvir">' + IC.som + 'Ouvir a sala</button>' : '')
       + '<button class="rbtn" type="button" data-va="ajustes" title="Câmera e microfone" aria-label="Câmera e microfone">' + IC.ajustes + '</button>';
@@ -775,7 +824,11 @@
     if(a === 'ouvir'){ liberarSom(); return; }
     if(a === 'ajustes'){ abrirAjustes(); return; }
     if(a === 'leg' && X.vista){ X.vista.ligarLeg(!X.vista.legOn()); pintarBarra(); return; }
-    if(a === 'cad'){ X.cadAberto = !X.cadAberto; legendasNaSala(); pintarBarra(); return; }
+    // o caderno e o chat dividem o mesmo lugar: abrir um fecha o outro
+    if(a === 'cad'){ X.cadAberto = !X.cadAberto; if(X.cadAberto && X.chatAberto){ X.chatAberto = false; chatNaSala(); } legendasNaSala(); pintarBarra(); return; }
+    if(a === 'chat'){ X.chatAberto = !X.chatAberto; if(X.chatAberto && X.cadAberto){ X.cadAberto = false; legendasNaSala(); } chatNaSala(); return; }
+    if(a === 'chatFechar'){ X.chatAberto = false; chatNaSala(); const c = $('[data-va="chat"]'); if(c) c.focus(); return; }
+    if(a === 'chatAba'){ X.chatAba = b.dataset.m === 'perg' ? 'perg' : 'chat'; chatNaSala(); return; }
     if(a === 'cadFechar'){ X.cadAberto = false; legendasNaSala(); pintarBarra(); return; }
     if(a === 'espelho'){ X.espelho = !X.espelho; b.classList.toggle('on', X.espelho); try{ localStorage.setItem(GUARDA + '-espelho', X.espelho ? '1' : '0'); }catch(_){} mandarEu(); pintarPrevia(); pintarGrade(); return; }
   }
@@ -787,6 +840,7 @@
   }
   function pararSala(){
     clearInterval(X.vigiaT); clearInterval(X.falaT);
+    if(X.chat){ X.chat.parar(); X.chat = null; }
     if(X.enq){ X.enq.parar(); X.enq = null; }
     const c = X.conn; X.conn = null; if(c) c.sair();
     X.pessoas = new Map(); X.grava = null; X.minha = null; X.telaOk = []; X.pediuTela = false;
@@ -818,6 +872,7 @@
       falando: '', analisadores: new Map(), ac: null, ultimoEu: '', chegada: 0, vigiaT: null, falaT: null,
       segredo: '', legendas: false, idioma: '', vista: null, legEl: null, cadAberto: false, cadCarregando: false, trocando: false,
       enq: null, enqPend: false,
+      chat: null, chatAberto: null, chatAba: 'chat', chatEra: false,
     };
     montar();
     $('#vsCorpo').innerHTML = '<div class="vs-aviso"><span class="lab">Estúdio · Falcon</span><p>Abrindo o convite…</p></div>';

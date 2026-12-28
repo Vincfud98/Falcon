@@ -2127,7 +2127,8 @@
         + (g.erro ? '<span class="gl-erro">' + esc(g.erro) + '</span>' : '') + '</div><span class="chip ' + st[0] + '">' + esc(st[1]) + '</span>'
         + (pronta ? '<button class="btn btn-sm" type="button" data-assistir="' + g.id + '">' + IC.play + 'Assistir</button>' + (liberada ? '' : '<button class="btn btn-sm" type="button" data-baixar="' + g.id + '">Baixar</button>') : '')
         // as enquetes lançadas enquanto esta gravação corria, numa planilha (estudio-enquete.js; função estudio-aovivo)
-        + (g.situacao !== 'gravando' && window.__estudioEnquetes ? '<button class="btn btn-sm" type="button" data-grav-enq="' + g.id + '" title="As enquetes e nuvens de palavras lançadas durante esta gravação, numa planilha">Baixar as enquetes</button>' : '') + '</div>';
+        + (g.situacao !== 'gravando' && window.__estudioEnquetes ? '<button class="btn btn-sm" type="button" data-grav-enq="' + g.id + '" title="As enquetes e nuvens de palavras lançadas durante esta gravação, numa planilha">Baixar as enquetes</button>' : '')
+        + (g.situacao !== 'gravando' && window.__estudioChat ? '<button class="btn btn-sm" type="button" data-grav-chat="' + g.id + '" title="As mensagens e as perguntas escritas durante esta gravação, numa planilha">Baixar o chat</button>' : '') + '</div>';
     };
     const deste = _gravs.filter(function(g){ return String(g.evento_id) === String(S.ev.id); }), outras = _gravs.filter(function(g){ return String(g.evento_id) !== String(S.ev.id); });
     const locais = Envio.lista().filter(function(x){ return !x.pronto; });
@@ -2922,6 +2923,8 @@
       const gb = t.closest('[data-baixar]'); if(gb){ baixarGravacao(gb.dataset.baixar); return; }
       const ge = t.closest('[data-grav-enq]');
       if(ge && window.__estudioEnquetes){ const g = _gravs.find(function(x){ return String(x.id) === ge.dataset.gravEnq; }); window.__estudioEnquetes.daGravacao(Number(ge.dataset.gravEnq), g && g.titulo); return; }
+      const gc = t.closest('[data-grav-chat]');
+      if(gc && window.__estudioChat){ const g = _gravs.find(function(x){ return String(x.id) === gc.dataset.gravChat; }); window.__estudioChat.daGravacao(Number(gc.dataset.gravChat), g && g.titulo); return; }
       const pl = t.closest('[data-pular]'); if(pl){
         const v = $('#gPlayer'), fr = $('#gVimeo'), sec = Number(pl.dataset.pular) || 0;
         if(v){ v.currentTime = sec; v.play().catch(function(){}); }
@@ -4314,7 +4317,7 @@
   })();
 
   // ═══════════════════════════ EXTRAS (08/12): o quiz e as legendas, em arquivos à parte ═══════════════════════════
-  // estudio-quiz.js, estudio-legendas.js e estudio-recursos.js (carregados ANTES deste arquivo) se registram em window.__estudioExtras com
+  // estudio-quiz.js, estudio-legendas.js, estudio-enquete.js, estudio-chat.js e estudio-recursos.js (carregados ANTES deste arquivo) se registram em window.__estudioExtras com
   // { nome, iniciar(api) }. iniciar roda quando o evento já abriu: recebe o que o módulo pode usar do estúdio (a api,
   // abaixo) e devolve os ganchos que quer (todos opcionais):
   //   aba: { id, rotulo, visivel(), render(el) }   uma aba na coluna da direita (depois de Sala); render pinta #painel

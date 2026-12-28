@@ -219,6 +219,7 @@
         // ficam valendo neste computador
         if(d.quiz && Q.descartado && String(d.quiz.id) === Q.descartado) aplicarQuiz(null); else aplicarQuiz(d.quiz);
         avisarPlateia({ enquete: d.enquete || null, sinais: d.sinais || null });
+        if(d.chat) document.dispatchEvent(new CustomEvent('estudio:chat', { detail: d.chat }));   // estudio-chat.js
         Q.erroCarga = '';
       }catch(e){ Q.lida = ''; Q.erroCarga = e.codigo === 'nao_publicada' || e.codigo === 'acao_desconhecida' ? e.message : (Q.carregou ? '' : e.message); }
       Q.carregou = true; Q.carregando = false;

@@ -2,14 +2,14 @@
    Quem assiste a uma aula do Estúdio abre falcon.grupoubique.com.br/aovivo, digita o código que aparece no quadro (ou lê
    o QR code, que já traz ?c=<código>) e um apelido. Não precisa de conta. Com o mesmo código: o quiz de Certo ou Errado,
    a enquete, a nuvem de palavras e os sinais (aplauso, entendi, dúvida, mais devagar, repete; 09/12/2026;
-   não estou ouvindo, 28/12/2026).
+   não estou ouvindo, 28/12/2026) e o chat com perguntas (28/12/2026; a peça é a chat-aovivo.js, a mesma do Estúdio).
    Contrato com o servidor: Falcon-cacd-moldes/estudio/aovivo-contrato.md (função estudio-aovivo: entrar, estado,
-   responder, votar, sinal; tempo real: canal PRIVADO "aovivo:<canal>" do Supabase, só para ouvir (desde 09/12 só o
+   responder, votar, sinal, chat_enviar, chat_votar; tempo real: canal PRIVADO "aovivo:<canal>" do Supabase, só para ouvir (desde 09/12 só o
    servidor fala nele), com os eventos quiz, pergunta, fechada, resposta, ranking, fim, expulso, fechada_plateia,
-   enquete e sinais).
-   Uma coisa por vez na tela: a pergunta do quiz aberta, senão a enquete (para responder ou o resultado no quadro),
-   senão o quiz, senão a espera com os sinais. Quem responde a enquete só vê o resultado quando o professor o põe no
-   quadro.
+   enquete, sinais e chat).
+   As abas: Quiz ou Enquete (só enquanto há), Chat, Perguntas e Sinais. A pergunta do quiz aberta toma a tela inteira até a
+   pessoa responder. Uma enquete ou um passo novo do quiz abre a aba dele sozinho, menos se a pessoa estiver escrevendo no
+   chat (aí a aba ganha um ponto). Quem responde a enquete só vê o resultado quando o professor o põe no quadro.
    O relógio que vale é o do servidor: cada resposta da função traz "agora", e a contagem da pergunta usa a diferença
    entre o relógio do servidor e o deste aparelho. O gabarito só chega na revelação.
    Guardado no aparelho: a chave do aparelho (sempre a mesma: o professor tira um apelido ofensivo e este aparelho não
@@ -24,7 +24,7 @@
   const FUNCAO = 'estudio-aovivo';
   const ENDERECO = 'falcon.grupoubique.com.br/aovivo';
   const K_APARELHO = 'falcon-aovivo-aparelho', K_SESSAO = 'falcon-aovivo-sessao', K_APELIDO = 'falcon-aovivo-apelido';
-  const EVENTOS = ['quiz', 'pergunta', 'fechada', 'resposta', 'ranking', 'fim', 'expulso', 'fechada_plateia', 'enquete', 'sinais'];
+  const EVENTOS = ['quiz', 'pergunta', 'fechada', 'resposta', 'ranking', 'fim', 'expulso', 'fechada_plateia', 'enquete', 'sinais', 'chat'];
   const LETRAS = 'ABCDEF';
   const SINAL_MS = 3000;   // um sinal a cada 3 segundos por botão
   const POLL_MS = 3000;
@@ -94,6 +94,10 @@
     enqSel: null, enqPal: [], enqTxt: '', enqEnviando: false, enqMudando: false,
     sinais: true,           // o professor pode desligar os sinais
     sinalAte: {},           // tipo → até quando o botão espera (3 s)
+    temChat: false,         // o servidor mandou o chat desta aula
+    aba: '',                // jogo (quiz ou enquete) | chat | perg | aula (a aula e os sinais)
+    abaAntes: '',           // para onde voltar quando o quiz ou a enquete sai
+    jogo: '', ponto: false, // o que está em jogo agora; há algo novo nele e a pessoa está noutra aba
   };
   const agora = function(){ return Date.now() + S.offset; };
   const meuId = function(){ return S.ses ? String(S.ses.pessoa.id) : ''; };
@@ -186,6 +190,7 @@
     aplicarExtras(d);
     ligarCanal();
     render(true);
+    if(S.aviso){ const av = S.aviso; setTimeout(function(){ if(S.aviso === av){ S.aviso = ''; if(S.fase === 'dentro') render(); } }, 12000); }
   }
   function sair(){
     desligarCanal();
@@ -259,8 +264,74 @@
     S.quiz = q; S.minha = null; S.res = null; S.rk = null; S.top = null; S.podio = null; S.expirada = 0;
   }
 
+  // ── o chat e as perguntas (a peça chat-aovivo.js desenha e guarda; aqui é o servidor e as abas) ──
+  const chat = window.FalconChat ? window.FalconChat({
+    via: 'celular', celular: true,
+    nome: function(){ return S.ses ? S.ses.pessoa.apelido : 'Você'; },
+    chamar: function(acao, corpoPedido){ return S.ses ? chamar(Object.assign({ acao: acao, segredo: S.ses.segredo }, corpoPedido)) : Promise.resolve({ ok: false, erro: 'segredo_invalido' }); },
+    mudou: function(){ pintarAbas(); },
+    fim: function(e){
+      if(e === 'expulso') fimDaParticipacao('expulso');
+      else if(e === 'segredo_invalido') perdeuSessao('Sua entrada nesta aula expirou. Escreva o apelido de novo para voltar.');
+      else fimDaParticipacao('fechada');
+    },
+    vazio: function(){
+      const a = (S.ses && S.ses.aula) || {}, quem = [a.professor ? 'com ' + a.professor : '', a.materia || ''].filter(Boolean).join(' · ');
+      return '<span class="eyebrow">Você está na aula</span>' + (a.titulo ? '<p class="aula">' + esc(a.titulo) + '</p>' : '') + (quem ? '<p>' + esc(quem) + '</p>' : '')
+        + '<p>Escreva para a sala ou use a aba Perguntas. As perguntas mais votadas sobem na lista.</p>';
+    },
+  }) : null;
+  // o que está em jogo agora: a pergunta do quiz aberta, senão a enquete, senão o quiz (muda a cada passo)
+  function jogoAgora(){
+    const q = S.quiz, e = S.enq;
+    if(e && !perguntaViva(q)) return 'enq:' + e.id + ':' + (e.no_quadro ? 'quadro' : e.estado);
+    return q ? 'quiz:' + (q.id || '') + ':' + q.estado + ':' + (q.pergunta ? q.pergunta.id : '') : '';
+  }
+  // a pergunta aberta e ainda sem a minha resposta fica com a tela inteira
+  function telaCheia(){ const q = S.quiz; return perguntaViva(q) && !(S.minha && String(S.minha.pergunta) === String(q.pergunta.id)); }
+  function abaPadrao(){ return chat.modo() === 'fechado' ? 'aula' : chat.modo() === 'perg' ? 'perg' : 'chat'; }
+  function abrirJogo(){ if(S.aba !== 'jogo'){ S.abaAntes = S.aba; S.aba = 'jogo'; } S.ponto = false; }
+  function acertarAba(){
+    const j = jogoAgora(), era = S.jogo;
+    S.jogo = j;
+    if(!S.aba) S.aba = abaPadrao();
+    if(!j){ S.ponto = false; if(S.aba === 'jogo') S.aba = S.abaAntes || abaPadrao(); return; }
+    if(telaCheia()) abrirJogo();
+    else if(j !== era){ if(chat.digitando()) S.ponto = S.aba !== 'jogo'; else abrirJogo(); }
+  }
+  function irAba(a){ if(S.aba === a) return; if(S.aba !== 'jogo') S.abaAntes = S.aba; S.aba = a; if(a === 'jogo') S.ponto = false; render(true); }
+  let htmlAbas = '';
+  function pintarAbas(){
+    const nav = $('#abasP'); if(!nav || !chat) return;
+    const vis = S.fase === 'dentro' && S.temChat && !!S.aba && !telaCheia();
+    nav.hidden = !vis;
+    if(!vis) return;
+    const n = chat.abertas(), nv = chat.novas(), l = [];
+    if(S.jogo) l.push(['jogo', S.jogo.indexOf('enq:') === 0 ? (S.enq && S.enq.tipo === 'nuvem' ? 'Nuvem' : 'Enquete') : 'Quiz', S.ponto ? 'algo novo' : '']);
+    l.push(['chat', 'Chat', nv ? (nv === 1 ? '1 mensagem nova' : nv + ' mensagens novas') : '']);
+    l.push(['perg', 'Perguntas' + (n ? ' · ' + n : ''), '']);
+    l.push(['aula', S.sinais ? 'Sinais' : 'Aula', '']);
+    const h = l.map(function(x){
+      const on = S.aba === x[0];
+      return '<button type="button" role="tab" data-aba="' + x[0] + '" aria-selected="' + on + '" tabindex="' + (on ? 0 : -1) + '" aria-controls="' + (x[0] === 'chat' || x[0] === 'perg' ? 'painelChat' : 'corpo') + '">' + x[1]
+        + (x[2] && !on ? '<i class="ponto" aria-hidden="true"></i><span class="so-leitor">, ' + x[2] + '</span>' : '') + '</button>';
+    }).join('');
+    if(h === htmlAbas) return;
+    const at = document.activeElement, f = at && nav.contains(at);
+    nav.innerHTML = htmlAbas = h;
+    if(f){ const b = nav.querySelector('[aria-selected="true"]'); if(b) b.focus(); }
+  }
+  // o chat ocupa a altura que sobra acima do teclado (no iPhone o teclado cobre a página sem encolher a tela)
+  function medirTela(){
+    const v = window.visualViewport, r = document.documentElement.style;
+    if(v && v.scale > 1.01) return;   // a pessoa deu zoom com os dedos
+    r.setProperty('--alt', (v ? Math.round(v.height) : window.innerHeight) + 'px');
+    r.setProperty('--topo', (v ? Math.max(0, Math.round(v.offsetTop)) : 0) + 'px');
+  }
+
   // ── a enquete e os sinais ──
   function limparExtras(){
+    S.temChat = false; S.aba = ''; S.abaAntes = ''; S.jogo = ''; S.ponto = false; if(chat) chat.limpar();
     S.enq = null; S.minhaEnq = null; S.sinais = true; S.sinalAte = {};
     limparForm();
   }
@@ -269,6 +340,7 @@
   function aplicarExtras(d){
     if(!d || typeof d !== 'object') return;
     if('sinais' in d) S.sinais = d.sinais !== false;
+    if(chat && d.chat && typeof d.chat === 'object'){ S.temChat = true; chat.carregar(d.chat); }
     if(!('enquete' in d)) return;
     const e = enqueteVisivel(d.enquete);
     if(!e || !S.enq || String(S.enq.id) !== String(e.id)) limparForm();
@@ -351,6 +423,7 @@
     if(ev === 'fechada_plateia'){ fimDaParticipacao('fechada'); return; }
     if(ev === 'quiz'){ novoQuiz(p); S.aviso = ''; render(); falar('O quiz vai começar.'); return; }
     if(ev === 'sinais'){ S.sinais = p.ligados !== false; render(); return; }
+    if(ev === 'chat'){ if(S.temChat) chat.receber(p); else if(chat) sincronizar(); return; }
     if(ev === 'enquete'){
       const antes = S.enq, e = enqueteVisivel(p);
       const outra = !antes || !e || String(antes.id) !== String(e.id);
@@ -470,11 +543,11 @@
   }
   function telaApelido(){
     return centro('<span class="eyebrow">Código ' + esc(codigoBonito(S.codigo)) + '</span><h1 class="tit">Seu apelido</h1>'
-      + '<p class="txt">É o nome que aparece no quadro e no ranking. Pode ser o que quiser.</p>'
+      + '<p class="txt">É o nome que aparece no chat, no quadro e no ranking. Pode ser o que quiser.</p>'
       + '<form class="campo" data-form="apelido" novalidate><label for="fApelido">Apelido</label>'
       + '<input id="fApelido" class="input" maxlength="20" autocomplete="nickname" autocapitalize="words" spellcheck="false" value="' + esc(S.apelido) + '"' + (S.erro ? ' aria-invalid="true" aria-describedby="fErro"' : '') + '>'
       + (S.erro ? '<p class="erro" id="fErro" role="alert">' + esc(S.erro) + '</p>' : '')
-      + '<p class="ajuda">Até 20 letras. O professor pode retirar um apelido ofensivo.</p>'
+      + '<p class="ajuda">Até 20 letras. O professor pode retirar um apelido ofensivo. O que você escrever no chat fica guardado com a aula, com este apelido.</p>'
       + '<button type="submit" class="btn btn-primary largo"' + (S.enviando ? ' disabled' : '') + '>' + (S.enviando ? 'Entrando…' : 'Entrar') + '</button></form>'
       + '<button type="button" class="btn-link" data-acao="trocarCodigo">Trocar o código</button>', true);
   }
@@ -484,7 +557,7 @@
     const topo = '<span class="eyebrow">Você está na aula</span>'
       + (a.titulo ? '<p class="aula">' + esc(a.titulo) + '</p>' : '') + (quem ? '<p class="txt">' + esc(quem) + '</p>' : '')
       + (S.aviso ? '<p class="txt"><b>' + esc(S.aviso) + '</b></p>' : '');
-    const dica = '<p class="txt peq">Quando o professor lançar um quiz ou uma enquete, aparece aqui. Deixe esta página aberta.</p>';
+    const dica = '<p class="txt peq">Quando o professor lançar um quiz ou uma enquete, ' + (S.temChat ? 'a tela muda sozinha' : 'aparece aqui') + '. Deixe esta página aberta.</p>';
     if(!S.sinais) return centro('<div class="selo n">' + IC.ok + '</div>' + topo + '<div class="espera" aria-hidden="true"><i></i><i></i><i></i></div>' + dica) + botaoSair();
     return '<div class="na-aula">' + topo + '</div>' + blocoSinais() + '<div class="na-aula">' + dica + '</div>' + botaoSair();
   }
@@ -617,11 +690,11 @@
     }).join('') + '</ol>' : '';
     const meu = rk ? '<p class="txt">Fim do quiz. Você ficou em</p><p class="pos">' + rk.posicao + 'º</p><p class="txt">' + (rk.de ? 'de ' + rk.de + ' · ' : '') + pts(rk.pontos, q.modo) + '</p>'
       : '<h1 class="tit">Fim do quiz</h1>';
-    return centro(meu + lista + '<p class="txt peq">Se o professor lançar outro quiz ou uma enquete, aparece aqui.</p>') + blocoSinais() + botaoSair();
+    return centro(meu + lista + '<p class="txt peq">Se o professor lançar outro quiz ou uma enquete, aparece aqui.</p>') + (S.temChat ? '' : blocoSinais()) + botaoSair();
   }
   function telaExpulso(){
-    return centro('<div class="selo e">' + IC.no + '</div><h1 class="tit">Você foi retirado do quiz pelo professor</h1>'
-      + '<p class="txt">Seu apelido saiu do quadro e do ranking. Se foi engano, fale com o professor.</p>'
+    return centro('<div class="selo e">' + IC.no + '</div><h1 class="tit">Você foi retirado da aula pelo professor</h1>'
+      + '<p class="txt">Seu apelido e o que você escreveu saíram do chat, do quadro e do ranking. Se foi engano, fale com o professor.</p>'
       + '<button type="button" class="btn btn-secondary" data-acao="outroCodigo">Entrar em outra aula</button>');
   }
   function telaFechada(){
@@ -641,12 +714,18 @@
   function render(mudouTela){
     const q = S.quiz, e = S.enq;
     let h = '', chave = S.fase;
+    const dentro = S.fase === 'dentro', abas = dentro && S.temChat;
+    if(abas) acertarAba();
+    const noChat = abas && (S.aba === 'chat' || S.aba === 'perg');
+    if(abas) chave += ':' + S.aba;
     if(S.fase === 'abrindo') h = centro('<div class="spinner" aria-hidden="true"></div><p class="txt">Abrindo…</p>');
     else if(S.fase === 'codigo') h = telaCodigo();
     else if(S.fase === 'apelido') h = telaApelido();
     else if(S.fase === 'expulso') h = telaExpulso();
     else if(S.fase === 'fechada') h = telaFechada();
     else if(S.fase === 'sem_rede') h = telaSemRede();
+    else if(noChat) h = '';
+    else if(abas && S.aba === 'aula') h = telaNaAula();
     else if(e && !perguntaViva(q)){
       const minha = minhaDaEnquete(e);
       chave += ':enq:' + e.id + ':' + e.estado + ':' + (minha && !S.enqMudando ? 'r' : 'f');
@@ -674,6 +753,14 @@
         if(el && !el.disabled){ try{ el.focus({ preventScroll: true }); if(sel && el.setSelectionRange) el.setSelectionRange(sel[0], sel[1]); }catch(_){} }
       }
     }
+    const app = $('.app'), pc = $('#painelChat');
+    app.classList.toggle('com-chat', noChat); corpo.hidden = noChat; pc.hidden = !noChat;
+    if(noChat){
+      const av = $('#avisoChat'); av.textContent = S.aviso; av.hidden = !S.aviso;
+      if(mudouTela || chave !== ultimaTela || !$('#chatVaga').firstChild) chat.montar($('#chatVaga'), S.aba);
+    }
+    if(chat) chat.aVista(noChat && !document.hidden ? S.aba : null);
+    pintarAbas();
     const quem = $('#quem'); if(quem) quem.textContent = S.fase === 'dentro' && S.ses ? S.ses.pessoa.apelido : '';
     mostrarAvisoRede();
     // tela nova: a leitura começa do alto (quem usa leitor de tela é levado ao começo)
@@ -735,8 +822,19 @@
   });
 
   // ── a página volta à frente (o celular dormiu): o estado pode ter mudado ──
-  document.addEventListener('visibilitychange', function(){ if(!document.hidden && S.fase === 'dentro') sincronizar(); });
+  document.addEventListener('visibilitychange', function(){ if(S.fase !== 'dentro') return; if(document.hidden){ if(chat) chat.aVista(null); } else { render(); sincronizar(); } });
   window.addEventListener('online', function(){ if(S.fase === 'dentro' || S.fase === 'sem_rede') sincronizar(); });
+
+  // ── as abas ──
+  $('#abasP').addEventListener('click', function(e){ const b = e.target.closest('[data-aba]'); if(b) irAba(b.dataset.aba); });
+  $('#abasP').addEventListener('keydown', function(e){
+    if(e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    const l = Array.from(this.querySelectorAll('[data-aba]')), i = l.indexOf(document.activeElement); if(i < 0) return;
+    e.preventDefault(); irAba(l[(i + (e.key === 'ArrowRight' ? 1 : l.length - 1)) % l.length].dataset.aba);
+  });
+  if(window.visualViewport){ window.visualViewport.addEventListener('resize', medirTela); window.visualViewport.addEventListener('scroll', medirTela); }
+  window.addEventListener('resize', medirTela);
+  medirTela();
 
   // ── abrir ──
   function codigoDoEndereco(){

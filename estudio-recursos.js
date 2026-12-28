@@ -4,7 +4,7 @@
    passo, quem vê, se entra na gravação e o botão "Abrir agora", que leva direto ao lugar.
    Quem dirige (dono ou gerência) vê os recursos de quem dirige; o convidado vê só o que ele pode usar.
    Só entra aqui o que já existe no estúdio (decisão de 09/12): a enquete, a nuvem de palavras e os sinais entraram
-   no dia em que foram ao ar (estudio-enquete.js); o chat entra quando existir.
+   no dia em que foram ao ar (estudio-enquete.js); o chat e as perguntas, em 28/12 (estudio-chat.js).
    Módulo à parte, como o quiz e as legendas: registra-se em window.__estudioExtras (Extras, em estudio.js) para receber
    a api do estúdio, e o botão do alto (data-acao="recursos") chama window.EstudioRecursos.abrir(). */
 (function(){
@@ -24,6 +24,7 @@
     vimeo: svg('<path d="M4 7l8 5 8-5"/><rect x="3" y="5" width="18" height="14" rx="2"/>'),
     palco: svg('<path d="M12 19V7M7 12l5-5 5 5"/><path d="M4 21h16"/>'),
     tela: svg('<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4M9 10l3-3 3 3M12 7v6"/>'),
+    chat: svg('<path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-5 4v-4a2 2 0 0 1-2-2z"/><path d="M8 8.5h8M8 11.5h5"/>'),
     enquete: svg('<path d="M4 20h16"/><rect x="5" y="11" width="3" height="6" rx=".5"/><rect x="10.5" y="6" width="3" height="11" rx=".5"/><rect x="16" y="13" width="3" height="4" rx=".5"/>'),
     sinais: svg('<path d="M4 5h16v10H9.5L5 19z"/><path d="M12 8v3.2M12 13.4v.1"/>'),
     enq: svg('<path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/><circle cx="12" cy="11" r="2.5"/><path d="M8 17c.7-1.6 2.2-2.5 4-2.5s3.3.9 4 2.5"/>'),
@@ -73,6 +74,8 @@
       + '<div class="rx-e-bar"><span><b>A</b>Tordesilhas</span><em>62%</em><i><s style="width:62%"></s></i></div><div class="rx-e-bar"><span><b>B</b>Madri</span><em>38%</em><i><s style="width:38%"></s></i></div></div>'
       + '<div class="rx-e-cam"><span class="rx-rosto"></span></div></div>'
       + '<div class="rx-e-nuvem"><span class="g">Diplomacia</span><span class="m">Acre</span><span>fronteiras</span><span class="m">paz</span><span>Itamaraty</span></div></div>',
+    chat: '<div class="rx rx-chat" aria-hidden="true"><div class="rx-c-quadro"><div class="rx-e-cam"><span class="rx-rosto"></span></div><div class="rx-c-perg"><small>Pergunta de Itamarateca</small><p>A cláusula democrática do Mercosul já foi usada?</p></div></div>'
+      + '<div class="rx-c-l"><div class="rx-c-p on"><b>9</b><span>A cláusula democrática do Mercosul já foi usada?</span><em>no quadro</em></div><div class="rx-c-p"><b>6</b><span>O acordo com a União Europeia passa pelo Congresso?</span></div><div class="rx-c-p"><b>3</b><span>Qual a diferença entre zona de livre comércio e união aduaneira?</span></div></div></div>',
     // os sinais usam os ícones da enquete (estudio-enquete.js); feito na hora de abrir
     sinais: function(){
       const ic = (window.EstudioEnquete && window.EstudioEnquete.IC) || {};
@@ -105,6 +108,15 @@
         'Palavra ofensiva na nuvem: clique no X dela, na aba. Ela sai e não volta nesta pergunta.',
         'Depois, "Encerrar" e "Nova pergunta". Em "Ver e baixar a planilha" ficam todas as perguntas da aula; em Gravações, cada gravação tem "Baixar as enquetes".'],
       ve: 'O resultado: todos, quando você põe no quadro. Antes disso, só você.', grava: ['sim', 'Entra quando está no quadro.'], ir: { aba: 'enquete' } },
+    { id: 'chat', ic: 'chat', t: 'Chat e perguntas', r: 'A turma conversa e manda perguntas; as mais votadas sobem, e você põe uma no quadro.',
+      que: 'Escreve quem está na sala, quem entrou pelo link e quem está no celular com o código da aula. Na aba Perguntas, cada pessoa pergunta e vota nas dos outros. A pergunta que você puser no quadro aparece com o apelido de quem perguntou.',
+      como: ['Na coluna da direita, aba Chat: "Abrir o chat". Se o quiz ou a enquete já abriram a plateia, o chat já está aberto.',
+        'Quem está fora da sala entra em ' + ENDERECO + ' com o código. "Código no quadro" mostra o código para a turma, com o QR.',
+        'Na aba Perguntas: "Pôr no quadro" mostra a pergunta na tela; "Respondida" tira a pergunta da lista das abertas.',
+        'Passe o mouse numa mensagem para virar pergunta ou apagar. O X ao lado do nome tira a pessoa: do chat, se ela está na sala; da aula, se está no celular.',
+        'Quando precisar de silêncio, escolha "Só perguntas" ou "Fechado", no alto da aba Chat.',
+        'O botão de baixar, na aba Chat, guarda tudo numa planilha. Em Gravações, cada gravação tem "Baixar o chat".'],
+      ve: 'Todos na sala, quem entrou pelo link e quem está no celular.', grava: ['nao', 'O chat não entra no vídeo, mas fica guardado com a aula. A pergunta que você põe no quadro entra.'], ir: { aba: 'chat' } },
     { id: 'sinais', ic: 'sinais', t: 'Sinais da plateia', r: 'Aplauso, Entendi, Dúvida, Mais devagar, Repete e Não estou ouvindo, sem ninguém interromper.',
       que: 'Com a plateia aberta, quem está no celular ou na sala manda sinais com um toque. Ninguém sabe quem mandou. Você vê só a contagem do último minuto, numa faixa embaixo do quadro. O aviso acende quando 1 em cada 5 pessoas avisa que não está ouvindo, pede mais devagar, marca dúvida ou pede para repetir.',
       como: ['A plateia abre quando você lança a primeira enquete, abre o quiz ou clica em "Abrir a plateia agora", na aba Enquete.',
@@ -195,6 +207,10 @@
       que: 'Quem dirige pode lançar uma enquete (escolher uma opção) ou uma nuvem de palavras (mandar até 3 palavras). Você responde de dentro do estúdio. O resultado aparece quando quem dirige põe no quadro.',
       como: ['A aba Enquete aparece sozinha quando a pergunta abre.', 'Escolha a opção, ou escreva as palavras, e clique em Enviar.', 'Se quem dirige deixou mudar o voto, aparece "Mudar o voto" até a pergunta encerrar.'],
       ve: 'O resultado: todos, quando quem dirige põe no quadro. A sua resposta não aparece com o seu nome.', grava: ['sim', 'O resultado entra no vídeo quando está no quadro.'], ir: { aba: 'enquete' } },
+    { id: 'chat', ic: 'chat', t: 'Chat e perguntas', r: 'Escreva para a sala, mande a sua pergunta e vote nas dos outros.',
+      que: 'As abas Chat e Perguntas aparecem quando quem dirige abre a plateia. Lê e escreve quem está na sala, quem entrou pelo link e quem está no celular. As perguntas mais votadas sobem, e quem dirige pode pôr uma no quadro.',
+      como: ['Na coluna da direita, aba Chat: escreva e aperte Enter.', 'Na aba Perguntas: escreva a sua, ou clique no número para votar numa que já está lá. Clique de novo para tirar o voto.', 'Quem dirige pode deixar só as perguntas, ou fechar o chat por um tempo.'],
+      ve: 'Todos na sala, quem entrou pelo link e quem está no celular.', grava: ['nao', 'O chat não entra no vídeo, mas fica guardado com a aula. A pergunta que vai ao quadro entra, com o nome de quem perguntou.'], ir: { aba: 'chat' } },
     { id: 'sinais', ic: 'sinais', t: 'Mandar um sinal', r: 'Avise quem dirige sem interromper: dúvida, mais devagar, repete, não estou ouvindo.',
       que: 'Com a plateia aberta, os botões Aplauso, Entendi, Dúvida, Mais devagar, Repete e Não estou ouvindo aparecem embaixo do quadro. Ninguém vê quem mandou: quem dirige vê só quantos sinais chegaram no último minuto.',
       como: ['Clique no sinal, embaixo do quadro.', 'Cada botão volta depois de 3 segundos.'],

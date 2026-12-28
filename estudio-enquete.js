@@ -83,7 +83,7 @@
     }
     if(typeof d === 'string'){ try{ d = JSON.parse(d); }catch(_){ d = null; } }
     if(d && typeof d.agora === 'number' && aoAgora) aoAgora(d.agora);
-    if(!d || !d.ok) throw new ErroEnq((d && d.erro) || 'rede', d && d.detalhe);
+    if(!d || !d.ok){ const er = new ErroEnq((d && d.erro) || 'rede', d && d.detalhe); er.dados = d || null; throw er; }
     return d;
   }
   const limparTxt = function(v, n){ return Array.from(String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, n).join('').trim(); };
@@ -114,10 +114,12 @@
   // ═══ QUEM RESPONDE DE DENTRO DA SALA (o convidado no estúdio e a visita pelo link) ═══
   // o: { sb, evento, toast(t, erro), entrada() → o que vai junto no entrar_sala ({} para quem tem conta, ou
   //      { visita: { uid, segredo } }; null se ainda não dá), onde: 'na aba Enquete' | 'ao lado do quadro',
-  //      mudou(forcar) → a página redesenha o que mostra (forcar: foi a própria pessoa que agiu) }
+  //      mudou(forcar) → a página redesenha o que mostra (forcar: foi a própria pessoa que agiu),
+  //      entrou(d), fechou() → opcionais, para o chat (estudio-chat.js): a resposta de cada entrada na plateia, com o
+  //      chat, e a plateia que fechou. Com entrou, a pessoa entra assim que a plateia abre (o chat não espera enquete). }
   // Os botões usam data-vr* (não se misturam com os de quem dirige, data-vt*).
   function Respondente(o){
-    const R = { conv: null, qr: null, sinAte: {}, vivo: true,
+    const R = { conv: null, qr: null, sinAte: {}, vivo: true, tentou: 0, falhas: 0,
       eu: { sala: null, entrando: null, enqId: null, minha: null, sel: null, pal: [], txt: '', enviando: false, mudando: false, aviso: '' } };
     const chamar = function(acao, corpo){ return chamarEF(o.sb, acao, Object.assign({ evento: o.evento }, corpo || {})); };
     const mudou = function(forcar){ try{ o.mudou(!!forcar); }catch(e){ console.error('[enquete] respondente', e); } };
@@ -134,6 +136,8 @@
       if(tipo !== 'pla') return false;
       if(!m || typeof m !== 'object') return true;
       const antes = R.conv, novo = limparPla(m);
+      if(antes && antes.ab && (!novo.ab || antes.cod !== novo.cod)){ R.eu.sala = null; if(o.fechou) o.fechou(); }   // a plateia de antes fechou
+      if(novo.ab && o.entrou && !R.eu.sala && !R.eu.entrando && Date.now() - R.tentou > 5000){ R.tentou = Date.now(); setTimeout(entrarSala, 0); }
       if(antes && JSON.stringify(antes) === JSON.stringify(novo)) return true;
       R.conv = novo;
       const en = novo.en, enAntes = antes && antes.en;
@@ -155,7 +159,9 @@
       R.eu.entrando = (async function(){
         try{
           const d = await chamar('entrar_sala', extra);
-          R.eu.sala = d.sala;
+          R.eu.sala = d.sala; R.falhas = 0;
+          if(!R.vivo) return null;
+          if(o.entrou) try{ o.entrou(d); }catch(e){ console.error('[enquete] entrou', e); }
           const en = R.conv && R.conv.en;
           if(d.enquete && en && String(d.enquete.id) === String(en.id)){
             const m = d.minha_enquete;
@@ -164,7 +170,12 @@
           }
           mudou(false);
           return R.eu.sala;
-        }catch(e){ R.eu.aviso = e.message; mudou(false); return null; }
+        }catch(e){
+          R.eu.aviso = e.message; mudou(false);
+          // o chat precisa da entrada: tenta de novo sozinho algumas vezes (4 s, 8 s, 12 s...)
+          if(o.entrou && R.vivo && R.conv && R.conv.ab && R.falhas < 5) setTimeout(function(){ if(R.vivo && R.conv && R.conv.ab) entrarSala(); }, 4000 * ++R.falhas);
+          return null;
+        }
         finally{ R.eu.entrando = null; }
       })();
       return R.eu.entrando;
@@ -298,12 +309,15 @@
 
     return {
       receber: receber, visivel: visivel, sinaisOn: sinaisOn, htmlForm: htmlForm, htmlSinais: htmlSinais, quadro: quadro,
+      // para o chat: um pedido com a entrada desta pessoa (se ela venceu, entra de novo e repete)
+      pedir: function(acao, corpo){ return comSala(function(s){ return chamar(acao, Object.assign({ segredo: s.segredo }, corpo || {})); }); },
+      aberta: function(){ return !!(R.conv && R.conv.ab); },
       entrarSala: entrarSala,
       // a pessoa saiu da sala: esquece tudo e solta os ouvintes
       parar: function(){ R.vivo = false; R.conv = null; document.removeEventListener('click', clique); document.removeEventListener('input', digitou); document.removeEventListener('submit', enviou); },
     };
   }
-  window.EstudioEnquete = { Respondente: Respondente, IC: IC };
+  window.EstudioEnquete = { Respondente: Respondente, IC: IC, chamar: chamarEF, fmtCod: fmtCod, qrSvg: qrSvg, ENDERECO: ENDERECO };
 
   // ═══ O MÓDULO DO ESTÚDIO (quem dirige; e o convidado com conta, pela peça acima) ═══
   (window.__estudioExtras = window.__estudioExtras || []).push({ nome: 'enquete', iniciar: iniciar });
@@ -331,6 +345,9 @@
       sb: api.sb, evento: evento, toast: toast, onde: 'na aba Enquete',
       entrada: function(){ return {}; },
       mudou: function(forcar){ abaVisivel(); pintar(); pintarSinais(); painel(forcar); },
+      // o chat do convidado (estudio-chat.js) usa a mesma entrada
+      entrou: function(d){ document.dispatchEvent(new CustomEvent('estudio:conv', { detail: { resp: conv, d: d } })); },
+      fechou: function(){ document.dispatchEvent(new CustomEvent('estudio:conv', { detail: { resp: conv, d: null } })); },
     });
     lerLocal();
 
@@ -374,6 +391,8 @@
       if(Array.isArray(s.lista)) E.sin.lista = s.lista.filter(function(x){ return Array.isArray(x) && SINAIS.some(function(z){ return z[0] === x[0]; }); }).map(function(x){ return [String(x[0]), Number(x[1]) || 0]; });
     }
     function avisarPlateia(){ document.dispatchEvent(new CustomEvent('estudio:plateia', { detail: { de: 'enquete', plateia: E.pl } })); }
+    // o chat vem junto na mesma leitura: vai para estudio-chat.js
+    function avisarChat(c){ if(c) document.dispatchEvent(new CustomEvent('estudio:chat', { detail: c })); }
     const presentes = function(){ return Math.max(Number(E.enq && E.enq.presentes) || 0, E.sin.presentes || 0); };
 
     async function ver(){
@@ -384,6 +403,7 @@
         const tinha = E.pl ? E.pl.codigo : '';
         aplicarPlateia(d.plateia); aplicarEnq(d.enquete); aplicarSinais(d.sinais);
         if((E.pl ? E.pl.codigo : '') !== tinha) avisarPlateia();
+        avisarChat(d.chat);   // depois da plateia: código novo começa com o chat vazio
         E.erro = '';
       }catch(e){ E.lida = ''; if(!E.carregou) E.erro = e.message; }
       E.carregou = true; E.carregando = false;
@@ -492,7 +512,7 @@
     function abrirPlateia(){
       return fazer('plateia', async function(){
         const d = await chamar('plateia', { evento: evento });
-        aplicarPlateia(d); aplicarSinais(d.sinais); avisarPlateia();
+        aplicarPlateia(d); aplicarSinais(d.sinais); avisarPlateia(); avisarChat(d.chat);
       });
     }
     function fecharPlateia(){
@@ -826,6 +846,9 @@
           (e.opcoes || []).forEach(function(op, i){ L.push(base.concat([LETRAS[i] + ') ' + op, String(v[i] || 0), soma ? Math.round((v[i] || 0) / soma * 100) + '%' : '0%', String(n)])); });
         }
       });
+      salvarCsv(L, nome);
+    }
+    function salvarCsv(L, nome){
       // célula com ; " ou quebra vai entre aspas; começo com = + - @ ganha um apóstrofo (a planilha não roda fórmula)
       const cel = function(c){ c = String(c); if(/^[=+\-@]/.test(c)) c = "'" + c; return /[;"\n\r]/.test(c) || /^'/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; };
       const txt = '﻿' + L.map(function(l){ return l.map(cel).join(';'); }).join('\r\n');
@@ -836,6 +859,8 @@
     const nomeArq = function(t){ return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'aula'; };
     // a janela das gravações (estudio.js) pede as enquetes de uma gravação
     window.__estudioEnquetes = {
+      codigoNoQuadro: function(){ return E.mc; },   // o chat mostra o mesmo botão "código no quadro"
+      csv: salvarCsv, nomeArq: nomeArq,
       daGravacao: async function(gravacao, titulo){
         try{
           const d = await chamar('enquetes', { gravacao: gravacao });
