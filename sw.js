@@ -12,7 +12,8 @@
    · Supabase (dados, login, funções, realtime), vídeos e o resto: NUNCA
      passam por aqui — seguem direto pela rede, e a Rede do app cuida deles. */
 'use strict';
-const VERSAO = 'concha-v2';   // v2: cópias opacas nunca respondem a pedidos CORS (bug do supabase-js vindo do admin)
+const VERSAO = 'concha-v3';   // v3: apaga as cópias em que a página de um simulado ficou gravada no lugar do app (28/12/2026)
+                              // v2: cópias opacas nunca respondem a pedidos CORS (bug do supabase-js vindo do admin)
 const C_CONCHA = VERSAO + ':concha';     // página + arquivos locais
 const C_LIBS = VERSAO + ':libs';         // bibliotecas e fontes do CDN
 const C_IMG = VERSAO + ':imagens';       // imagens do conteúdo já vistas
@@ -45,6 +46,15 @@ function arquivosDaPagina(html){
 // própria cópia. Sem isto, abrir /aovivo gravaria a página da plateia no lugar da página do app (e, sem rede, o
 // endereço /aovivo abriria o app). 08/12/2026.
 const PAGINAS_PROPRIAS = [/^aovivo(\/|$)/];
+// Páginas públicas de fora do app que este service worker NÃO toca: vão sempre direto pela rede, sem cópia.
+// Sem isto, /simulado/<tema>/ era guardado como a página do app e, com a rede lenta, quem tem conta via a tela
+// inicial da Falcon no lugar do simulado (e o app, sem rede, abria o simulado). 28/12/2026.
+const FORA_DO_APP = [/^simulado(\/|$)/];
+function foraDoApp(u){
+  if(u.origin !== self.location.origin || u.pathname.indexOf(RAIZ.pathname) !== 0) return false;
+  const rel = u.pathname.slice(RAIZ.pathname.length);
+  return FORA_DO_APP.some(function(re){ return re.test(rel); });
+}
 function chaveDaPagina(u){
   const rel = u.origin === self.location.origin && u.pathname.indexOf(RAIZ.pathname) === 0 ? u.pathname.slice(RAIZ.pathname.length) : null;
   if(rel !== null && PAGINAS_PROPRIAS.some(function(re){ return re.test(rel); })) return u.origin + RAIZ.pathname + rel.split('/')[0];
@@ -175,6 +185,7 @@ self.addEventListener('fetch', function(ev){
   let u; try{ u = new URL(req.url); }catch(_){ return; }
   if(u.protocol !== 'http:' && u.protocol !== 'https:') return;
   if(ehApi(u)) return;                                             // dados, login, funções, realtime: rede direta
+  if(foraDoApp(u)) return;                                         // simulados: rede direta, nunca a concha do app
   if(req.mode === 'navigate'){ ev.respondWith(pagina(ev, u)); return; }
   const dest = req.destination;
   if(naRaiz(u) && /\.(js|css)(\?|$)/.test(u.pathname + u.search)){ ev.respondWith(copiaPrimeiro(ev, C_CONCHA)); return; }
