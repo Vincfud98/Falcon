@@ -1,11 +1,11 @@
 /* Fim de ano na Falcon (pedido do dono, 19/12/2026): enfeites de Natal (guirlanda com pisca-pisca na barra do alto,
-   gorro no falcão e nas fotos dos professores, neve por trás), fogos de Ano Novo, "O meu 2026" (como o Wrapped) e
-   resoluções de Ano Novo.
+   gorro no falcão e nas fotos dos professores, neve por trás) e fogos de Ano Novo.
    NO AR PARA TODOS (dono 20/12/2026): Natal de 20 a 31/12 (guirlanda, gorros, neve, laço no sino, bola no cronômetro,
-   estrelinhas no acerto e as caixinhas da história diplomática); Ano Novo de 1º a 10/1 (botão Soltar fogos). O index.html
+   estrelinhas no acerto e as caixinhas da história diplomática); Ano Novo de 1º a 10/1 (botão Soltar fogos e, desde
+   28/12/2026, O meu 2026 e as resoluções: a faixa no Início e o cartão depois dos fogos; as telas moram em
+   meu-2026.js). O index.html
    só carrega este arquivo nesses dias. Cada um desliga na engrenagem (Aa) ou na Conta.
-   PRÉVIA: administrador com ?fimdeano=1 no endereço vê tudo junto, com o painel (O meu 2026, resoluções e o presente
-   ficam só na prévia por enquanto).
+   PRÉVIA: administrador com ?fimdeano=1 no endereço vê tudo junto, com o painel (o presente fica só na prévia).
    Os desenhos (guirlanda, neve, fogos) ficam em window.FimDeAno; as telas "natal" e "anonovo" das Novidades usam. */
 (function(){
   'use strict';
@@ -54,7 +54,9 @@
     '.fa-btfogos{position:fixed;right:16px;bottom:102px;z-index:905;height:34px;display:inline-flex;align-items:center;gap:7px;padding:0 14px 0 10px;border-radius:99px;background:#1a1d24;border:1px solid rgba(200,169,126,.22);box-shadow:0 4px 14px rgba(0,0,0,.16);color:var(--accent);font:400 .68rem var(--sans);letter-spacing:.14em;text-transform:uppercase;cursor:pointer;transition:border-color .25s,color .25s}',
     '.fa-btfogos:hover{border-color:var(--accent);color:var(--accent-hi)}.fa-btfogos svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}',
     'html[data-theme="light"] .fa-btfogos{background:var(--bg-card);border-color:var(--accent-border)}',
-    '.fa-depois.on{opacity:1;transform:translate(-50%,0)}.fa-depois p{margin:0;font-size:.9rem;color:var(--text-dim)}.fa-depois p b{display:block;font-family:var(--serif);font-weight:500;font-size:1.35rem;color:var(--text)}',
+    'body.tem-abas .fa-btfogos{bottom:calc(102px + 62px + env(safe-area-inset-bottom))}body.tem-abas .fa-depois{bottom:calc(16px + 62px + env(safe-area-inset-bottom))}',
+    '@media(max-width:640px){.fa-depois{width:calc(100vw - 32px);flex-wrap:wrap;padding-right:52px!important}.fa-depois p{flex:1 1 100%}.fa-depois .modal-close{position:absolute;right:10px;top:10px}}',
+    '.fa-depois .btn-ghost,.fa-depois .btn-primary{white-space:nowrap}.fa-depois.on{opacity:1;transform:translate(-50%,0)}.fa-depois p{margin:0;font-size:.9rem;color:var(--text-dim)}.fa-depois p b{display:block;font-family:var(--serif);font-weight:500;font-size:1.35rem;color:var(--text)}',
     /* sino das notificações: laço vermelho; com aviso novo, balança de vez em quando (e ao passar o mouse) */
     '#tbBell svg.fa-laco{position:absolute;left:9px;top:17px;width:14px;height:11px;stroke:none;stroke-width:0;pointer-events:none;transform-origin:7px -8px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.35));display:none}',
     'html[data-fa-natal="on"] #tbBell svg.fa-laco{display:block}',
@@ -79,40 +81,6 @@
     '.fa-painel button{display:block;width:100%;text-align:left;background:none;border:1px solid var(--border);border-radius:3px;color:var(--text);font:inherit;padding:6px 9px;margin-top:5px;cursor:pointer}.fa-painel button:hover{border-color:var(--accent-border)}',
     '.fa-painel button[aria-pressed]::after{content:"desligado";float:right;color:var(--text-mute)}.fa-painel button[aria-pressed="true"]::after{content:"ligado";color:var(--accent)}',
     '.fa-painel.min>:not(b){display:none}.fa-painel b{cursor:pointer}',
-    /* O meu 2026 */
-    '.fa-wr{position:fixed;inset:0;z-index:3100;background:#07080a;display:flex;align-items:center;justify-content:center;font-family:var(--sans);color:#f4efe6;opacity:0;transition:opacity .5s}.fa-wr.on{opacity:1}',
-    '.fa-wr-palco{position:relative;width:min(430px,94vw);height:min(760px,92vh);border-radius:14px;overflow:hidden;box-shadow:0 30px 90px rgba(0,0,0,.6)}',
-    '.fa-wr-barras{position:absolute;left:12px;right:12px;top:12px;display:flex;gap:4px;z-index:5}.fa-wr-barras i{flex:1;height:3px;border-radius:2px;background:rgba(255,255,255,.25);overflow:hidden}.fa-wr-barras i::after{content:"";display:block;height:100%;width:var(--p,0%);background:#fff}',
-    '.fa-wr-top{position:absolute;left:14px;right:10px;top:24px;display:flex;align-items:center;justify-content:space-between;z-index:5;font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;color:rgba(255,255,255,.75)}',
-    '.fa-wr-top button{background:none;border:0;color:#fff;cursor:pointer;padding:6px;opacity:.85}.fa-wr-top svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round}',
-    '.fa-wr-s{position:absolute;inset:0;padding:84px 28px 40px;display:flex;flex-direction:column;justify-content:center;opacity:0;pointer-events:none;transition:opacity .45s}.fa-wr-s.on{opacity:1;pointer-events:auto}',
-    '.fa-wr-s h2{font-family:var(--serif);font-weight:500;font-size:2.6rem;line-height:1.05;margin:0 0 .8rem;position:relative}.fa-wr-s p{font-size:1.02rem;line-height:1.55;margin:0;color:rgba(244,239,230,.82);position:relative}',
-    '.fa-wr-big{font-family:var(--serif);font-weight:500;font-size:6.2rem;line-height:.9;letter-spacing:-.02em;position:relative}',
-    '.fa-wr-k{font-size:.72rem;letter-spacing:.18em;text-transform:uppercase;color:rgba(244,239,230,.6);margin-bottom:.7rem;position:relative}',
-    '.fa-wr-ex{position:absolute;left:0;right:0;bottom:12px;text-align:center;font-size:.62rem;letter-spacing:.14em;text-transform:uppercase;color:rgba(255,255,255,.4);z-index:5}',
-    '.fa-wr-in{opacity:0;transform:translateY(26px);transition:opacity .6s,transform .8s cubic-bezier(.22,1,.36,1)}.fa-wr-s.on .fa-wr-in{opacity:1;transform:none}',
-    '.fa-wr-s.on .fa-wr-in:nth-child(2){transition-delay:.15s}.fa-wr-s.on .fa-wr-in:nth-child(3){transition-delay:.35s}.fa-wr-s.on .fa-wr-in:nth-child(4){transition-delay:.55s}.fa-wr-s.on .fa-wr-in:nth-child(5){transition-delay:.75s}',
-    '.fa-wr-blob{position:absolute;border-radius:50%;filter:blur(2px);animation:faBlob 9s ease-in-out infinite alternate}',
-    '@keyframes faBlob{to{transform:translate(30px,-40px) scale(1.15)}}',
-    '.fa-wr-anel{position:absolute;border-radius:50%;border:2px dashed rgba(255,255,255,.18);animation:faGira 26s linear infinite}@keyframes faGira{to{transform:rotate(360deg)}}',
-    '.fa-wr-faixas{position:absolute;inset:-40%;background:repeating-linear-gradient(115deg,rgba(255,255,255,.05) 0 18px,transparent 18px 46px);animation:faFaixa 12s linear infinite}@keyframes faFaixa{to{transform:translateX(92px)}}',
-    '.fa-wr-op{display:block;width:100%;margin-top:10px;padding:14px 16px;border-radius:40px;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.06);color:#fff;font:400 1rem var(--sans);text-align:left;cursor:pointer;transition:background .25s,border-color .25s}',
-    '.fa-wr-op.certo{background:#e8d3a6;color:#1a140b;border-color:#e8d3a6}.fa-wr-op.errado{opacity:.45}',
-    '.fa-wr-corr{position:relative;height:250px;margin-top:1.2rem}.fa-wr-corr div{position:absolute;left:0;right:0;height:42px;transition:top .9s cubic-bezier(.22,1,.36,1)}',
-    '.fa-wr-corr span{display:block;font-size:.82rem;margin-bottom:4px}.fa-wr-corr i{display:block;height:12px;border-radius:6px;background:linear-gradient(90deg,#f1dcae,#c8a97e);transition:width .9s cubic-bezier(.22,1,.36,1)}',
-    '.fa-wr-mes{font-family:var(--serif);font-size:1.6rem;position:relative}',
-    '.fa-wr-cal{display:grid;grid-template-columns:repeat(11,1fr);gap:5px;margin-top:1.4rem;position:relative}.fa-wr-cal i{aspect-ratio:1;border-radius:3px;background:rgba(255,255,255,.08);transition:background .3s}.fa-wr-cal i.e{background:rgba(232,211,166,.45)}.fa-wr-cal i.s{background:#f1dcae;box-shadow:0 0 8px rgba(241,220,174,.6)}',
-    '.fa-wr-sum{position:relative;border:1px solid rgba(255,255,255,.2);border-radius:10px;padding:18px;background:rgba(0,0,0,.25);display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:1rem 0 1.4rem}',
-    '.fa-wr-sum b{display:block;font-family:var(--serif);font-weight:500;font-size:1.9rem;line-height:1}.fa-wr-sum span{font-size:.72rem;color:rgba(244,239,230,.7)}',
-    '.fa-wr-bt{position:relative;display:inline-block;padding:12px 18px;border-radius:30px;border:0;background:#f1dcae;color:#16110a;font:500 .82rem var(--sans);letter-spacing:.08em;text-transform:uppercase;cursor:pointer;margin:0 8px 8px 0}.fa-wr-bt.g{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.4)}',
-    '.fa-wr-zona{position:absolute;top:60px;bottom:0;z-index:2}.fa-wr-zona.a{left:0;width:30%}.fa-wr-zona.b{right:0;width:70%}',
-    '.fa-wr-s.on .fa-wr-op,.fa-wr-s.on .fa-wr-bt{z-index:3}',
-    /* resoluções */
-    '.fa-res-l{display:flex;flex-direction:column;gap:.6rem;margin:.4rem 0 1rem}.fa-res-l input{width:100%;padding:.7rem .85rem;background:var(--bg);border:1px solid var(--border-strong);border-radius:3px;color:var(--text);font:300 .95rem var(--sans)}.fa-res-l input:focus{outline:none;border-color:var(--accent)}',
-    '.fa-chips{display:flex;flex-wrap:wrap;gap:.4rem;margin-bottom:1rem}.fa-chip{border:1px solid var(--border-strong);background:none;border-radius:20px;padding:.35rem .75rem;color:var(--text-dim);font:300 .8rem var(--sans);cursor:pointer}.fa-chip:hover{border-color:var(--accent-border);color:var(--text)}',
-    '.fa-res-ok{display:none;border:1px solid var(--green-border,rgba(93,212,159,.35));background:var(--green-lo,rgba(93,212,159,.1));border-radius:3px;padding:.8rem 1rem;font-size:.88rem;color:var(--text);line-height:1.55;margin-bottom:1rem}.fa-res-ok.on{display:block}',
-    '.fa-res-chk{display:flex;align-items:center;gap:.7rem;padding:.65rem 0;border-bottom:1px solid var(--border);font-size:.95rem}.fa-res-chk input{width:18px;height:18px;accent-color:var(--accent)}.fa-res-chk.feito span{text-decoration:line-through;color:var(--text-dim)}',
-    '.fa-mod-pe{display:flex;justify-content:flex-end;gap:.6rem;flex-wrap:wrap}',
     /* Natal na história diplomática: faixa no Início e o calendário */
     '.fa-calbar{display:flex;align-items:center;gap:1rem;width:100%;margin:0 0 1.4rem;padding:.85rem 1.1rem;background:linear-gradient(100deg,color-mix(in srgb,#8e2433 14%,var(--bg-card)),var(--bg-card) 55%);border:1px solid var(--accent-border);border-radius:4px;color:var(--text);text-align:left;cursor:pointer;font:inherit;transition:border-color .2s,transform .2s}',
     '.fa-calbar:hover{border-color:var(--accent);transform:translateY(-1px)}',
@@ -412,7 +380,7 @@
     const veu = document.createElement('div'); veu.className = 'fa-veu'; if(!op.noQuadro) document.body.appendChild(veu);
     const cv = document.createElement('canvas'); cv.id = 'faFogos'; document.body.appendChild(cv);
     requestAnimationFrame(function(){ veu.classList.add('on'); });
-    fogos(cv, { tela: true, fim: function(){ cv.style.opacity = '0'; veu.classList.remove('on'); setTimeout(function(){ cv.remove(); veu.remove(); if(PREVIA) depoisDoQuadro(); }, 1200); } });
+    fogos(cv, { tela: true, fim: function(){ cv.style.opacity = '0'; veu.classList.remove('on'); setTimeout(function(){ cv.remove(); veu.remove(); if(emAnoNovo()) depoisDoQuadro(); }, 1200); } });
   }
   // o cartão "O meu 2026 | Minhas resoluções" espera o aluno fechar o quadro das Novidades
   function depoisDoQuadro(){
@@ -429,118 +397,45 @@
     b.addEventListener('click', function(){ soltarFogos(); });
     document.body.appendChild(b);
   }
+  // uma vez por visita, com o que serve para a pessoa
+  let jaOfereceu = false;
   function depois(){
-    $$('.fa-depois').forEach(function(x){ x.remove(); });
-    const d = document.createElement('div'); d.className = 'fa-depois';
-    d.innerHTML = '<p><b>Feliz 2027</b>Que tal olhar para trás antes de começar?</p><button type="button" class="btn-ghost" data-fa="wrap">O meu 2026</button><button type="button" class="btn-primary" data-fa="res">Minhas resoluções</button><button type="button" class="modal-close" aria-label="Fechar" data-fa="x">×</button>';
-    document.body.appendChild(d); requestAnimationFrame(function(){ d.classList.add('on'); });
-    d.addEventListener('click', function(ev){ const b = ev.target.closest('[data-fa]'); if(!b) return; d.remove(); if(b.dataset.fa === 'wrap') meu2026(); else if(b.dataset.fa === 'res') resolucoes(); });
-  }
-
-  /* ---------- O meu 2026 (números de exemplo nesta prévia) ---------- */
-  const EX = { inicio: 'outubro', semanas: 11, horas: 212, questoes: 1284, acerto: 71, top: 'Política Internacional', cresceu: ['Economia', 54, 72], seq: 23, coruja: true };
-  const CORRIDA = [
-    ['Outubro', [['Política Internacional', 40], ['História do Brasil', 34], ['Economia', 22], ['Português', 18], ['Geografia', 12]]],
-    ['Novembro', [['Economia', 58], ['Política Internacional', 55], ['História do Brasil', 41], ['Geografia', 30], ['Português', 26]]],
-    ['Dezembro', [['Política Internacional', 88], ['Economia', 79], ['História do Brasil', 52], ['Português', 44], ['Geografia', 39]]]
-  ];
-  function fundo(cor1, cor2, extra){ return '<div style="position:absolute;inset:0;background:radial-gradient(120% 80% at 20% 0%,' + cor1 + ',' + cor2 + ')"></div>' + (extra || ''); }
-  function meu2026(){
-    $$('.fa-wr').forEach(function(x){ x.remove(); });
-    const S = [
-      { bg: fundo('#1d5a40', '#0b2219', '<div class="fa-wr-anel" style="width:520px;height:520px;left:-160px;top:-120px"></div><div class="fa-wr-anel" style="width:300px;height:300px;right:-90px;bottom:-60px;animation-duration:18s"></div>'),
-        html: '<div class="fa-wr-k fa-wr-in">O seu 2026 na Falcon</div><div class="fa-wr-big fa-wr-in">2026</div><h2 class="fa-wr-in" style="margin-top:1rem">Foi curto, mas foi seu.</h2><p class="fa-wr-in">Você chegou em ' + EX.inicio + '. Em ' + EX.semanas + ' semanas, olha só o que deu.</p>' },
-      { bg: fundo('#7a1f30', '#24070e', '<div class="fa-wr-faixas"></div>'),
-        html: '<div class="fa-wr-k fa-wr-in">Tempo de estudo</div><h2 class="fa-wr-in">Você estudou</h2><div class="fa-wr-big fa-wr-in"><span data-conta="' + EX.horas + '">0</span> h</div><p class="fa-wr-in" style="margin-top:1rem">Dá quase 9 dias inteiros, sem parar nem para dormir.</p>' },
-      { bg: fundo('#1c4472', '#08152a', '<div class="fa-wr-blob" style="width:260px;height:260px;right:-60px;top:80px;background:radial-gradient(circle,rgba(143,181,220,.35),transparent 70%)"></div>'),
-        html: '<div class="fa-wr-k fa-wr-in">Questões</div><div class="fa-wr-big fa-wr-in" style="font-size:5rem"><span data-conta="' + EX.questoes + '">0</span></div><h2 class="fa-wr-in">questões resolvidas</h2>'
-          + '<div class="fa-wr-in" style="position:relative;display:flex;align-items:center;gap:16px;margin-top:1rem"><svg viewBox="0 0 80 80" width="86" height="86"><circle cx="40" cy="40" r="34" fill="none" stroke="rgba(255,255,255,.15)" stroke-width="7"/><circle data-anel cx="40" cy="40" r="34" fill="none" stroke="#f1dcae" stroke-width="7" stroke-linecap="round" stroke-dasharray="213.6" stroke-dashoffset="213.6" transform="rotate(-90 40 40)" style="transition:stroke-dashoffset 1.6s cubic-bezier(.22,1,.36,1) .5s"/></svg><p><b style="font-family:var(--serif);font-size:2rem;color:#fff">' + EX.acerto + '%</b><br>de acerto</p></div>' },
-      { bg: fundo('#5c4613', '#1c1405'), quiz: true,
-        html: '<div class="fa-wr-k fa-wr-in">Um teste rápido</div><h2 class="fa-wr-in">Qual matéria você mais estudou em 2026?</h2><div class="fa-wr-in" style="position:relative">'
-          + ['Economia', 'Política Internacional', 'História do Brasil'].map(function(m){ return '<button type="button" class="fa-wr-op" data-op="' + m + '">' + m + '</button>'; }).join('') + '</div><p class="fa-wr-in" data-quiz-r style="margin-top:1rem;min-height:1.6em"></p>' },
-      { bg: fundo('#16324f', '#070f1a'), corrida: true,
-        html: '<div class="fa-wr-k fa-wr-in">A corrida das matérias</div><div class="fa-wr-mes fa-wr-in" data-mes>Outubro</div><div class="fa-wr-corr fa-wr-in" data-corr></div>' },
-      { bg: fundo('#20523a', '#071a10', '<div class="fa-wr-blob" style="width:300px;height:300px;left:-80px;bottom:-40px;background:radial-gradient(circle,rgba(111,211,166,.3),transparent 70%)"></div>'),
-        html: '<div class="fa-wr-k fa-wr-in">Onde você mais cresceu</div><h2 class="fa-wr-in">' + EX.cresceu[0] + '</h2><div class="fa-wr-big fa-wr-in" style="font-size:4.4rem">' + EX.cresceu[1] + '% <span style="font-size:2.4rem;opacity:.7">para</span> ' + EX.cresceu[2] + '%</div><p class="fa-wr-in" style="margin-top:1rem">de acerto, entre a primeira e a última semana. Quem disse que Economia não entra?</p>' },
-      { bg: fundo('#4a2a12', '#170c04'), cal: true,
-        html: '<div class="fa-wr-k fa-wr-in">Constância</div><div class="fa-wr-big fa-wr-in">' + EX.seq + ' dias</div><h2 class="fa-wr-in" style="font-size:2rem">seguidos, a sua maior sequência</h2><div class="fa-wr-cal fa-wr-in" data-cal></div>' },
-      { bg: fundo('#24204f', '#09081a', '<svg viewBox="0 0 100 100" style="position:absolute;right:28px;top:96px;width:90px;opacity:.9"><path d="M62 12a38 38 0 1 0 26 58A30 30 0 1 1 62 12z" fill="#f1dcae"/></svg>'),
-        html: '<div class="fa-wr-k fa-wr-in">O seu jeito de estudar</div><h2 class="fa-wr-in" style="font-size:3.2rem">Você é Coruja.</h2><p class="fa-wr-in">Metade do seu estudo foi depois das 22h. O silêncio da noite rendeu: foi quando você mais acertou.</p>' },
-      { bg: fundo('#1d5a40', '#08160f', '<div class="fa-wr-anel" style="width:420px;height:420px;right:-200px;top:-150px"></div>'),
-        html: '<div class="fa-wr-k fa-wr-in">O seu 2026</div><h2 class="fa-wr-in">Um ano de estudo</h2><div class="fa-wr-sum fa-wr-in"><div><b>' + EX.horas + ' h</b><span>de estudo</span></div><div><b>1.284</b><span>questões</span></div><div><b>' + EX.acerto + '%</b><span>de acerto</span></div><div><b>' + EX.seq + ' dias</b><span>de sequência</span></div><div style="grid-column:1/-1"><b style="font-size:1.4rem">' + EX.top + '</b><span>a matéria do seu ano</span></div></div>'
-          + '<div class="fa-wr-in" style="position:relative"><button type="button" class="fa-wr-bt" data-fa-wr="res">Escrever minhas resoluções</button><button type="button" class="fa-wr-bt g" data-fa-wr="x">Começar 2027</button></div>' }
-    ];
-    const w = document.createElement('div'); w.className = 'fa-wr';
-    w.innerHTML = '<div class="fa-wr-palco"><div class="fa-wr-barras">' + S.map(function(){ return '<i></i>'; }).join('') + '</div>'
-      + '<div class="fa-wr-top"><span>Falcon · 2026</span><span><button type="button" data-fa-wr="pausa" aria-label="Pausar"><svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg></button><button type="button" data-fa-wr="x" aria-label="Fechar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></span></div>'
-      + S.map(function(s, i){ return '<section class="fa-wr-s" data-i="' + i + '">' + s.bg + s.html + '</section>'; }).join('')
-      + '<span class="fa-wr-zona a" data-fa-wr="volta"></span><span class="fa-wr-zona b" data-fa-wr="vai"></span><div class="fa-wr-ex">Prévia: números de exemplo</div></div>';
-    document.body.appendChild(w); requestAnimationFrame(function(){ w.classList.add('on'); });
-    let i = -1, tempo = 0, pausa = false, ultimo = performance.now(), quizFeito = false, timers = [];
-    const DUR = 7000, barras = $$('.fa-wr-barras i', w), secs = $$('.fa-wr-s', w);
-    function limpa(){ timers.forEach(clearTimeout); timers = []; }
-    function vai(n){
-      if(n >= S.length){ fecha(); return; } if(n < 0) n = 0;
-      limpa(); i = n; tempo = 0;
-      secs.forEach(function(s, k){ s.classList.toggle('on', k === i); });
-      barras.forEach(function(b, k){ b.style.setProperty('--p', k < i ? '100%' : '0%'); });
-      const s = secs[i], d = S[i];
-      $$('[data-conta]', s).forEach(function(el){ const alvo = Number(el.getAttribute('data-conta')), t0 = performance.now(); (function q(){ const p = Math.min(1, (performance.now() - t0) / 1500), v = Math.round(alvo * (1 - Math.pow(1 - p, 3))); el.textContent = v.toLocaleString('pt-BR'); if(p < 1 && w.isConnected) requestAnimationFrame(q); })(); });
-      const an = $('[data-anel]', s); if(an){ an.style.strokeDashoffset = '213.6'; timers.push(setTimeout(function(){ an.style.strokeDashoffset = String(213.6 * (1 - EX.acerto / 100)); }, 60)); }
-      if(d.corrida){ const box = $('[data-corr]', s), mes = $('[data-mes]', s);
-        const nomes = CORRIDA[0][1].map(function(x){ return x[0]; });
-        box.innerHTML = nomes.map(function(n2){ return '<div data-m="' + n2 + '"><span>' + n2 + '</span><i style="width:0"></i></div>'; }).join('');
-        CORRIDA.forEach(function(etapa, k){ timers.push(setTimeout(function(){ mes.textContent = etapa[0]; const max = etapa[1][0][1];
-          etapa[1].forEach(function(x, pos){ const r = $('[data-m="' + x[0] + '"]', box); if(!r) return; r.style.top = (pos * 50) + 'px'; $('i', r).style.width = Math.round(x[1] / max * 100) + '%'; }); }, 300 + k * 1900)); }); }
-      if(d.cal){ const cal = $('[data-cal]', s); cal.innerHTML = Array.from({ length: 77 }, function(){ return '<i></i>'; }).join(''); const q = $$('i', cal);
-        q.forEach(function(c2, k){ const estudou = k % 7 !== 6 || k > 40, seq = k >= 44 && k < 44 + EX.seq; timers.push(setTimeout(function(){ if(seq) c2.className = 's'; else if(estudou && (k * 7) % 5 !== 0) c2.className = 'e'; }, 400 + k * 22)); }); }
-    }
-    function fecha(){ limpa(); w.classList.remove('on'); setTimeout(function(){ w.remove(); }, 450); }
-    function q(){
-      if(!w.isConnected) return; const agora = performance.now(), dt = agora - ultimo; ultimo = agora;
-      const segura = S[i] && S[i].quiz && !quizFeito;
-      if(!pausa && !segura && i < S.length - 1){ tempo += dt; if(barras[i]) barras[i].style.setProperty('--p', Math.min(100, tempo / DUR * 100) + '%'); if(tempo >= DUR) vai(i + 1); }
-      requestAnimationFrame(q);
-    }
-    w.addEventListener('click', function(ev){
-      const op = ev.target.closest('[data-op]');
-      if(op){ if(quizFeito) return; quizFeito = true; const certo = op.getAttribute('data-op') === EX.top;
-        $$('[data-op]', w).forEach(function(b){ b.classList.add(b.getAttribute('data-op') === EX.top ? 'certo' : 'errado'); });
-        $('[data-quiz-r]', w).textContent = certo ? 'Acertou. Foi ela, de longe.' : 'Quase: foi ' + EX.top + '.'; timers.push(setTimeout(function(){ vai(i + 1); }, 2600)); return; }
-      const b = ev.target.closest('[data-fa-wr]'); if(!b) return; const a = b.getAttribute('data-fa-wr');
-      if(a === 'x') fecha(); else if(a === 'res'){ fecha(); resolucoes(); } else if(a === 'pausa'){ pausa = !pausa; b.style.opacity = pausa ? '.45' : ''; }
-      else if(a === 'volta') vai(i - 1); else if(a === 'vai') vai(i + 1);
+    if(jaOfereceu) return;
+    sabeSituacao(function(q){
+      if(jaOfereceu || (!q.pode && q.metas)) return; jaOfereceu = true;
+      $$('.fa-depois').forEach(function(x){ x.remove(); });
+      const d = document.createElement('div'); d.className = 'fa-depois';
+      d.innerHTML = '<p><b>Feliz 2027</b>' + (q.pode ? 'Veja o que você estudou em 2026' + (q.metas ? '.' : ' e escreva as suas metas.') : 'Escreva até três metas para o ano.') + '</p>'
+        + (q.metas ? '' : '<button type="button" class="' + (q.pode ? 'btn-ghost' : 'btn-primary') + '" data-fa="res">Resoluções</button>') + (q.pode ? '<button type="button" class="btn-primary" data-fa="wrap">O meu 2026</button>' : '')
+        + '<button type="button" class="modal-close" aria-label="Fechar" data-fa="x">×</button>';
+      document.body.appendChild(d); requestAnimationFrame(function(){ d.classList.add('on'); });
+      d.addEventListener('click', function(ev){ const b = ev.target.closest('[data-fa]'); if(!b) return; d.remove(); if(b.dataset.fa === 'wrap') meu2026(); else if(b.dataset.fa === 'res') resolucoes(); });
     });
-    document.addEventListener('keydown', function tecla(ev){ if(!w.isConnected){ document.removeEventListener('keydown', tecla); return; } if(ev.key === 'Escape') fecha(); else if(ev.key === 'ArrowRight') vai(i + 1); else if(ev.key === 'ArrowLeft') vai(i - 1); });
-    vai(0); requestAnimationFrame(q);
   }
 
-  /* ---------- resoluções de Ano Novo ---------- */
-  const SUG = ['Resolver 3 mil questões no ano', 'Fechar o edital de Economia', 'Revisar os flashcards todo dia', 'Fazer um simulado por mês', 'Ler a News toda segunda', 'Dormir antes da meia-noite'];
-  function resolucoes(modo){
-    $$('#faRes').forEach(function(x){ x.remove(); });
-    let lista = []; try{ lista = JSON.parse(localStorage.getItem('fa_res') || '[]'); }catch(_){ }
-    const m = document.createElement('div'); m.className = 'modal-backdrop active'; m.id = 'faRes'; m.style.zIndex = '1700';
-    const fim = modo === 'fim';
-    m.innerHTML = '<div class="modal" role="dialog" aria-modal="true" style="max-width:560px"><header class="modal-header"><div><span class="s-label">' + (fim ? 'Dezembro de 2027' : 'Ano Novo') + '</span><h2>' + (fim ? 'As resoluções que você fez' : 'Suas resoluções para 2027') + '</h2></div><button class="modal-close" type="button" data-fa-r="x" aria-label="Fechar">×</button></header><div class="modal-body">'
-      + (fim
-        ? '<p style="margin:0 0 .8rem;color:var(--text-dim);font-size:.92rem">Em janeiro você escreveu estas metas. Marque o que cumpriu.</p>' + (lista.length ? lista : SUG.slice(0, 4)).map(function(r, k){ return '<label class="fa-res-chk' + (k < 2 ? ' feito' : '') + '"><input type="checkbox"' + (k < 2 ? ' checked' : '') + '><span>' + r.replace(/</g, '&lt;') + '</span></label>'; }).join('') + '<p data-fa-conta style="margin:1rem 0;color:var(--text-dim);font-size:.88rem"></p><div class="fa-mod-pe"><button class="btn-primary" type="button" data-fa-r="x">Guardar</button></div>'
-        : '<p style="margin:0 0 .8rem;color:var(--text-dim);font-size:.92rem;line-height:1.6">Escreva até três metas. Elas ficam no seu Plano de estudos e, em dezembro de 2027, a gente devolve para você marcar o que cumpriu.</p>'
-          + '<div class="fa-res-l">' + [0, 1, 2].map(function(k){ return '<input type="text" maxlength="90" placeholder="Meta ' + (k + 1) + '" value="' + (lista[k] || '').replace(/"/g, '&quot;') + '">'; }).join('') + '</div>'
-          + '<div class="fa-chips">' + SUG.map(function(s){ return '<button type="button" class="fa-chip">' + s + '</button>'; }).join('') + '</div>'
-          + '<div class="fa-res-ok" data-fa-ok>Guardado. As suas metas estão no Plano de estudos. Boa sorte em 2027: a gente torce por você.</div>'
-          + '<div class="fa-mod-pe"><button class="btn-ghost" type="button" data-fa-r="x">Agora não</button><button class="btn-primary" type="button" data-fa-r="ok">Guardar minhas metas</button></div>')
-      + '</div></div>';
-    document.body.appendChild(m);
-    const conta = function(){ const c = $('[data-fa-conta]', m); if(!c) return; const t = $$('.fa-res-chk input', m), f = t.filter(function(x){ return x.checked; }).length; c.textContent = f + ' de ' + t.length + ' cumpridas. ' + (f === t.length ? 'Todas! Que ano.' : f ? 'Bom trabalho. O resto vem em 2028.' : 'Tudo bem: 2028 está aí.'); };
-    conta();
-    m.addEventListener('change', function(ev){ const l = ev.target.closest('.fa-res-chk'); if(l){ l.classList.toggle('feito', ev.target.checked); conta(); } });
-    m.addEventListener('click', function(ev){
-      if(ev.target === m){ m.remove(); return; }
-      const ch = ev.target.closest('.fa-chip'); if(ch){ const vazio = $$('.fa-res-l input', m).find(function(x){ return !x.value.trim(); }); if(vazio){ vazio.value = ch.textContent; vazio.focus(); } return; }
-      const b = ev.target.closest('[data-fa-r]'); if(!b) return;
-      if(b.getAttribute('data-fa-r') === 'ok'){ const v = $$('.fa-res-l input', m).map(function(x){ return x.value.trim(); }).filter(Boolean); try{ localStorage.setItem('fa_res', JSON.stringify(v)); }catch(_){ } $('[data-fa-ok]', m).classList.add('on'); setTimeout(function(){ m.remove(); }, 2400); return; }
-      m.remove();
+  /* ---------- O meu 2026 e as resoluções: as telas moram em meu-2026.js (index.html: carregaMeu2026) ---------- */
+  function comM26(f){ if(window.carregaMeu2026) window.carregaMeu2026(f); }
+  function meu2026(){ comM26(function(M){ M.abre(); }); }
+  function resolucoes(){ comM26(function(M){ M.resolucoes(); }); }
+  // o que oferecer a esta pessoa: { pode: tem estudo para mostrar, metas: já escreveu as resoluções }
+  let situacao = null;
+  function sabeSituacao(f){
+    if(situacao){ f(situacao); return; }
+    comM26(function(M){ Promise.all([M.carrega(), M.temMetas()]).then(function(r){ if(!r[0]) return; situacao = { pode: r[0].pode, metas: r[1] }; f(situacao); }); });
+  }
+  window.addEventListener('m26:metas', function(){ situacao = null; const v = $('.fa-m26bar'); if(v) v.remove(); });
+  // faixa no Início, de 1º a 10/1: quem tem estudo registrado abre O meu 2026; quem não tem, as resoluções (até escrever)
+  let faixaPedida = 0;
+  function poeFaixaAno(){
+    const hero = $('.ini-page > .ini-hero'), ja = $('.fa-m26bar');
+    if(!emAnoNovo()){ if(ja) ja.remove(); return; }
+    if(!hero || ja || (situacao && !situacao.pode && situacao.metas) || Date.now() - faixaPedida < 8000) return;
+    faixaPedida = Date.now();
+    sabeSituacao(function(q){
+      faixaPedida = 0; const h = $('.ini-page > .ini-hero');
+      if(!h || $('.fa-m26bar') || (!q.pode && q.metas)) return;
+      h.insertAdjacentHTML('afterend', '<button type="button" class="fa-calbar fa-m26bar" data-fa-m26="' + (q.pode ? 'wrap' : 'res') + '"><span class="fa-calbar-i"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8"/></svg></span>'
+        + '<span class="fa-calbar-c"><span class="s-label">' + (q.pode ? 'O meu 2026' : 'Ano Novo') + '</span><span class="fa-calbar-txt">' + (q.pode ? 'Veja o que você estudou de novembro a dezembro.' : 'Escreva até três metas para 2027. Só você vê.') + '</span></span><span class="fa-calbar-a">' + (q.pode ? 'Abrir' : 'Escrever') + '</span></button>');
     });
   }
 
@@ -699,7 +594,7 @@
   }
   // faixa no Início: a caixinha de hoje (some depois de 31/12)
   function pintaFaixa(){
-    const fx = $('.fa-calbar'); if(!fx) return;
+    const fx = $('.fa-calbar:not(.fa-m26bar)'); if(!fx) return;
     const hoje = diaDeHoje(), c = CAL.find(function(x){ return x.d === hoje; }), previa = PREVIA;
     let txt;
     if(c) txt = ler('cal' + c.d, false) ? 'Você já abriu a caixinha de hoje. Amanhã tem outra.' : 'A caixinha de hoje, ' + c.d + ' de dezembro, está esperando por você.';
@@ -715,7 +610,7 @@
   }
   function poeFaixa(){
     if(!emNatal() || (diaDeHoje() > 31 && !PREVIA)) return;
-    const hero = $('.ini-page > .ini-hero'); if(!hero || $('.fa-calbar')) return;
+    const hero = $('.ini-page > .ini-hero'); if(!hero || $('.fa-calbar:not(.fa-m26bar)')) return;
     hero.insertAdjacentHTML('afterend', '<button type="button" class="fa-calbar"><span class="fa-calbar-i">' + CAIXA + '</span><span class="fa-calbar-c"><span class="s-label">Natal na história diplomática</span><span class="fa-calbar-txt"></span></span><span class="fa-calbar-a">Abrir</span></button>');
     pintaFaixa();
   }
@@ -770,7 +665,7 @@
       + '<button type="button" data-fa-p="natal">Enfeites de Natal</button><button type="button" data-fa-p="neve">Neve no fundo</button>'
       + '<button type="button" data-fa-a="nov20">Novidade de Natal</button><button type="button" data-fa-a="nov21">Novidade de Ano Novo</button>'
       + '<button type="button" data-fa-a="cal">Natal na história diplomática</button><button type="button" data-fa-a="estrelas">Estrelinhas do acerto</button><button type="button" data-fa-a="aniv">Aniversário</button><button type="button" data-fa-a="presente">Presente de Natal</button><button type="button" data-fa-a="fogos">Soltar fogos</button><button type="button" data-fa-a="wrap">O meu 2026</button>'
-      + '<button type="button" data-fa-a="res">Resoluções (janeiro)</button><button type="button" data-fa-a="resfim">Resoluções (dezembro de 2027)</button>';
+      + '<button type="button" data-fa-a="res">Resoluções</button>';
     document.body.appendChild(p);
     p.addEventListener('click', function(ev){
       if(ev.target.tagName === 'B'){ p.classList.toggle('min'); return; }
@@ -780,13 +675,13 @@
       else if(q === 'cal') calendario();
       else if(q === 'estrelas') estrelas(innerWidth / 2, innerHeight / 2);
       else if(q === 'aniv') aniversario();
-      else if(q === 'presente') presente(); else if(q === 'fogos') soltarFogos(); else if(q === 'wrap') meu2026(); else if(q === 'res') resolucoes(); else if(q === 'resfim') resolucoes('fim');
+      else if(q === 'presente') presente(); else if(q === 'fogos') soltarFogos(); else if(q === 'wrap') meu2026(); else if(q === 'res') resolucoes();
     });
   }
 
   // virada com a página aberta (meia-noite de 31/12 e de 10/1): sai o Natal, entra o Ano Novo; os controles mudam
   function trocaFase(antes){
-    if(!emNatal()){ $$('.fa-guir, .fa-gorro, .fa-laco, #faNeve, .fa-calbar').forEach(function(x){ x.remove(); }); G = null; }
+    if(!emNatal()){ $$('.fa-guir, .fa-gorro, .fa-laco, #faNeve, .fa-calbar:not(.fa-m26bar)').forEach(function(x){ x.remove(); }); G = null; }
     $$('#faConta, #faDp').forEach(function(x){ x.remove(); });
     aplicar();
     // quem está na plataforma na virada do ano vê os fogos
@@ -803,12 +698,13 @@
     document.documentElement.addEventListener('mouseleave', soltaMouse);
     document.addEventListener('click', function(ev){
       if(PREVIA && ev.target.closest('.nvt-fa-gift')) presente();
-      if(ev.target.closest('.fa-calbar')) caixinha(false);
+      const fx = ev.target.closest('.fa-calbar'); if(!fx) return;
+      const m = fx.getAttribute('data-fa-m26'); if(m === 'wrap') meu2026(); else if(m === 'res') resolucoes(); else caixinha(false);
     });
     setInterval(function(){
       const f = fase(); if(f !== faseAtual){ const antes = faseAtual; faseAtual = f; trocaFase(antes); }
       if(emNatal()){ poeNeve(); poeGuirlanda(); poeGorros(); poeSino(); poeFaixa(); }
-      poeEngrenagem(); poeConta(); poeBotaoFogos(); $$('.fa-gorro').forEach(function(g){ if(g._alvo && g._alvo._faPos) g._alvo._faPos(); }); }, 700);
+      poeEngrenagem(); poeConta(); poeBotaoFogos(); poeFaixaAno(); $$('.fa-gorro').forEach(function(g){ if(g._alvo && g._alvo._faPos) g._alvo._faPos(); }); }, 700);
   }
 
   window.FimDeAno = { guirlanda: guirlanda, luzes: luzes, neve: neve, fogos: fogos, gorro: GORRO, soltarFogos: soltarFogos, presente: presente, meu2026: meu2026, resolucoes: resolucoes, estrelas: estrelas, calendario: calendario, caixinha: function(){ caixinha(true); } };
