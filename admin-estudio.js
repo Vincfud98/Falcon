@@ -557,7 +557,9 @@
     if(ev && ev.slug) conteudo().rpc('estudio_pagina', { p_evento: ev.id }).then(function(r){
       const el = j.querySelector('#estPagNum'), d = r.data; if(!el || r.error || !d) return;
       el.textContent = (d.vistas === 1 ? 'Aberta 1 vez' : 'Aberta ' + num(d.vistas) + ' vezes') + ' · ' + (d.lembretes === 1 ? '1 pessoa pediu' : num(d.lembretes) + ' pessoas pediram') + ' o lembrete por e-mail'
-        + (d.fase === 'dias' && d.cabem != null ? ' (cabem mais ' + num(d.cabem) + ' nesta data)' : '') + '.';
+        + (d.fase === 'dias' && d.cabem != null ? ' (cabem mais ' + num(d.cabem) + ' nesta data)' : '') + '.'
+        // o professor vê só quantos; a lista é do superadmin e do Comercial (SQL 270)
+        + (d.contatos ? ' ' + (d.contatos === 1 ? '1 pessoa sem conta deixou' : num(d.contatos) + ' pessoas sem conta deixaram') + ' o contato no fim.' : '');
     }, function(){});
     ajustar();
     j.querySelector('#estMat').addEventListener('change', function(x){ j.querySelector('#estUni').innerHTML = opcoesUnidade(c, x.target.value, null); });

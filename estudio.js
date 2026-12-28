@@ -2646,6 +2646,10 @@
   function sair(){
     if(gravando()){ toast('Pare a gravação antes de sair.'); return; }
     if(S.sala && Sala.noAr()){ toast('A transmissão está no ar: tire do ar antes de sair.'); return; }
+    if(S.sala && Sala.perguntarFim(true)) return;   // ainda há gente assistindo: encerrar para todos?
+    sairJa();
+  }
+  function sairJa(){
     if(Envio.ocupado()){
       janela('<span class="lab">Sair do estúdio</span><h2>O envio ainda não terminou</h2><p class="sub">Se sair agora, a gravação fica guardada neste computador e termina de subir na próxima vez que você abrir o estúdio nele.</p><div class="jan-pe"><button class="btn" type="button" data-acao="sairMesmo">Sair mesmo assim</button><button class="btn btn-primary" type="button" data-fechar="1">Ficar até terminar</button></div>');
       return;
@@ -2839,6 +2843,7 @@
         else if(ac === 'foraRecolher') Colunas.alternarFora();
         else if(ac === 'sair') sair();
         else if(ac === 'sairMesmo') sairMesmo();
+        else if(ac === 'sairSem'){ fechar(); sairJa(); }
         else if(ac === 'gravar') gravar();
         else if(ac === 'pausar') pausar();
         else if(ac === 'marcar') marcar(false);
@@ -3525,6 +3530,38 @@
       toast('Transmissão encerrada. Quem assistia viu o aviso, e a página do evento já diz que ela aconteceu.');
     }
 
+    // ── ENCERRAR PARA TODOS (28/12, SQL 270): quem assiste vê que a aula terminou (e, sem conta, o convite para conhecer a
+    //    Falcon), o código do celular deixa de valer e a página do evento passa a dizer que a aula já aconteceu. Numa
+    //    transmissão, "Encerrar a transmissão" já cuida de quem assiste; aqui entram a sala e o celular, na saída. ──
+    const publicoAgora = function(){ return { sala: visitasNaSala().length + S.sala.plateia.length, cel: Extras.plateia() }; };
+    const nomeDoDia = function(){ return transmissao() ? 'transmissão' : S.ev.tipo === 'ao_vivo' ? 'aula' : 'gravação'; };
+    // true = a pergunta abriu (ou a sala está sendo encerrada) e a saída espera
+    function perguntarFim(saindo){
+      if(!souPrincipal() || S.sala.estado !== 'dentro') return false;
+      const p = publicoAgora(), n = nomeDoDia();
+      if(!p.sala && !p.cel) return false;
+      if(saindo && transmissao() && S.ev.encerrada_em && !p.sala){ encerrarParaTodos(true); return true; }   // já encerrada: só falta o celular
+      const quem = [p.sala ? (p.sala === 1 ? '1 pessoa na sala' : p.sala + ' pessoas na sala') : '', p.cel ? p.cel + ' pelo celular' : ''].filter(Boolean).join(' e ');
+      janela('<span class="lab">' + (saindo ? 'Sair do estúdio' : 'Sala') + '</span><h2>Encerrar a ' + n + ' para todos?</h2><p class="sub">Ainda há ' + quem + '. Encerrando, cada um vê que a ' + n + ' terminou' + (p.cel ? ', e o código do celular deixa de valer' : '') + '.'
+        + (S.ev.tipo === 'ao_vivo' ? ' Quem entrou sem conta recebe o convite para conhecer a Falcon.' : '') + (saindo ? ' Se for só uma pausa sua, saia sem encerrar.' : '') + '</p>'
+        + '<div class="jan-pe"><button class="btn" type="button" data-fechar="1">' + (saindo ? 'Ficar' : 'Cancelar') + '</button>' + (saindo ? '<button class="btn" type="button" data-acao="sairSem">Sair sem encerrar</button>' : '')
+        + '<button class="btn btn-danger" type="button" data-acao="' + (saindo ? 'fimSair' : 'fimTodos') + '">' + (saindo ? 'Encerrar e sair' : 'Encerrar para todos') + '</button></div>');
+      return true;
+    }
+    async function encerrarParaTodos(saindo){
+      fechar();
+      if(gravando()){ toast('Pare a gravação antes de encerrar.'); return; }
+      if(TX.estado !== 'parado') pararQuadro();
+      const mandar = function(){ S.sala.v = Math.max(S.sala.v + 1, Date.now()); mandarPalcoVisitas('*', true); };
+      mandar();
+      const espera = [Extras.aoEncerrar(), new Promise(function(ok){ setTimeout(function(){ mandar(); setTimeout(ok, 300); }, 1200); })];   // de novo, para quem perdeu o primeiro aviso
+      if(S.ev.publica || transmissao()) espera.push(encerrar(true));
+      toast('Encerrando…');
+      await Promise.race([Promise.all(espera), new Promise(function(ok){ setTimeout(ok, 6000); })]);
+      if(saindo){ sairJa(); return; }
+      renderSala(); toast('A ' + nomeDoDia() + ' terminou para todos.');
+    }
+
     // ── as camadas das outras pessoas no quadro (criadas uma vez por pessoa: o vídeo nunca sai do lugar) ──
     function camadas(){
       if(!S.sala) return;
@@ -3663,10 +3700,11 @@
     // quem entrou pelo link não recebe as mensagens do quadro (vê o quadro pelo vídeo do Quadro da sala): só quem está
     // no palco, para saber se aparece na gravação
     let ultimoPv = '';
-    function mandarPalcoVisitas(para){
+    function mandarPalcoVisitas(para, fim){
       if(!conn || !S.sala || S.sala.estado !== 'dentro' || !dirige()) return;
       const o = { v: S.sala.v, palco: S.sala.palco, destaque: S.sala.destaque, telaOk: S.sala.telaOk };
-      if(transmissao() && S.ev.encerrada_em && TX.estado === 'parado') o.fim = true;
+      if(fim) o.fim = 'todos'; else if(transmissao() && S.ev.encerrada_em && TX.estado === 'parado') o.fim = true;
+      if(o.fim) o.ab = S.ev.tipo === 'ao_vivo';   // aula aberta, e não uma gravação: o convite do fim (SQL 270)
       if(para === '*'){ conn.enviar('pv', o, { assunto: 'pv', so: 'visitas' }); return; }
       if(para){ conn.enviar('pv', o, { para: [para] }); return; }
       const j = JSON.stringify([o.palco, o.destaque, o.telaOk]);
@@ -4312,6 +4350,8 @@
       h += caixaPlateia();
       if(!dirige()) h += '<p class="dica" style="margin-top:1rem">' + (estouNoPalco() ? 'Você está no palco: aparece e é ouvido na gravação.' : 'Você está fora do palco: a sala vê e ouve você; a gravação, não.') + ' Quem dirige a gravação: ' + esc(identidade(X.dono).nome) + (X.convites.some(function(c){ return c.papel === 'gerente'; }) ? ' e quem gerencia' : '') + '.</p>';
       if(dirige()) h += '<button class="btn btn-sm" type="button" data-acao="convidar" style="width:100%;margin-top:.8rem">' + IC.convidar + 'Convidar mais gente</button>';
+      if(dirige() && !transmissao() && S.ev.publica && S.ev.encerrada_em) h += '<div class="caixa" style="margin-top:.8rem"><h4>A aula foi encerrada</h4><p>Ninguém mais entra pela página do evento.</p><button class="btn btn-sm" type="button" data-acao="reabrir">Reabrir a entrada</button></div>';
+      else if(souPrincipal() && !transmissao()){ const p = publicoAgora(); if(p.sala || p.cel) h += '<button class="btn btn-sm" type="button" data-acao="fimPergunta" style="width:100%;margin-top:.5rem">Encerrar para todos</button>'; }
       return h;
     }
     function renderSala(){
@@ -4356,6 +4396,9 @@
       if(ac === 'arTirar'){ tirarDoAr(); return true; }
       if(ac === 'arPausa'){ fechar(); pararQuadro(); toast('Fora do ar. Para voltar, clique em "Pôr no ar".'); return true; }
       if(ac === 'arFim'){ fimDaTransmissao(); return true; }
+      if(ac === 'fimPergunta'){ if(gravando()) toast('Pare a gravação antes de encerrar.'); else if(!perguntarFim(false)) toast('Não há mais ninguém assistindo.'); return true; }
+      if(ac === 'fimTodos' || ac === 'fimSair'){ encerrarParaTodos(ac === 'fimSair'); return true; }
+      if(ac === 'reabrir'){ encerrar(false).then(function(){ renderSala(); }); toast('A entrada pela página do evento voltou a valer.'); return true; }
       if(ac === 'platAbrir'){ S.sala.platAberta = !S.sala.platAberta; renderSala(); return true; }
       if(ac === 'seguirFala'){ S.sala.seguirFala = !S.sala.seguirFala; S.sala.falaCena = ''; aplicar(true); renderCenas(); salvarEvento(); return true; }
       return false;
@@ -4426,7 +4469,7 @@
       compartilhar: compartilhar, opcoesTelas: opcoesTelas, modoTelas: modoTelas, anunciarGravacao: anunciarGravacao, gravandoOutro: function(){ return S.sala ? gravandoOutro() : null; }, naoPodeGravar: naoPodeGravar,
       cartaoEu: cartaoEu, cartoesOutros: cartoesOutros, fontesConvidado: fontesConvidado, barraConvidado: barraConvidado,
       checagem: checagem, painel: painel, render: render, acao: acao, clique: clique, mudou: mudou, digitou: digitou, diagnostico: diagnostico,
-      abrirConvidar: abrirConvidar, ligarMinis: ligarMinis, pintarAr: pintarAr, noAr: noAr,
+      abrirConvidar: abrirConvidar, ligarMinis: ligarMinis, pintarAr: pintarAr, noAr: noAr, perguntarFim: perguntarFim,
       // para os módulos à parte (Extras): o quiz e as legendas
       extras: {
         // para: ['v-*'] = todos os que assistem, num recado só (boasVindas)
@@ -4447,6 +4490,8 @@
   //   aoChegar(uid)                                alguém entrou na sala e pediu tudo ('oi'); só o principal responde
   //                                                ('v-*': todos os que assistem à transmissão, de uma vez)
   //   aoPlateia()                                  há gente assistindo à transmissão (de vez em quando, só no principal)
+  //   plateia() → número                           quantos estão pelo celular (0 com a plateia fechada)
+  //   aoEncerrar() → promessa                      quem dirige encerrou a aula para todos: fechar o que ficou aberto
   //   fala(f)                                      a transcrição da sala (estudio-rede.js): { uid, nome, texto, parcial, inicio, id }
   //   aoSala(estado)                               a minha entrada na sala mudou ('dentro', 'esperando', 'fora'...)
   //   aoPessoas()                                  alguém entrou ou saiu da sala
@@ -4526,6 +4571,8 @@
       iniciar: iniciar, abas: abas, renderAba: renderAba, receber: receber,
       aoChegar: function(uid){ cada('aoChegar', function(h){ h.aoChegar(uid); }); },
       aoPlateia: function(){ cada('aoPlateia', function(h){ h.aoPlateia(); }); },
+      plateia: function(){ let n = 0; cada('plateia', function(h){ n = Math.max(n, Number(h.plateia()) || 0); }); return n; },
+      aoEncerrar: function(){ const L = []; cada('aoEncerrar', function(h){ L.push(Promise.resolve(h.aoEncerrar()).catch(function(e){ console.warn('[estúdio] encerrar', e && e.message); })); }); return Promise.all(L); },
       fala: function(f){ cada('fala', function(h){ h.fala(f); }); },
       aoSala: function(st){ cada('aoSala', function(h){ h.aoSala(st); }); },
       aoPessoas: function(){ cada('aoPessoas', function(h){ h.aoPessoas(); }); },

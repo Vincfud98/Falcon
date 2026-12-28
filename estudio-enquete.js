@@ -939,6 +939,9 @@
       },
       // transmissão com gente assistindo: a plateia (e com ela o chat) abre sozinha, uma vez
       aoPlateia: function(){ if(!api.dirige() || E.pl || E.fechei || E.ocupado) return; if(E.carregou && !E.erro) abrirPlateia(); else if(!E.carregando) ver(); },
+      // a aula vai acabar para todos: quantos estão pelo celular, e fechar a plateia (o código deixa de valer)
+      plateia: function(){ return api.dirige() && E.pl ? presentes() : 0; },
+      aoEncerrar: async function(){ if(!api.dirige() || !E.pl) return; await chamar('plateia_fechar', { evento: evento }); E.pl = null; avisarPlateia(); agendarVer(0); },
       // entrei na sala (ou voltei): mando o que sei; o quiz lê o servidor ao entrar e avisa (estudio:plateia)
       aoSala: function(st){ if(st === 'dentro' && api.dirige()){ E.qrMandado = ''; if(E.pl || E.enq) mandarPla(true); } pintarSinais(); },
       aoPessoas: function(){ if(api.dirige() && api.sala.souPrincipal()) mandarPla(); },

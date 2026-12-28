@@ -427,8 +427,15 @@
     const h = d.toLocaleTimeString('pt-BR', Object.assign({ hour: '2-digit', minute: '2-digit' }, tz)).split(':');
     return (dia(d) === dia(new Date()) ? 'hoje' : 'em ' + dia(d)) + ', às ' + Number(h[0]) + 'h' + (h[1] === '00' ? '' : h[1]);
   }
-  function fimDaTransmissao(){
-    aviso('A transmissão terminou', '<p>Obrigado por assistir.</p>', '<a class="btn btn-primary" href="/">Conhecer a Falcon</a>');
+  function fimDaTransmissao(){ fimPara({ ab: true }); }
+  // o fim para quem veio de fora. o: { ab: é uma aula aberta (Aula ao vivo ou Transmissão), e não uma gravação }.
+  // Quem assistia SEM conta a uma aula aberta vê o convite da porta de entrada (SQL 270), e só aqui, no fim
+  function fimPara(o){
+    const live = X.info.forma === 'transmissao', aberta = X.plateia || (!live && !!o.ab);
+    const convite = aberta && !X.sessao && window.ConviteFalcon && window.ConviteFalcon.cabe();
+    aviso('A ' + (live ? 'transmissão' : o.ab ? 'aula' : 'gravação') + ' terminou', '<p>Obrigado por ' + (aberta ? 'assistir' : 'participar') + (convite && X.nome ? ', ' + esc(X.nome) : '') + '.</p>' + (convite ? '<div id="vsConvite"></div>' : ''),
+      convite || !aberta ? '' : '<a class="btn btn-primary" href="/">' + (X.sessao ? 'Ir para a Falcon' : 'Conhecer a Falcon') + '</a>');
+    if(convite) window.ConviteFalcon.montar($('#vsConvite'), { sb: sb, via: X.publico ? 'pagina' : 'link', evento: X.evento, codigo: X.codigo, apelido: X.nome });
   }
   // a enquete, os sinais e o chat (as mesmas peças do convidado no estúdio); ficam as mesmas ao trocar de ingresso
   function ligarPecas(){
@@ -662,6 +669,7 @@
       // vale o mais novo (v começa em -1: o primeiro vale mesmo quando quem dirige ainda não mexeu em nada, v = 0)
       if(!dirigeUid(de) || !(Number(o.v) > X.v)) return;
       X.v = Number(o.v);
+      if(o.fim === 'todos'){ fimPara({ ab: !!o.ab }); return; }   // quem dirige encerrou para todos
       if(X.plateia){
         X.palco = Array.isArray(o.palco) ? o.palco.slice(0, 4).map(String) : [];
         if(o.fim){ fimDaTransmissao(); return; }

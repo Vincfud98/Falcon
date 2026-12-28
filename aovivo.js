@@ -73,7 +73,7 @@
       return s && /^\d{6}$/.test(s.codigo) && s.segredo && s.pessoa && s.pessoa.id != null ? s : null;
     }catch(_){ return null; }
   }
-  function gravarSessao(){ gravar(K_SESSAO, S.ses ? JSON.stringify(S.ses) : null); }
+  function gravarSessao(){ if(S.ses) S.ses.em = Date.now(); gravar(K_SESSAO, S.ses ? JSON.stringify(S.ses) : null); }
 
   // ── o estado da tela ──
   const S = {
@@ -89,6 +89,7 @@
     canal: null, canalOk: false, canalDesde: 0, sincronizando: false, semRede: false,
     expirada: 0,            // a pergunta cujo tempo acabou e já foi desenhada assim
     sairArmado: 0,
+    fimAgora: false,        // a participação acabou agora: hora do convite para conhecer a Falcon
     enq: null,              // a enquete em jogo (aberta, ou no quadro): { id, tipo, pergunta, opcoes, muda_voto, estado, no_quadro, resultado }
     minhaEnq: null,         // o que eu mandei nela: { enquete, opcao } | { enquete, palavras }
     enqSel: null, enqPal: [], enqTxt: '', enqEnviando: false, enqMudando: false,
@@ -213,6 +214,7 @@
   function fimDaParticipacao(fase){
     desligarCanal();
     S.codigo = S.ses ? S.ses.codigo : S.codigo;
+    S.fimAgora = !!S.ses && Date.now() - (Number(S.ses.em) || 0) < 12 * 3600e3;   // abrir a página noutro dia, com a aula antiga guardada, não é o fim da aula
     S.ses = null; gravarSessao();
     S.minha = null; S.aviso = '';
     limparExtras();
@@ -700,7 +702,12 @@
   function telaFechada(){
     return centro('<div class="selo n">' + IC.porta + '</div><h1 class="tit">A participação terminou</h1>'
       + '<p class="txt">O professor encerrou a participação pelo celular nesta aula. Obrigado por participar.</p>'
-      + '<button type="button" class="btn btn-secondary" data-acao="outroCodigo">Entrar com outro código</button>');
+      + '<div id="convite"></div><button type="button" class="btn btn-secondary" data-acao="outroCodigo">Entrar com outro código</button>');
+  }
+  // a porta de entrada (convite-falcon.js, SQL 270): só no fim, e só para quem não tem conta neste aparelho
+  function convidar(){
+    const v = S.fase === 'fechada' && S.fimAgora && $('#convite'); if(!v || !window.ConviteFalcon || !window.ConviteFalcon.cabe()) return;
+    window.ConviteFalcon.montar(v, { sb: sb, via: 'celular', codigo: S.codigo, apelido: S.apelido });
   }
   function telaSemRede(){
     return centro('<div class="selo n">' + IC.rede + '</div><h1 class="tit">Sem conexão</h1>'
@@ -748,6 +755,7 @@
       try{ if(idAt && typeof at.selectionStart === 'number') sel = [at.selectionStart, at.selectionEnd]; }catch(_){}
       corpo.innerHTML = h; ultimoHtml = h;
       const fp = $('#fPalavra'); if(fp) fp.value = S.enqTxt;   // o que estava sendo digitado na nuvem
+      convidar();
       if(idAt){
         const el = document.getElementById(idAt);
         if(el && !el.disabled){ try{ el.focus({ preventScroll: true }); if(sel && el.setSelectionRange) el.setSelectionRange(sel[0], sel[1]); }catch(_){} }
