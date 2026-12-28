@@ -3253,7 +3253,8 @@
         $('#carregando').hidden = true;
         S.sala.chegada = performance.now();
         if(antes === 'esperando') toast(estouNoPalco() ? 'Você entrou na sala e já está no palco: aparece e é ouvido na gravação.' : 'Você entrou na sala. Você começa fora do palco: a sala vê e ouve você; a gravação, não.');
-        atualizarPessoas(); atualizarEspera();
+        // quem já estava na sala foi anunciado enquanto eu entrava, antes de o estúdio escutar: relê as três listas
+        atualizarPessoas(); atualizarEspera(); atualizarPlateia();
         midia(); mandarEu(true);
         conn.enviar('oi', { v: 1 });
         if(gravando()) anunciarGravacao();
