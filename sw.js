@@ -12,7 +12,7 @@
    · Supabase (dados, login, funções, realtime), vídeos e o resto: NUNCA
      passam por aqui — seguem direto pela rede, e a Rede do app cuida deles. */
 'use strict';
-const VERSAO = 'concha-v3';   // v3: apaga as cópias em que a página de um simulado ficou gravada no lugar do app (28/12/2026)
+const VERSAO = 'concha-v4';   // v4: /simuladododia (o simulado do dia) também passa direto pela rede; apaga cópias gravadas antes disso (29/12/2026)
                               // v2: cópias opacas nunca respondem a pedidos CORS (bug do supabase-js vindo do admin)
 const C_CONCHA = VERSAO + ':concha';     // página + arquivos locais
 const C_LIBS = VERSAO + ':libs';         // bibliotecas e fontes do CDN
@@ -49,7 +49,7 @@ const PAGINAS_PROPRIAS = [/^aovivo(\/|$)/, /^evento(\/|$)/];   // /evento/<nome>
 // Páginas públicas de fora do app que este service worker NÃO toca: vão sempre direto pela rede, sem cópia.
 // Sem isto, /simulado/<tema>/ era guardado como a página do app e, com a rede lenta, quem tem conta via a tela
 // inicial da Falcon no lugar do simulado (e o app, sem rede, abria o simulado). 28/12/2026.
-const FORA_DO_APP = [/^simulado(\/|$)/];
+const FORA_DO_APP = [/^simulado(\/|$)/, /^simuladododia(\/|$)/];   // /simuladododia: o simulado do dia, 29/12/2026
 function foraDoApp(u){
   if(u.origin !== self.location.origin || u.pathname.indexOf(RAIZ.pathname) !== 0) return false;
   const rel = u.pathname.slice(RAIZ.pathname.length);
