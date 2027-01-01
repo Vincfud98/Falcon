@@ -5,7 +5,9 @@
 window.CombinacoesTela = (() => {
 'use strict';
 const LING = { es: 'Espanhol', fr: 'Francês', en: 'Inglês' }, SIG = { es: 'ES', fr: 'FR', en: 'EN' }, ORD = ['es', 'fr', 'en'];
-const GRU = { v: 'Verbos', a: 'Adjetivos', p: 'Preposições e complementos', x: 'Expressões' };
+const GRU = { v: 'Verbos', a: 'Adjetivos', d: 'Advérbios', p: 'Preposições e complementos', x: 'Expressões' }, SEC = Object.keys(GRU);
+const ICO = { ok: '<path d="M20 6L9 17l-5-5"/>', qs: '<circle cx="12" cy="12" r="10"/><path d="M12 7v6M12 16.5v.01"/>', no: '<circle cx="12" cy="12" r="10"/><path d="M15 9l-6 6M9 9l6 6"/>' };
+const DIZ = { ok: 'Certo', qs: 'Quase', no: 'Errado' };
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fold = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’`´]/g, "'").toLowerCase();
@@ -39,7 +41,7 @@ function cria(pacote, ctx){
   const P = pacote.palavras.map(p => ({ id: p[0], l: p[1], t: p[2], pl: p[3], pt: p[4], ideia: p[5], c: p[6] }));
   const POR = new Map(P.map(p => [p.id, p])), TEXTOS = pacote.textos || [];
   const fichas = new Map();
-  const est = { tela: '', l: 'es', f: null, tx: null, ab: {}, ordem: 'depois', todas: false, modo: 'escrever', es: {}, tr: {}, pop: -1, janela: null };
+  const est = { tela: '', l: 'es', f: null, tx: null, ab: {}, ordem: 'depois', todas: false, modo: 'escrever', sec: '', tr: {}, pop: -1, janela: null };
   let pedido = 0;
 
   const par = (ideia, l) => P.find(p => p.ideia === ideia && p.l === l);
@@ -88,45 +90,76 @@ function cria(pacote, ctx){
     }).join('') + '</div></div>';
   }
 
-  /* ── treinar: sempre a combinação inteira ── */
+  /* ── treinar: sempre a combinação inteira ──
+     f.esc = [{ g: seção, a: antes, d: depois, t: frase em português, n: trecho pedido, r: [respostas], c: combinação da lista, e: explicação }]
+     f.tr  = [{ g: seção, q: pergunta, o: [opções], c: índice da certa, e: explicação }] */
   const PEQ = /^(un|una|unos|unas|el|la|los|las|su|sus|une|des|de|le|les|leur|leurs|ses|son|sa|an?|the|its|their|al|au|aux)$/;
-  function julga(f, x, dito){
-    const d = limpa(dito), R = x.r.map(limpa);
-    if(R.includes(d)) return { ok: true, tx: 'Certo.' };
-    if(R.some(r => fold(r) === fold(d))) return { quase: true, tx: 'Quase: confira o acento.' };
-    const nome = [f.t, f.pl].map(fold);
-    const miolo = s => fold(s).replace(/\b[ld]'/g, '').split(' ').filter(p => p && !PEQ.test(p)).map(p => nome.includes(p) ? '#' : p).join(' ');
-    if(R.some(r => miolo(r) === miolo(d))) return { quase: true, tx: 'Quase: a combinação está certa. Confira as palavras pequenas (artigo, preposição) e o plural.' };
-    if(x.c && miolo(x.c) === miolo(d)) return { quase: true, tx: 'Quase: a combinação é essa. Falta a forma do verbo que a frase pede.' };
-    const outra = f.v.find(i => i.c !== x.c && miolo(i.c) === miolo(d));
-    if(outra) return { quase: true, tx: 'Também é uma combinação usual: ' + outra.c + ' (' + outra.pt + '). Aqui a frase pede outra forma ou outro sentido.' };
-    if(R.some(r => d && fold(r).includes(fold(d)) && d.split(' ').length < r.split(' ').length)) return { quase: true, tx: 'Faltou uma parte: escreva a combinação inteira.' };
-    return { tx: 'Ainda não.' };
+  const PREP = /^(a|al|au|aux|de|del|du|des|en|con|por|para|sobre|entre|hacia|contra|sin|sur|dans|pour|par|avec|vers|envers|sous|sans|chez|to|on|of|in|for|with|at|by|from|into|about|over|between|against|towards?|under)$/;
+  const pals = s => fold(limpa(s)).replace(/\b[ldn]'/g, '').split(' ').filter(Boolean);
+  // uma letra a mais, a menos ou trocada, numa palavra comprida
+  function perto(a, b){
+    if(a === b || Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < 4) return false;
+    let i = 0; while(a[i] === b[i]) i++;
+    return a.slice(i + 1) === b.slice(i + 1) || a.slice(i) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i) || (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
   }
-  function escrever(f){
-    const e = est.es[f.id] || (est.es[f.id] = { n: 0, dito: null, ponto: 0 }), T = f.esc, L = ' lang="' + f.l + '"';
-    if(e.n >= T.length) return '<p class="cmb-tr-fim"><b>' + e.ponto + ' de ' + T.length + '</b> na primeira tentativa.</p><div class="cmb-acoes"><button type="button" class="cmb-btn" data-rec>Recomeçar</button></div>';
-    const x = T[e.n], v = e.dito == null ? null : julga(f, x, e.dito), cola = !x.d || /^[,.;:)]/.test(x.d);
-    const pt = x.t ? esc(x.t).replace(esc(x.n), '<b>' + esc(x.n) + '</b>') : '<b>' + esc(x.pt) + '</b>';
-    let h = '<p class="cmb-tr-n">' + (e.n + 1) + ' de ' + T.length + '</p><p class="cmb-tr-pt">' + pt + '</p>' +
-      '<p class="cmb-tr-q"' + L + '>' + esc(x.a) + ' <u' + (v ? ' class="is-v"' : '') + '>' + (v ? esc(v.ok ? e.dito.trim().replace(/[.,;:!?]+$/, '') : x.r[0]) : '&nbsp;') + '</u>' + (cola ? '' : ' ') + esc(x.d) + '</p>';
+  function julga(f, x, dito){
+    const d = limpa(dito), R = x.r.map(limpa), de = (k, tx) => ({ k: k, tx: tx });
+    if(R.includes(d)) return de('ok', '');
+    if(R.some(r => fold(r) === fold(d))) return de('qs', 'Confira o acento.');
+    const nome = [f.t, f.pl].map(fold), troca = p => nome.includes(p) ? '#' : p;
+    const miolo = s => pals(s).filter(p => !PEQ.test(p)).map(troca).join(' '), seco = s => pals(s).filter(p => !PEQ.test(p) && !PREP.test(p)).map(troca).join(' ');
+    if(R.some(r => miolo(r) === miolo(d))) return de('qs', 'A combinação está certa. Confira as palavras pequenas (artigo, preposição) e o plural.');
+    const D = pals(dito), cheias = L => L.filter(p => !PEQ.test(p)), igual = (p, r) => p === r || perto(p, r) || (nome.includes(p) && nome.includes(r));
+    const torta = R.map(r => cheias(pals(r))).filter(r => r.length === cheias(D).length && r.every((q, i) => igual(cheias(D)[i], q))).map(r => cheias(D).filter((p, i) => p !== r[i]))[0];
+    if(torta) return de('qs', 'Confira a forma de “' + torta.join('” e “') + '”.');
+    if(x.c && miolo(x.c) === miolo(d)) return de('qs', x.g === 'v' || x.g === 'd' ? 'A combinação é essa. Falta a forma do verbo que a frase pede.' : 'A combinação é essa. Falta a forma que a frase pede.');
+    if(R.some(r => pals(r).slice().sort().join(' ') === D.slice().sort().join(' '))) return de('qs', 'As palavras são essas. A ordem é outra.');
+    const outra = SEC.flatMap(g => f[g] || []).find(i => i.c !== x.c && miolo(i.c) === miolo(d));
+    if(outra) return de('qs', 'Também é uma combinação usual: ' + outra.c + ' (' + outra.pt + '). Aqui a frase pede outra.');
+    if(d && R.some(r => (' ' + fold(r) + ' ').includes(' ' + fold(d) + ' '))) return de('qs', 'Faltou uma parte. Escreva a combinação inteira.');
+    if(d && R.some(r => seco(r) && seco(r) === seco(d))) return de('no', 'A preposição é outra.');
+    return de('no', '');
+  }
+  // a caixa de resposta: verde, amarela ou vermelha (alert do saas-components)
+  function caixa(k, aviso, meio, explica){
+    return '<div class="cmb-fb is-' + k + '" role="status"><svg viewBox="0 0 24 24" aria-hidden="true">' + ICO[k] + '</svg><div><p class="cmb-fb-t">' + DIZ[k] + '</p>' +
+      (aviso ? '<p class="cmb-fb-a">' + esc(aviso) + '</p>' : '') + meio + (explica ? '<p class="cmb-fb-e">' + explica + '</p>' : '') + '</div></div>';
+  }
+  // em que ponto do treino o aluno está, em cada palavra, jeito e seção
+  const lista = f => (est.modo === 'escolher' ? f.tr : f.esc).filter(x => !est.sec || x.g === est.sec);
+  // enquanto o banco guarda o treino no formato de antes (01/01/2027): sai quando as questões novas entrarem
+  function treinoNovo(f){
+    f.esc.forEach(x => { x.g = x.g || 'v'; x.t = x.t || x.pt; x.n = x.n || x.pt; });
+    if(typeof f.tr[0] === 'string') f.tr = [{ q: f.tr[0], o: f.tr[1], c: f.tr[2], e: f.tr[3] }];
+  }
+  function ponto(f){ const k = [f.id, est.modo, est.sec].join('|'); return est.tr[k] || (est.tr[k] = { n: 0, dito: null, certas: 0 }); }
+  const conta = (e, x, n) => '<p class="cmb-tr-n"><b>' + (GRU[x.g] || 'Atenção') + '</b>' + (e.n + 1) + ' de ' + n + '</p>';
+  const passa = (e, n) => '<button type="button" class="cmb-btn cmb-btn-p" data-prox>' + (e.n + 1 < n ? 'Próxima' : 'Ver o resultado') + '</button>';
+  function escrever(f, e, x, n){
+    const v = e.dito == null ? null : julga(f, x, e.dito), cola = !x.d || /^[,.;:)]/.test(x.d), L = ' lang="' + f.l + '"', certa = v && v.k === 'ok' ? e.dito.trim().replace(/[.,;:!?]+$/, '') : x.r[0];
+    let h = conta(e, x, n) + '<p class="cmb-tr-pt">' + esc(x.t).replace(esc(x.n), m => '<b>' + m + '</b>') + '</p>' +
+      '<p class="cmb-tr-q"' + L + '>' + esc(x.a) + ' <u' + (v ? ' class="is-v"' : '') + '>' + (v ? esc(certa) : '&nbsp;') + '</u>' + (cola ? '' : ' ') + esc(x.d) + '</p>';
     if(!v) return h + '<form class="cmb-tr-f" data-form><input data-esc type="text"' + L + ' autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Escreva a combinação inteira" aria-label="Escreva a combinação inteira"><button type="submit" class="cmb-btn cmb-btn-p">Conferir</button><button type="button" class="cmb-btn" data-dica>Dica</button></form>' +
       (e.dica ? '<p class="cmb-tr-d"' + L + '>' + esc(x.r[0].split(' ').map(p => p.charAt(0) + '…').join(' ')) + '</p>' : '');
-    const cs = limpa(x.r[0]).split(' ').map(fold), resto = x.r.filter(r => limpa(r) !== limpa(v.ok ? e.dito : x.r[0]));
-    return h + '<p class="cmb-tr-r"><b class="' + (v.ok ? 'is-ok' : v.quase ? 'is-qs' : 'is-no') + '">' + esc(v.tx) + '</b>' + (x.e ? ' ' + esc(x.e) : '') +
-      (resto.length ? ' Também ' + (resto.length > 1 ? 'valem' : 'vale') + ': ' + resto.map(r => '<span' + L + '>' + esc(r) + '</span>').join('; ') + '.' : '') + '</p>' +
-      (v.ok ? '' : '<dl class="cmb-tr-c"><dt>Você</dt><dd' + L + '>' + (e.dito.trim().split(/\s+/).map(p => cs.includes(fold(limpa(p))) ? esc(p) : '<s>' + esc(p) + '</s>').join(' ')) + '</dd><dt>Certo</dt><dd' + L + '><b>' + esc(x.r[0]) + '</b></dd></dl>') +
-      '<div class="cmb-acoes">' + (v.ok ? '' : '<button type="button" class="cmb-btn" data-denovo>Escrever de novo</button>') + '<button type="button" class="cmb-btn cmb-btn-p" data-prox>' + (e.n + 1 < T.length ? 'Próxima' : 'Ver o resultado') + '</button></div>';
+    const cs = pals(x.r[0]), resto = x.r.filter(r => limpa(r) !== limpa(certa)), ok = v.k === 'ok';
+    const risca = e.dito.trim().split(/\s+/).map(p => pals(p).every(q => cs.includes(q)) ? esc(p) : '<s>' + esc(p) + '</s>').join(' ');
+    return h + caixa(v.k, v.tx, ok ? '' : '<dl class="cmb-tr-c"><dt>Você</dt><dd' + L + '>' + risca + '</dd><dt>Certo</dt><dd' + L + '><b>' + esc(x.r[0]) + '</b></dd></dl>',
+      esc(x.e || '') + (resto.length ? (x.e ? ' ' : '') + 'Também ' + (resto.length > 1 ? 'valem' : 'vale') + ': ' + resto.map(r => '<span' + L + '>' + esc(r) + '</span>').join('; ') + '.' : '')) +
+      '<div class="cmb-acoes">' + (ok ? '' : '<button type="button" class="cmb-btn" data-denovo>Escrever de novo</button>') + passa(e, n) + '</div>';
   }
-  function escolher(f){
-    const t = f.tr, r = est.tr[f.id];
-    return '<p class="cmb-tr-q">' + esc(t[0]) + '</p><div class="cmb-tr-o">' + t[1].map((o, i) =>
-      '<button type="button" lang="' + f.l + '" class="' + (r == null ? '' : i === t[2] ? 'is-certa' : i === r ? 'is-errada' : '') + '" data-tr="' + i + '"' + (r == null ? '' : ' disabled') + '>' + esc(o) + '</button>').join('') + '</div>' +
-      (r == null ? '' : '<p class="cmb-tr-r"><b class="' + (r === t[2] ? 'is-ok' : 'is-no') + '">' + (r === t[2] ? 'Certo.' : 'Errado.') + '</b> ' + esc(t[3]) + '</p>');
+  function escolher(f, e, x, n){
+    const r = e.dito, feito = r != null;
+    return conta(e, x, n) + '<p class="cmb-tr-q">' + esc(x.q) + '</p><div class="cmb-tr-o">' + x.o.map((o, i) =>
+      '<button type="button" lang="' + f.l + '" class="' + (!feito ? '' : i === x.c ? 'is-certa' : i === r ? 'is-errada' : '') + '" data-tr="' + i + '"' + (feito ? ' disabled' : '') + '>' + esc(o) + '</button>').join('') + '</div>' +
+      (feito ? caixa(r === x.c ? 'ok' : 'no', '', '', esc(x.e)) + '<div class="cmb-acoes">' + passa(e, n) + '</div>' : '');
   }
   function treino(f){
-    return '<section class="cmb-sec"><h2 class="cmb-subh">Treinar</h2><div class="cmb-ordem cmb-tr-m" role="group" aria-label="Jeito de treinar">' + [['escrever', 'Escrever'], ['escolher', 'Escolher']].map(m =>
-      '<button type="button" data-modo="' + m[0] + '" class="' + (est.modo === m[0] ? 'is-on' : '') + '" aria-pressed="' + (est.modo === m[0]) + '">' + m[1] + '</button>').join('') + '</div>' + (est.modo === 'escolher' ? escolher(f) : escrever(f)) + '</section>';
+    const T = lista(f), e = ponto(f), x = T[e.n], tem = SEC.filter(g => (est.modo === 'escolher' ? f.tr : f.esc).some(i => i.g === g));
+    const grupo = (rot, attr, L, vale) => '<div class="cmb-ordem" role="group" aria-label="' + rot + '">' + L.map(m => '<button type="button" ' + attr + '="' + m[0] + '" class="' + (vale === m[0] ? 'is-on' : '') + '" aria-pressed="' + (vale === m[0]) + '">' + m[1] + '</button>').join('') + '</div>';
+    return '<section class="cmb-sec cmb-tr"><h2 class="cmb-subh">Treinar</h2><div class="cmb-tr-m">' + grupo('Jeito de treinar', 'data-modo', [['escrever', 'Escrever'], ['escolher', 'Escolher']], est.modo) +
+      (tem.length > 1 ? grupo('Seção', 'data-sec', [['', 'Tudo']].concat(tem.map(g => [g, g === 'p' ? 'Preposições' : GRU[g]])), est.sec) : '') + '</div>' +
+      (x ? (est.modo === 'escolher' ? escolher : escrever)(f, e, x, T.length) :
+        '<div class="cmb-tr-fim"><p><b>' + e.certas + ' de ' + T.length + '</b> na primeira tentativa.</p><button type="button" class="cmb-btn" data-rec>Recomeçar</button></div>') + '</section>';
   }
 
   function frases(f){
@@ -142,7 +175,7 @@ function cria(pacote, ctx){
   function palavra(f){
     return '<div class="cmb">' + faixa(true) + '<header><span class="cmb-olho">Combinações de ' + LING[f.l] + '</span><h1 class="cmb-tit" lang="' + f.l + '">' + esc(f.t) + '</h1><p class="cmb-sub"><b>' + esc(f.pt) + '</b>, ' + esc(f.cl) +
       (f.pl ? '. Plural: <i lang="' + f.l + '">' + esc(f.pl) + '</i>' : '') + (f.sin ? '. Também: <i lang="' + f.l + '">' + esc(f.sin) + '</i>' : '') + '.</p><div class="cmb-acoes"><button type="button" class="cmb-btn" data-guarda="flash">Criar flashcards</button><button type="button" class="cmb-btn" data-guarda="cad">Guardar no Caderno</button></div></header>' +
-      '<div class="cmb-grade"><div>' + ['v', 'a', 'p', 'x'].map(g => secao(f, g)).join('') + treino(f) + '</div><aside class="cmb-lado">' + atencao(f) + tres(f) + prova(f) + '</aside></div>' + frases(f) + FONTE + '</div>';
+      '<div class="cmb-grade"><div>' + SEC.map(g => secao(f, g)).join('') + treino(f) + '</div><aside class="cmb-lado">' + atencao(f) + tres(f) + prova(f) + '</aside></div>' + frases(f) + FONTE + '</div>';
   }
 
   /* ── a entrada ── */
@@ -179,7 +212,7 @@ function cria(pacote, ctx){
   }
 
   /* ── a janela de guardar: flashcards ou Caderno ── */
-  function itens(f){ return ['v', 'a', 'p', 'x'].flatMap(g => (f[g] || []).map((i, k) => ({ g: g, ch: g + k, c: i.c, pt: i.pt, m: i.m, expt: i.expt }))); }
+  function itens(f){ return SEC.flatMap(g => (f[g] || []).map((i, k) => ({ g: g, ch: g + k, c: i.c, pt: i.pt, m: i.m, expt: i.expt }))); }
   function janela(){
     const velha = casa.querySelector('.cmb-jan'); if(velha) velha.remove();
     const j = est.janela; if(!j) return;
@@ -188,7 +221,7 @@ function cria(pacote, ctx){
     el.innerHTML = '<div class="cmb-jan-fundo" data-fecha></div><div class="cmb-jan-c" role="dialog" aria-modal="true" aria-label="' + (flash ? 'Criar flashcards' : 'Guardar no Caderno') + '"><header><h2>' + (flash ? 'Criar flashcards' : 'Guardar no Caderno') + '</h2><p>' +
       (flash ? 'Na frente, o português; no verso, a combinação e a frase. Os cards ficam no caderno Combinações e entram na revisão.' : 'As combinações marcadas vão para o caderno Combinações, com a tradução e a frase.') + '</p></header>' +
       (j.fim ? '<p class="cmb-jan-fim" role="status">' + esc(j.fim) + (j.doc ? ' <a href="#/cadernos?doc=' + encodeURIComponent(j.doc) + '">Abrir o caderno</a>' : '') + '</p>' :
-        '<div class="cmb-jan-l">' + ['v', 'a', 'p', 'x'].map(g => { const G = L.filter(i => i.g === g); return G.length ? '<p>' + GRU[g] + '</p>' + G.map(i => '<label><input type="checkbox" data-marca="' + i.ch + '"' + (j.sel.has(i.ch) ? ' checked' : '') + '><span lang="' + f.l + '">' + esc(i.c) + '</span><small>' + esc(i.pt) + '</small></label>').join('') : ''; }).join('') + '</div>') +
+        '<div class="cmb-jan-l">' + SEC.map(g => { const G = L.filter(i => i.g === g); return G.length ? '<p>' + GRU[g] + '</p>' + G.map(i => '<label><input type="checkbox" data-marca="' + i.ch + '"' + (j.sel.has(i.ch) ? ' checked' : '') + '><span lang="' + f.l + '">' + esc(i.c) + '</span><small>' + esc(i.pt) + '</small></label>').join('') : ''; }).join('') + '</div>') +
       '<footer>' + (j.fim ? '<button type="button" class="cmb-btn cmb-btn-p" data-fecha>Fechar</button>' : '<button type="button" class="cmb-btn" data-fecha>Cancelar</button><button type="button" class="cmb-btn cmb-btn-p" data-vai' + (n && !j.indo ? '' : ' disabled') + '>' + (j.indo ? 'Guardando…' : flash ? 'Criar ' + n + (n === 1 ? ' card' : ' cards') : 'Guardar ' + n) + '</button>') + '</footer>' +
       (j.erro ? '<p class="cmb-jan-erro" role="alert">' + esc(j.erro) + '</p>' : '') + '</div>';
     casa.append(el);
@@ -223,9 +256,9 @@ function cria(pacote, ctx){
       try{ f = await ctx.ficha(alvo); }catch(e){ console.warn('[combinações]', e && e.message); }
       if(meu !== pedido) return;
       if(!f){ casa.innerHTML = '<div class="empty"><div class="empty-title">Não consegui abrir esta palavra</div><p>Confira a internet e <a href="#/combinacoes">volte para as Combinações</a>.</p></div>'; return; }
-      fichas.set(alvo, f);
+      treinoNovo(f); fichas.set(alvo, f);
     }
-    poe('palavra', { f: f, l: f.l });
+    poe('palavra', { f: f, l: f.l, sec: '' });
   }
 
   /* ── a busca: em português ou em qualquer uma das três línguas ── */
@@ -247,8 +280,8 @@ function cria(pacote, ctx){
 
   casa.addEventListener('submit', e => {
     if(!e.target.matches('[data-form]')) return; e.preventDefault();
-    const v = casa.querySelector('[data-esc]').value, x = est.es[est.f.id]; if(!v.trim()) return;
-    x.dito = v; if(julga(est.f, est.f.esc[x.n], v).ok && !x.seg) x.ponto++;
+    const v = casa.querySelector('[data-esc]').value, x = ponto(est.f); if(!v.trim()) return;
+    x.dito = v; if(!x.seg && julga(est.f, lista(est.f)[x.n], v).k === 'ok') x.certas++;
     desenha(); foca('[data-prox]');
   });
   casa.addEventListener('input', e => { if(e.target.matches('[data-busca]')) busca(e.target.value); });
@@ -273,12 +306,13 @@ function cria(pacote, ctx){
       return;
     }
     if((t = em('[data-ab]'))){ const k = t.getAttribute('data-ab'); est.ab[k] = !est.ab[k]; desenha(); foca('[data-ab="' + k + '"]'); return; }
-    if((t = em('[data-tr]'))){ est.tr[est.f.id] = +t.getAttribute('data-tr'); desenha(); return; }
-    if((t = em('[data-modo]'))){ est.modo = t.getAttribute('data-modo'); desenha(); foca('[data-modo="' + est.modo + '"]'); return; }
-    if(em('[data-dica]')){ const g = casa.querySelector('[data-esc]').value; est.es[est.f.id].dica = true; desenha(); casa.querySelector('[data-esc]').value = g; foca('[data-esc]'); return; }
-    if(em('[data-prox]')){ Object.assign(est.es[est.f.id], { n: est.es[est.f.id].n + 1, dito: null, dica: false, seg: false }); desenha(); foca('[data-esc]'); return; }
-    if(em('[data-denovo]')){ Object.assign(est.es[est.f.id], { dito: null, seg: true }); desenha(); foca('[data-esc]'); return; }
-    if(em('[data-rec]')){ est.es[est.f.id] = null; desenha(); foca('[data-esc]'); return; }
+    if((t = em('[data-tr]'))){ const x = ponto(est.f); x.dito = +t.getAttribute('data-tr'); if(x.dito === lista(est.f)[x.n].c) x.certas++; desenha(); foca('[data-prox]'); return; }
+    if((t = em('[data-modo]'))){ est.modo = t.getAttribute('data-modo'); if(!lista(est.f).length) est.sec = ''; desenha(); foca('[data-modo="' + est.modo + '"]'); return; }
+    if((t = em('[data-sec]'))){ est.sec = t.getAttribute('data-sec'); desenha(); foca('[data-sec="' + est.sec + '"]'); return; }
+    if(em('[data-dica]')){ const g = casa.querySelector('[data-esc]').value; ponto(est.f).dica = true; desenha(); casa.querySelector('[data-esc]').value = g; foca('[data-esc]'); return; }
+    if(em('[data-prox]')){ const x = ponto(est.f); Object.assign(x, { n: x.n + 1, dito: null, dica: false, seg: false }); desenha(); foca('[data-esc],[data-tr],[data-rec]'); return; }
+    if(em('[data-denovo]')){ Object.assign(ponto(est.f), { dito: null, seg: true }); desenha(); foca('[data-esc]'); return; }
+    if(em('[data-rec]')){ Object.assign(ponto(est.f), { n: 0, dito: null, certas: 0, dica: false, seg: false }); desenha(); foca('[data-esc],[data-tr]'); return; }
     if((t = em('[data-ord]'))){ est.ordem = t.getAttribute('data-ord'); desenha(); foca('[data-ord="' + est.ordem + '"]'); return; }
     if(em('[data-todas]')){ est.todas = !est.todas; desenha(); foca('[data-todas]'); return; }
     if((t = em('[data-guarda]'))){ const que = t.getAttribute('data-guarda'); est.janela = { que: que, sel: new Set(itens(est.f).filter(i => i.g === 'v').map(i => i.ch)) }; janela(); foca('.cmb-jan input'); return; }
