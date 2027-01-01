@@ -10,10 +10,10 @@ const ICO = { ok: '<path d="M20 6L9 17l-5-5"/>', qs: '<circle cx="12" cy="12" r=
 const DIZ = { ok: 'Certo', qs: 'Quase', no: 'Errado' };
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const fold = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’`´]/g, "'").toLowerCase();
+const fold = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’`´]/g, "'").toLowerCase().replace(/œ/g, 'oe');
 const num = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 const marca = s => esc(s).replace(/\[([^\]]+)\]/g, '<b>$1</b>');
-const limpa = s => String(s).replace(/[’`´]/g, "'").replace(/[.,;:!?]+$/, '').replace(/\s+/g, ' ').trim().toLowerCase();
+const limpa = s => String(s).replace(/[’`´]/g, "'").replace(/[.,;:!?]+$/, '').replace(/\s+/g, ' ').trim().toLowerCase().replace(/œ/g, 'oe'); // o teclado brasileiro não tem œ
 
 // o destaque vai para o que se escolhe (verbo, adjetivo, preposição), e não para o substantivo, que já é o título
 const LEVE = /^(un|une|una|unos|unas|el|la|los|las|le|les|des|de|del|du|an?|the|to|\+|algo|alguien|quelqu'un|quelque|chose|something|someone|somebody|one's|son|ses|sa|su|sus|do|infinitivo|infinitif|infinitive|verbo|verbe|verb|sustantivo|nom|noun|subjuntivo|subjonctif)$/;
@@ -127,13 +127,8 @@ function cria(pacote, ctx){
   }
   // em que ponto do treino o aluno está, em cada palavra, jeito e seção
   const lista = f => (est.modo === 'escolher' ? f.tr : f.esc).filter(x => !est.sec || x.g === est.sec);
-  // enquanto o banco guarda o treino no formato de antes (01/01/2027): sai quando as questões novas entrarem
-  function treinoNovo(f){
-    f.esc.forEach(x => { x.g = x.g || 'v'; x.t = x.t || x.pt; x.n = x.n || x.pt; });
-    if(typeof f.tr[0] === 'string') f.tr = [{ q: f.tr[0], o: f.tr[1], c: f.tr[2], e: f.tr[3] }];
-  }
   function ponto(f){ const k = [f.id, est.modo, est.sec].join('|'); return est.tr[k] || (est.tr[k] = { n: 0, dito: null, certas: 0 }); }
-  const conta = (e, x, n) => '<p class="cmb-tr-n"><b>' + (GRU[x.g] || 'Atenção') + '</b>' + (e.n + 1) + ' de ' + n + '</p>';
+  const conta = (e, x, n) => '<p class="cmb-tr-n"><b>' + GRU[x.g] + '</b>' + (e.n + 1) + ' de ' + n + '</p>';
   const passa = (e, n) => '<button type="button" class="cmb-btn cmb-btn-p" data-prox>' + (e.n + 1 < n ? 'Próxima' : 'Ver o resultado') + '</button>';
   function escrever(f, e, x, n){
     const v = e.dito == null ? null : julga(f, x, e.dito), cola = !x.d || /^[,.;:)]/.test(x.d), L = ' lang="' + f.l + '"', certa = v && v.k === 'ok' ? e.dito.trim().replace(/[.,;:!?]+$/, '') : x.r[0];
@@ -144,7 +139,7 @@ function cria(pacote, ctx){
     const cs = pals(x.r[0]), resto = x.r.filter(r => limpa(r) !== limpa(certa)), ok = v.k === 'ok';
     const risca = e.dito.trim().split(/\s+/).map(p => pals(p).every(q => cs.includes(q)) ? esc(p) : '<s>' + esc(p) + '</s>').join(' ');
     return h + caixa(v.k, v.tx, ok ? '' : '<dl class="cmb-tr-c"><dt>Você</dt><dd' + L + '>' + risca + '</dd><dt>Certo</dt><dd' + L + '><b>' + esc(x.r[0]) + '</b></dd></dl>',
-      esc(x.e || '') + (resto.length ? (x.e ? ' ' : '') + 'Também ' + (resto.length > 1 ? 'valem' : 'vale') + ': ' + resto.map(r => '<span' + L + '>' + esc(r) + '</span>').join('; ') + '.' : '')) +
+      esc(x.e || '') + (resto.length ? (x.e ? ' ' : '') + 'Também ' + (resto.length > 1 ? 'valem' : 'vale') + (resto.length > 4 ? ', entre outras' : '') + ': ' + resto.slice(0, 4).map(r => '<span' + L + '>' + esc(r) + '</span>').join('; ') + '.' : '')) +
       '<div class="cmb-acoes">' + (ok ? '' : '<button type="button" class="cmb-btn" data-denovo>Escrever de novo</button>') + passa(e, n) + '</div>';
   }
   function escolher(f, e, x, n){
@@ -256,7 +251,7 @@ function cria(pacote, ctx){
       try{ f = await ctx.ficha(alvo); }catch(e){ console.warn('[combinações]', e && e.message); }
       if(meu !== pedido) return;
       if(!f){ casa.innerHTML = '<div class="empty"><div class="empty-title">Não consegui abrir esta palavra</div><p>Confira a internet e <a href="#/combinacoes">volte para as Combinações</a>.</p></div>'; return; }
-      treinoNovo(f); fichas.set(alvo, f);
+      fichas.set(alvo, f);
     }
     poe('palavra', { f: f, l: f.l, sec: '' });
   }
