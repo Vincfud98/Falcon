@@ -36,7 +36,7 @@ const grafia = s => s.split(' ').map(w => {
 // o destaque vai para o que se escolhe (verbo, adjetivo, preposição), e não para o substantivo, que já é o título
 const LEVE = /^(un|une|una|unos|unas|el|la|los|las|le|les|des|de|del|du|an?|the|to|\+|algo|alguien|quelqu'un|quelque|chose|something|someone|somebody|one's|son|ses|sa|su|sus|do|infinitivo|infinitif|infinitive|verbo|verbe|verb|sustantivo|nom|noun|subjuntivo|subjonctif)$/;
 function comb(c, f){
-  const alvo = [f.t, f.pl].concat(String(f.sin || '').split(',')).map(s => fold(s).trim()).filter(Boolean);
+  const alvo = fold([f.t, f.pl, f.sin].join(' ')).split(/[,\s]+/).filter(Boolean);   // palavra por palavra: há título de duas ("status quo") e plural duplo ("veto, vetos")
   return c.split(' ').map(p => {
     const k = fold(p.replace(/^[dl]['’]/, '').replace(/[(),]/g, ''));
     return alvo.includes(k) || LEVE.test(k) ? esc(p) : '<b>' + esc(p) + '</b>';
