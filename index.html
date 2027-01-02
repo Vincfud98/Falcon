@@ -13783,6 +13783,11 @@ if(typeof supabase === 'undefined'){ document.write('<script src="https://cdn.js
   const _fetchOriginal = window.fetch.bind(window);
   const _fetchGuardado = async function(recurso, opcoes){
     if(window.Rede && Rede.offline() && !(await Rede.garantir())) throw new TypeError('Failed to fetch (modo offline)');
+    // Leitura do banco nunca sai da gaveta do navegador (02/01/2027). Quando o Chrome restaura uma aba (Mac que
+    // acorda, janela reaberta), ele responde os GET da abertura com o que guardou na véspera, mesmo vencido. A
+    // conferência de versões é POST e vinha certa: o app gravava linhas velhas com a versão nova e a unidade
+    // ficava presa no texto antigo. O servidor não manda prazo de validade: fora desse caso, nada era aproveitado.
+    if(String((recurso && recurso.url) || recurso || '').indexOf('/rest/v1/') >= 0) opcoes = Object.assign({}, opcoes, { cache: 'no-store' });
     return _fetchOriginal(recurso, opcoes);
   };
   window._fetchGuardado = _fetchGuardado;
@@ -15775,9 +15780,10 @@ window.TAG_REGISTRY = {
     const monta = function(o){ return sb.from('unit_blocks').select('*', o); };
     const mapa = new Map();
     let completo = false;
-    if(v && ent && ent.meta && ent.meta.max_updated_at){
+    if(v && ent && ent.meta && ent.meta.max_updated_at && ent.rows.length){
+      // a partir da linha mais nova que a cópia TEM, e não da data anotada ao lado dela
+      const desde = _maisNova(ent.rows) || ent.meta.max_updated_at;
       ent.rows.forEach(function(r){ mapa.set(r.id, r); });
-      const desde = ent.meta.max_updated_at;
       const d = await window._fetchAllRows(function(o){ return monta(o).gte('updated_at', desde); }, 'id', 'unit_blocks (mudanças)', { chave: 'id' });
       if(d.error) return false;
       (d.data || []).forEach(function(r){ mapa.set(r.id, r); });
@@ -15797,7 +15803,13 @@ window.TAG_REGISTRY = {
         }
         completo = true;
       }
-    } else {
+      // a cópia só é dada por boa se a conta dela bater com a do servidor (como nas outras tabelas)
+      if((await _copiaConfere(Array.from(mapa.values()), v)) === false){
+        console.warn('[versoes] unit_blocks: a conta não bateu depois da recarga parcial; baixando a tabela inteira');
+        completo = false; mapa.clear();
+      }
+    }
+    if(!completo){
       const r = await window._fetchAllRows(monta, 'id', 'unit_blocks', { chave: 'id', paralelo: 4, ordenar: ['position', 'id'] });
       if(r.error) return false;
       (r.data || []).forEach(function(row){ mapa.set(row.id, row); });
@@ -15805,7 +15817,7 @@ window.TAG_REGISTRY = {
     }
     if(!completo) return false;
     const rows = window._ordenarLinhas(Array.from(mapa.values()), ['position', 'id']);
-    await window._cacheGravar(nome, rows, _metaDe(v));
+    await window._cacheGravar(nome, rows, await _metaConferida(nome, rows, v));
     _aplicarBlocos(rows);
     return true;
   }
@@ -15825,6 +15837,31 @@ window.TAG_REGISTRY = {
       const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt));
       return Array.from(new Uint8Array(buf)).map(function(b){ return b.toString(16).padStart(2, '0'); }).join('');
     }catch(_){ return null; }
+  }
+  function _maisNova(rows){
+    let m = '';
+    (rows || []).forEach(function(r){ const u = r.updated_at ? String(r.updated_at) : ''; if(u > m) m = u; });
+    return m;
+  }
+  /* As linhas da cópia são as da versão `v`? true/false pela conta do servidor; null = sem veredito (tabela
+     que não se presta à conta, ou linha mais nova que a versão: alguém editou no meio do caminho). */
+  async function _copiaConfere(rows, v){
+    if(!v || !v.hash || !rows || !rows.length) return null;
+    if(!rows.every(function(r){ return typeof r.id === 'number' && Object.prototype.hasOwnProperty.call(r, 'updated_at'); })) return null;
+    if(v.max_updated_at && _maisNova(rows) > String(v.max_updated_at)) return null;
+    const h = await _hashLinhas(rows);
+    return h ? h === v.hash : null;
+  }
+  // A etiqueta da cópia que vai ser gravada. Se a conta não bateu nem baixando tudo, a cópia não leva a versão:
+  // a próxima conferência tenta de novo (uma vez por versão, para nunca baixar tudo em toda visita).
+  async function _metaConferida(nome, rows, v){
+    const meta = Object.assign(_metaDe(v), { conferida: await _copiaConfere(rows, v) });
+    if(meta.conferida === false){
+      const antes = _cache.entradas && _cache.entradas[nome];
+      if(!(antes && antes.meta && antes.meta.tentou === v.hash)) meta.hash = null;
+      meta.tentou = v.hash;
+    }
+    return meta;
   }
   async function _recarregarMudancas(nome, def, v){
     if(!v || !v.hash || !v.max_updated_at || !def || def.direto || def.ordem !== 'id') return null;
@@ -15882,6 +15919,17 @@ window.TAG_REGISTRY = {
         if(!window._cacheOrdemConfere(ent, _registroConteudo[nome] && _registroConteudo[nome].ordem)) return true;   // cópia lida com a ordem antiga
         return !(ent && ent.meta && ent.meta.hash && ent.meta.hash === v.hash);
       });
+      // Cópia que se diz em dia: confere pelas LINHAS (milissegundos), não só pela versão anotada. É o que solta
+      // os aparelhos presos numa cópia velha. Já conferida ao gravar (true ou false): não repete.
+      if(mapa) for(const nome of nomes){
+        if(mudou.indexOf(nome) >= 0) continue;
+        const e = _cache.entradas && _cache.entradas[nome];
+        if(!e || !e.meta || typeof e.meta.conferida === 'boolean') continue;
+        if((await _copiaConfere(e.rows, mapa[nome])) === false){
+          console.warn('[versoes] ' + nome + ': a cópia dizia estar em dia, mas as linhas são outras; baixando de novo');
+          mudou.push(nome);
+        }
+      }
       let bancoMudou = false;
       const recarregar = async function(nome){
         const def = _registroConteudo[nome], v = mapa ? mapa[nome] : null;
@@ -15893,7 +15941,7 @@ window.TAG_REGISTRY = {
             if(r.error) return;
             linhas = r.data || [];
           }
-          await window._cacheGravar(nome, linhas, Object.assign(_metaDe(v), { ordem: window._ordemAssinatura(def.ordem) }));
+          await window._cacheGravar(nome, linhas, Object.assign(await _metaConferida(nome, linhas, v), { ordem: window._ordemAssinatura(def.ordem) }));
           if(def.banco) bancoMudou = true;
           else if(def.aplicar) def.aplicar(linhas);
         }catch(e){ console.warn('[versoes] recarga de ' + nome + ' falhou:', e && e.message); }
