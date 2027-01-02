@@ -16,6 +16,23 @@ const num = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 const marca = s => esc(s).replace(/\[([^\]]+)\]/g, '<b>$1</b>');
 const limpa = s => String(s).replace(/[’`´]/g, "'").replace(/[.,;:!?]+$/, '').replace(/\s+/g, ' ').trim().toLowerCase().replace(/œ/g, 'oe'); // o teclado brasileiro não tem œ
 
+// inglês: a grafia americana e a britânica valem igual no treino (center e centre, favor e favour, organize e organise)
+const NAO_IZE = /^(re|un|dis)?(exerc|inc|exc|circumc|conc|prec|dev|rev|superv|telev|improv|adv|pr|ar|upr|sunr|pra|ra|fundra|appra|appr|repr|surpr|enterpr|compr|compet|comprom|prom|prem|dem|disgu|gu|no|po|cru|bru|advert|expert|treat|merchand|parad|franch|enfranch|desp|chast|anyw|likew|otherw|w|l|v)ise$/;
+const grafia = s => s.split(' ').map(w => {
+  w = w.replace(/^(arm|behavi|clam|col|endeav|fav|flav|glam|harb|hon|hum|lab|neighb|od|rig|rum|sav|splend|val|vap|vig)our/, '$1or')
+    .replace(/^(calib|cent|epicent|fib|lit|lust|manoeuv|met|kilomet|sab|somb|spect|theat)re(s?)$/, '$1er$2')
+    .replace(/^(analy|paraly|cataly)s(e|es|ed|ing)$/, '$1z$2')
+    .replace(/^(def|off|pret)ence/, '$1ense').replace(/^licence/, 'license').replace(/^practis/, 'practic')
+    .replace(/^(catal|dial|anal|monol)ogue/, '$1og')
+    .replace(/^(cancel|channel|counsel|equal|fuel|label|level|marshal|model|quarrel|rival|signal|total|travel|tunnel|unravel)l(ed|ing|ers?|ors?)$/, '$1$2')
+    .replace(/^(fulfil|enrol|instal|distil|instil)(s?|ments?)$/, '$1l$2').replace(/^(skil|wil)ful/, '$1lful')
+    .replace(/^(acknowledg|judg|age)e(ments?|ing)$/, '$1$2').replace(/^ageing$/, 'aging')
+    .replace(/^programme(s?)$/, 'program$1').replace(/^manoeuv/, 'maneuv').replace(/^sceptic/, 'skeptic').replace(/^plough/, 'plow').replace(/^grey/, 'gray').replace(/^cheque/, 'check').replace(/^tyre/, 'tire')
+    .replace(/^(learn|spel|burn|dream|lean)t$/, (m, r) => r + (r === 'spel' ? 'led' : 'ed')).replace(/^(toward|afterward|backward|forward)s$/, '$1');
+  const z = /^(.{3,})is(e|es|ed|ing|ers?|ations?|ational)$/.exec(w);
+  return z && !NAO_IZE.test(z[1] + 'ise') ? z[1] + 'iz' + z[2] : w;
+}).join(' ');
+
 // o destaque vai para o que se escolhe (verbo, adjetivo, preposição), e não para o substantivo, que já é o título
 const LEVE = /^(un|une|una|unos|unas|el|la|los|las|le|les|des|de|del|du|an?|the|to|\+|algo|alguien|quelqu'un|quelque|chose|something|someone|somebody|one's|son|ses|sa|su|sus|do|infinitivo|infinitif|infinitive|verbo|verbe|verb|sustantivo|nom|noun|subjuntivo|subjonctif)$/;
 function comb(c, f){
@@ -107,6 +124,7 @@ function cria(pacote, ctx){
   function julga(f, x, dito){
     const d = limpa(dito), R = x.r.map(limpa), de = (k, tx) => ({ k: k, tx: tx });
     if(R.includes(d)) return de('ok', '');
+    if(f.l === 'en' && R.some(r => grafia(r) === grafia(d))) return de('ok', '');
     if(R.some(r => fold(r) === fold(d))) return de('qs', 'Confira o acento.');
     const nome = [f.t, f.pl].map(fold), troca = p => nome.includes(p) ? '#' : p;
     const miolo = s => pals(s).filter(p => !PEQ.test(p)).map(troca).join(' '), seco = s => pals(s).filter(p => !PEQ.test(p) && !PREP.test(p)).map(troca).join(' ');
