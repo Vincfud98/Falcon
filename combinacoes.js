@@ -1,7 +1,8 @@
 /* ═══════════ PÁGINA DE COMBINAÇÕES (01/01/2027, maquete aprovada pelo dono em 31/12) ═══════════
    As palavras que andam juntas em Espanhol, Francês e Inglês: #/combinacoes (entrada), #/combinacoes/<palavra> e
    #/combinacoes/prova-<língua>-<ano>. Quem carrega é a CombinacoesPorta (index.html), só para quem abre a página.
-   Dados: aluno.combinacoes() e aluno.combinacao(id) (SQL 272). Classes com prefixo cmb- (combinacoes.css). */
+   Dados: aluno.combinacoes(), que traz só as palavras da entrada, aluno.combinacao(id), aluno.combinacoes_busca(q) e
+   aluno.combinacoes_letra(língua, letra) (SQL 272 e 273). Classes com prefixo cmb- (combinacoes.css). */
 window.CombinacoesTela = (() => {
 'use strict';
 const LING = { es: 'Espanhol', fr: 'Francês', en: 'Inglês' }, SIG = { es: 'ES', fr: 'FR', en: 'EN' }, ORD = ['es', 'fr', 'en'];
@@ -34,17 +35,17 @@ function emLinha(L, e, d){
   }).join('') + '</div>';
 }
 
-/* pacote = { palavras, temas, textos }; ctx = o que a página precisa do app: ficha(id), flashcards(ficha, itens),
+/* pacote = { palavras, total, temas, textos }; ctx = o que a página precisa do app: ficha(id), busca(q), letra(l, letra), flashcards(ficha, itens),
    caderno(ficha, itens), caminho(html) */
 function cria(pacote, ctx){
   const casa = document.createElement('div'); casa.className = 'cmb-viva';
   const P = pacote.palavras.map(p => ({ id: p[0], l: p[1], t: p[2], pl: p[3], pt: p[4], ideia: p[5], c: p[6] }));
   const POR = new Map(P.map(p => [p.id, p])), TEXTOS = pacote.textos || [];
   const fichas = new Map();
-  const est = { tela: '', l: 'es', f: null, tx: null, ab: {}, ordem: 'depois', todas: false, modo: 'escrever', sec: '', tr: {}, pop: -1, janela: null };
+  const est = { tela: '', l: 'es', f: null, tx: null, ab: {}, ordem: 'depois', todas: false, modo: 'escrever', sec: '', tr: {}, pop: -1, janela: null, letra: '' };
   let pedido = 0;
 
-  const par = (ideia, l) => P.find(p => p.ideia === ideia && p.l === l);
+  const par = (f, l) => f.par && f.par[l];   // a mesma palavra na outra língua, quando há
   const link = id => '#/combinacoes/' + encodeURIComponent(id);
   const idTexto = t => 'prova-' + t.l + '-' + t.ano;
 
@@ -59,8 +60,8 @@ function cria(pacote, ctx){
   function linha(f, g, i, k, max){
     const ch = g + k, ab = !!est.ab[ch], det = !!i.m, tag = det ? 'button' : 'div';
     const txt = '<span class="cmb-lin-c" lang="' + f.l + '">' + comb(i.c, f) + '</span><span class="cmb-lin-p">' + esc(i.pt) + '</span>';
-    let h = '<div class="cmb-lin' + (ab ? ' is-ab' : '') + '"><' + tag + ' class="cmb-lin-b"' + (det ? ' type="button" data-ab="' + ch + '" aria-expanded="' + ab + '"' : '') + '>' +
-      (g === 'v' ? txt + '<span class="cmb-bar" aria-hidden="true">' + (i.n ? '<span style="width:' + Math.max(3, Math.round(100 * i.n / max)) + '%"></span>' : '') + '</span>' : '<span>' + txt + '</span>') +
+    let h = '<div data-lin="' + ch + '" class="cmb-lin' + (ab ? ' is-ab' : '') + '"><' + tag + ' class="cmb-lin-b"' + (det ? ' type="button" data-ab="' + ch + '" aria-expanded="' + ab + '"' : '') + '>' +
+      (g === 'v' ? txt + (i.n ? '<span class="cmb-bar" aria-hidden="true"><span style="width:' + Math.max(3, Math.round(100 * i.n / max)) + '%"></span></span>' : '<span></span>') : '<span>' + txt + '</span>') +
       '<span class="cmb-n">' + (i.n ? num(i.n) : '') + '</span></' + tag + '>';
     if(ab) h += '<div class="cmb-det"><div class="cmb-ex"><p class="cmb-ex-o" lang="' + f.l + '">' + marca(i.m) + '</p><p class="cmb-ex-t">' + esc(i.expt) + '<span class="cmb-ex-f">' + (i.fonte === 'Falcon' ? 'Frase nossa' : esc(i.fonte)) + '</span></p></div>' +
       (i.k && i.k.length ? '<p class="cmb-mais">Outras frases dos documentos</p><div lang="' + f.l + '">' + emLinha(i.k, 32, 38) + '</div>' : '') + '</div>';
@@ -76,10 +77,11 @@ function cria(pacote, ctx){
     return '<div class="cmb-card cmb-aten"><h3>Atenção</h3><dl><dt>Em português</dt><dd>' + esc(a.br) + '</dd><dt>Errado</dt><dd class="cmb-err" lang="' + f.l + '">' + esc(a.err) + '</dd><dt>Use</dt><dd class="cmb-ok" lang="' + f.l + '">' + esc(a.ok) + '</dd></dl><p>' + esc(a.tx) + '</p></div>';
   }
   function tres(f){
-    return '<div class="cmb-card"><h3>Nas três línguas</h3><div class="cmb-tres">' + f.tres.map(r =>
+    if(!f.tres || !f.tres.length) return '';
+    return '<div class="cmb-card"><h3>' + (f.tres[0].slice(1).every(Boolean) ? 'Nas três línguas' : 'Em outra língua') + '</h3><div class="cmb-tres">' + f.tres.map(r =>
       '<div><p class="cmb-tres-p">' + esc(r[0]) + '</p><div class="cmb-tres-l">' + ORD.map((l, i) => {
-        const o = par(f.ideia, l), tx = esc(r[i + 1]);
-        return '<span>' + SIG[l] + '</span>' + (o ? '<a lang="' + l + '" class="' + (l === f.l ? 'is-aq' : '') + '" href="' + link(o.id) + '">' + tx + '</a>' : '<span lang="' + l + '">' + tx + '</span>');
+        const o = par(f, l), tx = esc(r[i + 1]); if(!tx) return '';
+        return '<span>' + SIG[l] + '</span>' + (o ? '<a lang="' + l + '" class="' + (l === f.l ? 'is-aq' : '') + '" href="' + link(o) + '">' + tx + '</a>' : '<span lang="' + l + '">' + tx + '</span>');
       }).join('') + '</div></div>').join('') + '</div></div>';
   }
   function prova(f){
@@ -149,16 +151,18 @@ function cria(pacote, ctx){
       (feito ? caixa(r === x.c ? 'ok' : 'no', '', '', esc(x.e)) + '<div class="cmb-acoes">' + passa(e, n) + '</div>' : '');
   }
   function treino(f){
+    const modos = [['escrever', 'Escrever', f.esc], ['escolher', 'Escolher', f.tr]].filter(m => m[2].length); if(!modos.length) return '';
+    if(!modos.some(m => m[0] === est.modo)){ est.modo = modos[0][0]; est.sec = ''; }
     const T = lista(f), e = ponto(f), x = T[e.n], tem = SEC.filter(g => (est.modo === 'escolher' ? f.tr : f.esc).some(i => i.g === g));
     const grupo = (rot, attr, L, vale) => '<div class="cmb-ordem" role="group" aria-label="' + rot + '">' + L.map(m => '<button type="button" ' + attr + '="' + m[0] + '" class="' + (vale === m[0] ? 'is-on' : '') + '" aria-pressed="' + (vale === m[0]) + '">' + m[1] + '</button>').join('') + '</div>';
-    return '<section class="cmb-sec cmb-tr"><h2 class="cmb-subh">Treinar</h2><div class="cmb-tr-m">' + grupo('Jeito de treinar', 'data-modo', [['escrever', 'Escrever'], ['escolher', 'Escolher']], est.modo) +
+    return '<section class="cmb-sec cmb-tr"><h2 class="cmb-subh">Treinar</h2><div class="cmb-tr-m">' + (modos.length > 1 ? grupo('Jeito de treinar', 'data-modo', modos, est.modo) : '') +
       (tem.length > 1 ? grupo('Seção', 'data-sec', [['', 'Tudo']].concat(tem.map(g => [g, g === 'p' ? 'Preposições' : GRU[g]])), est.sec) : '') + '</div>' +
       (x ? (est.modo === 'escolher' ? escolher : escrever)(f, e, x, T.length) :
         '<div class="cmb-tr-fim"><p><b>' + e.certas + ' de ' + T.length + '</b> na primeira tentativa.</p><button type="button" class="cmb-btn" data-rec>Recomeçar</button></div>') + '</section>';
   }
 
   function frases(f){
-    const L = f.conc.slice(); if(!L.length) return '';
+    const L = (f.conc || []).slice(); if(L.length < 3) return '';
     const k = x => est.ordem === 'depois' ? fold(x[2].replace(/^[\s,.;:()]+/, '')) : fold(x[0].trim().split(/\s+/).reverse().join(' '));
     L.sort((a, b) => k(a) < k(b) ? -1 : 1);
     const v = est.todas ? L : L.filter((_, i) => i % Math.ceil(L.length / 12) === 0);
@@ -166,18 +170,36 @@ function cria(pacote, ctx){
       '<button type="button" data-ord="' + o + '" class="' + (est.ordem === o ? 'is-on' : '') + '" aria-pressed="' + (est.ordem === o) + '">' + o + '</button>').join('') + '</div><div lang="' + f.l + '">' + emLinha(v, 58, 70) + '</div>' +
       (L.length > v.length || est.todas ? '<div class="cmb-acoes"><button type="button" class="cmb-btn" data-todas>' + (est.todas ? 'Mostrar menos' : 'Mostrar as ' + L.length + ' frases') + '</button></div>' : '') + '</section>';
   }
-  const FONTE = '<p class="cmb-fonte">Os números dizem quantas vezes a combinação aparece numa amostra de documentos da ONU, debates do Parlamento Europeu, notícias do Global Voices e artigos de opinião do News Commentary. Ajudam a comparar as linhas da mesma lista; número baixo não quer dizer que a combinação seja rara. Linha sem número: a combinação não foi contada nessa amostra. As frases reais são da ONU e do Parlamento Europeu, pela coleção OPUS (Tiedemann, 2012). Traduções nossas.</p>';
+  const FONTE = '<p class="cmb-fonte">Os números dizem quantas vezes a combinação aparece numa amostra de documentos da ONU, debates do Parlamento Europeu, notícias do Global Voices, artigos de opinião do News Commentary, palestras do TED e artigos da Wikipédia. Ajudam a comparar as linhas da mesma lista; número baixo não quer dizer que a combinação seja rara. Linha sem número: a combinação não foi contada nessa amostra. As frases reais são da ONU e do Parlamento Europeu, pela coleção OPUS (Tiedemann, 2012). Traduções nossas.</p>';
   function palavra(f){
+    const lado = atencao(f) + tres(f) + prova(f);
     return '<div class="cmb">' + faixa(true) + '<header><span class="cmb-olho">Combinações de ' + LING[f.l] + '</span><h1 class="cmb-tit" lang="' + f.l + '">' + esc(f.t) + '</h1><p class="cmb-sub"><b>' + esc(f.pt) + '</b>, ' + esc(f.cl) +
       (f.pl ? '. Plural: <i lang="' + f.l + '">' + esc(f.pl) + '</i>' : '') + (f.sin ? '. Também: <i lang="' + f.l + '">' + esc(f.sin) + '</i>' : '') + '.</p><div class="cmb-acoes"><button type="button" class="cmb-btn" data-guarda="flash">Criar flashcards</button><button type="button" class="cmb-btn" data-guarda="cad">Guardar no Caderno</button></div></header>' +
-      '<div class="cmb-grade"><div>' + SEC.map(g => secao(f, g)).join('') + treino(f) + '</div><aside class="cmb-lado">' + atencao(f) + tres(f) + prova(f) + '</aside></div>' + frases(f) + FONTE + '</div>';
+      '<div class="cmb-grade' + (lado ? '' : ' cmb-grade-1') + '"><div>' + SEC.map(g => secao(f, g)).join('') + treino(f) + '</div>' + (lado ? '<aside class="cmb-lado">' + lado + '</aside>' : '') + '</div>' + frases(f) + FONTE + '</div>';
   }
 
   /* ── a entrada ── */
+  // as palavras de uma letra vêm do servidor e ficam guardadas: undefined = ainda não pedida, null = pedida, 'erro'
+  const letras = {};
+  function listaLetra(){
+    if(!est.letra) return '';
+    const L = letras[est.l + est.letra];
+    if(L === 'erro') return '<p class="cmb-todas-n">Não consegui abrir esta letra. Confira a internet e toque nela de novo.</p>';
+    if(!L) return '<p class="cmb-todas-n">Abrindo…</p>';
+    return L.length ? L.map(p => '<a lang="' + est.l + '" href="' + link(p[0]) + '">' + esc(p[1]) + '<small lang="pt-BR">' + esc(p[2]) + '</small></a>').join('') : '<p class="cmb-todas-n">Nenhuma palavra com esta letra.</p>';
+  }
+  function pedeLetra(){
+    const k = est.l + est.letra; if(!ctx.letra || !est.letra || letras[k] !== undefined) return;
+    letras[k] = null;
+    ctx.letra(est.l, est.letra).then(r => { letras[k] = r || 'erro'; }, e => { console.warn('[combinações] letra', e && e.message); letras[k] = 'erro'; }).then(() => {
+      const c = casa.querySelector('[data-lista]'); if(c && est.l + est.letra === k) c.innerHTML = listaLetra();
+    });
+  }
   function entrada(){
     const li = ORD.indexOf(est.l), T = TEXTOS.filter(t => t.l === est.l);
     return '<div class="cmb"><div class="cmb-ent"><span class="cmb-olho">Idiomas</span><h1 class="cmb-tit">Combinações</h1><p class="cmb-sub">Quais verbos, adjetivos e preposições acompanham cada substantivo em Espanhol, Francês e Inglês, com frases de documentos reais.</p></div>' + faixa(true) +
       '<div class="cmb-temas">' + pacote.temas.map(t => '<section class="cmb-tema"><h3>' + esc(t[0]) + '</h3>' + t[1].map(ids => { const p = POR.get(ids[li]); return p ? '<a lang="' + p.l + '" href="' + link(p.id) + '">' + esc(p.t) + '</a>' : ''; }).join('') + '</section>').join('') + '</div>' +
+      (ctx.letra ? '<section class="cmb-todas"><h2 class="cmb-subh">Todas as palavras, por letra</h2><p class="cmb-todas-n">' + num((pacote.total || {})[est.l] || 0) + ' palavras em ' + LING[est.l].toLowerCase() + '.</p><div class="cmb-letras" role="group" aria-label="Letra">' + 'abcdefghijklmnopqrstuvwxyz'.split('').map(a => '<button type="button" data-letra="' + a + '" aria-pressed="' + (est.letra === a) + '" class="' + (est.letra === a ? 'is-on' : '') + '">' + a + '</button>').join('') + '</div><div class="cmb-lista" data-lista>' + listaLetra() + '</div></section>' : '') +
       (T.length ? '<section class="cmb-provas"><h2 class="cmb-subh">Textos do CACD com as combinações marcadas</h2><div class="cmb-provas-l">' + T.map(t => '<a href="' + link(idTexto(t)) + '"><b>' + t.ano + '</b><span>' + t.m.length + ' combinações</span></a>').join('') + '</div></section>' : '') + FONTE + '</div>';
   }
 
@@ -236,20 +258,21 @@ function cria(pacote, ctx){
   function desenha(){
     const y = window.scrollY;
     casa.innerHTML = est.tela === 'palavra' ? palavra(est.f) : est.tela === 'texto' ? texto(est.tx) : entrada();
-    popup(); janela();
+    popup(); janela(); if(est.tela === 'entrada') pedeLetra();
     window.scrollTo(0, y);
   }
   const foca = s => { const n = casa.querySelector(s); if(n) n.focus({ preventScroll: true }); };
-  function poe(tela, muda){ Object.assign(est, { tela: tela, pop: -1, janela: null, ab: {}, todas: false }, muda); desenha(); window.scrollTo(0, 0); ctx.caminho(tela === 'palavra' ? est.f.t : tela === 'texto' ? 'CACD ' + est.tx.ano : ''); }
+  function poe(tela, muda){ Object.assign(est, { tela: tela, pop: -1, janela: null, ab: {}, todas: false }, muda); desenha(); window.scrollTo({ top: 0, behavior: 'instant' }); ctx.caminho(tela === 'palavra' ? est.f.t : tela === 'texto' ? 'CACD ' + est.tx.ano : ''); }
   // o endereço manda na tela; a página nova só entra quando está pronta
   async function vai(alvo){
     const meu = ++pedido; alvo = alvo || '';
     const t = TEXTOS.find(x => idTexto(x) === alvo); if(t){ poe('texto', { tx: t, l: t.l }); return; }
-    if(!POR.has(alvo)){ poe('entrada'); return; }
-    let f = fichas.get(alvo);
+    if(!/^(es|fr|en)-./.test(alvo)){ poe('entrada'); return; }
+    let f = fichas.get(alvo), falhou = false;
     if(!f){
-      try{ f = await ctx.ficha(alvo); }catch(e){ console.warn('[combinações]', e && e.message); }
+      try{ f = await ctx.ficha(alvo); }catch(e){ falhou = true; console.warn('[combinações]', e && e.message); }
       if(meu !== pedido) return;
+      if(!f && !falhou){ poe('entrada', { l: alvo.slice(0, 2) }); return; }   // palavra que não existe
       if(!f){ casa.innerHTML = '<div class="empty"><div class="empty-title">Não consegui abrir esta palavra</div><p>Confira a internet e <a href="#/combinacoes">volte para as Combinações</a>.</p></div>'; return; }
       fichas.set(alvo, f);
     }
@@ -257,21 +280,21 @@ function cria(pacote, ctx){
   }
 
   /* ── a busca: em português ou em qualquer uma das três línguas ── */
+  let ditado = '', relogio = 0;   // o que está escrito agora: resposta atrasada não entra
   function busca(q){
-    const res = casa.querySelector('[data-res]'), f = fold(q).trim(); if(!res) return;
+    const res = casa.querySelector('[data-res]'), f = fold(q).trim(); ditado = f; clearTimeout(relogio); if(!res) return;
     if(f.length < 2){ res.innerHTML = ''; return; }
-    const ts = f.split(/\s+/), tem = s => { const t = ' ' + fold(s).replace(/['-]/g, ' '); return ts.every(x => t.includes(' ' + x)); }, L = [];
-    P.forEach(p => {
-      if(tem(p.t + ' ' + p.pl + ' ' + p.pt)) L.push({ p: p, c: p.t, pt: p.pt, n: 1e6 });
-      p.c.forEach(i => { if(tem(i[1] + ' ' + i[2])) L.push({ p: p, c: i[1], pt: i[2], n: i[3] || 0, k: i[0] + p.c.filter(x => x[0] === i[0]).indexOf(i) }); });
-    });
-    L.sort((a, b) => (a.p.l === est.l ? 0 : 1) - (b.p.l === est.l ? 0 : 1) || b.n - a.n);
-    const cont = {};   // as três línguas aparecem, e não só a mais frequente
-    const V = L.filter(x => (cont[x.p.l] = (cont[x.p.l] || 0) + 1) <= 5);
-    res.innerHTML = V.length ? V.map(x => '<a href="' + link(x.p.id) + '"' + (x.k ? ' data-abre="' + x.k + '"' : '') + '><span class="cmb-res-l">' + SIG[x.p.l] + '</span><span class="cmb-res-c" lang="' + x.p.l + '">' + esc(x.c) + '</span><span class="cmb-res-p">' + esc(x.pt) + '</span></a>').join('') :
-      '<div class="cmb-res-n">Nada com “' + esc(q) + '”. Por enquanto, a página tem ' + (P.length / 3) + ' palavras em cada língua.</div>';
+    relogio = setTimeout(async () => {
+      let L = null; try{ L = await ctx.busca(q.trim()); }catch(e){ console.warn('[combinações] busca', e && e.message); }
+      const onde = casa.querySelector('[data-res]'); if(!onde || ditado !== f) return;
+      if(!L){ onde.innerHTML = '<div class="cmb-res-n">Não consegui buscar agora. Confira a internet.</div>'; return; }
+      // a língua da página primeiro; até 5 de cada uma
+      const V = ORD.slice().sort((a, b) => (a === est.l ? 0 : 1) - (b === est.l ? 0 : 1)).flatMap(l => L.filter(x => x[1] === l));
+      onde.innerHTML = V.length ? V.map(x => '<a href="' + link(x[0]) + '"' + (x[4] ? ' data-abre="' + esc(x[4]) + '"' : '') + '><span class="cmb-res-l">' + SIG[x[1]] + '</span><span class="cmb-res-c" lang="' + x[1] + '">' + esc(x[2]) + '</span><span class="cmb-res-p">' + esc(x[3]) + '</span></a>').join('') :
+        '<div class="cmb-res-n">Nada com “' + esc(q) + '”.</div>';
+    }, 180);
   }
-  const fechaBusca = () => { const r = casa.querySelector('[data-res]'); if(r) r.innerHTML = ''; };
+  const fechaBusca = () => { ditado = ''; clearTimeout(relogio); const r = casa.querySelector('[data-res]'); if(r) r.innerHTML = ''; };
 
   casa.addEventListener('submit', e => {
     if(!e.target.matches('[data-form]')) return; e.preventDefault();
@@ -295,11 +318,12 @@ function cria(pacote, ctx){
     if((t = em('[data-abre]'))){ const k = t.getAttribute('data-abre'), id = decodeURIComponent(t.getAttribute('href').split('/').pop()); abrir = { id: id, k: k }; if(est.tela === 'palavra' && est.f.id === id){ e.preventDefault(); fechaBusca(); mostraLinha(); } return; }
     if((t = em('[data-l]'))){
       const l = t.getAttribute('data-l');
-      if(est.tela === 'palavra'){ const o = par(est.f.ideia, l); location.hash = o ? link(o.id) : '#/combinacoes'; }
+      if(est.tela === 'palavra'){ const o = par(est.f, l); if(!o) est.l = l; location.hash = o ? link(o) : '#/combinacoes'; }
       else if(est.tela === 'texto'){ est.l = l; if(l !== est.tx.l){ const o = TEXTOS.find(x => x.l === l); location.hash = o ? link(idTexto(o)) : '#/combinacoes'; } }
       else { est.l = l; desenha(); foca('[data-l="' + l + '"]'); }
       return;
     }
+    if((t = em('[data-letra]'))){ const a = t.getAttribute('data-letra'); const k = est.l + a; if(letras[k] === 'erro') letras[k] = undefined; est.letra = est.letra === a && letras[k] !== undefined ? '' : a; desenha(); foca('[data-letra="' + a + '"]'); return; }
     if((t = em('[data-ab]'))){ const k = t.getAttribute('data-ab'); est.ab[k] = !est.ab[k]; desenha(); foca('[data-ab="' + k + '"]'); return; }
     if((t = em('[data-tr]'))){ const x = ponto(est.f); x.dito = +t.getAttribute('data-tr'); if(x.dito === lista(est.f)[x.n].c) x.certas++; desenha(); foca('[data-prox]'); return; }
     if((t = em('[data-modo]'))){ est.modo = t.getAttribute('data-modo'); if(!lista(est.f).length) est.sec = ''; desenha(); foca('[data-modo="' + est.modo + '"]'); return; }
@@ -320,9 +344,10 @@ function cria(pacote, ctx){
   function mostraLinha(){
     if(!abrir || !est.f || est.f.id !== abrir.id) return;
     const k = abrir.k; abrir = null;
-    if(est.f[k.charAt(0)][+k.slice(1)].m) est.ab[k] = true;
+    const i = (est.f[k.charAt(0)] || [])[+k.slice(1)]; if(!i) return;
+    if(i.m) est.ab[k] = true;
     desenha();
-    const b = casa.querySelector('[data-ab="' + k + '"]'); if(b) b.scrollIntoView({ block: 'center' });
+    const b = casa.querySelector('[data-lin="' + k + '"]'); if(b) b.scrollIntoView({ block: 'center' });
   }
   const tecla = e => { if(e.key !== 'Escape' || !casa.isConnected) return; if(est.janela){ est.janela = null; janela(); } else if(est.pop >= 0){ est.pop = -1; desenha(); } else fechaBusca(); };
   const fora = e => { if(casa.isConnected && !casa.contains(e.target)) fechaBusca(); };
